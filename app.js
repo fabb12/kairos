@@ -2,8 +2,11 @@
 (() => {
 'use strict';
 
+// server delle chiavi (Cloudflare Worker, vedi worker/README.md): chi apre l'app usa le chiavi salvate lì,
+// senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
+const KEY_SERVER = '';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '16', APP_DATE = '4 dicembre 2026', APP_NEWS = 'riconosce la musica che sente ("che canzone è?")';
+const APP_VERSION = '17', APP_DATE = '4 dicembre 2026', APP_NEWS = 'chiavi condivise tramite server (Cloudflare Worker) e riconoscimento della musica';
 
 /* ---------- storage ---------- */
 const store = {
@@ -39,7 +42,8 @@ const DEFAULTS = {
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
   camFacing: 'user',  // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
-  auddKey: '', musicSecs: 8   // riconoscimento della musica con AudD: chiave e secondi di ascolto
+  auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
+  proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
 if (!PRESETS[S.preset]) S.preset = 'openai';
@@ -49,11 +53,55 @@ if (!S.prov[S.preset]) S.prov[S.preset] = { key: S.key, model: S.model, base: S.
 if (!store.get('kairos.settings', {}).personality && S.persona && S.persona !== DEFAULT_PERSONA) S.personality = 'custom';
 if (S.persona === DEFAULT_PERSONA) S.persona = '';
 const save = () => store.set('kairos.settings', S);
+
+/* ---------- server delle chiavi ----------
+   Ogni chiamata dell'app passa da qui. Se per quel servizio l'utente non ha una sua chiave ma il server ce l'ha,
+   la richiesta va al Worker, che aggiunge la chiave e la inoltra: la chiave non arriva mai nel browser. */
+const netFetch = window.fetch.bind(window);
+const PROXY_SVC = { 'https://api.openai.com': 'openai', 'https://api.anthropic.com': 'anthropic', 'https://generativelanguage.googleapis.com': 'gemini',
+  'https://openrouter.ai': 'openrouter', 'https://api.groq.com': 'groq', 'https://api.mistral.ai': 'mistral',
+  'https://api.cartesia.ai': 'cartesia', 'https://api.elevenlabs.io': 'elevenlabs', 'https://api.audd.io': 'audd' };
+const AUTH_HEADERS = ['authorization', 'x-api-key', 'xi-api-key', 'x-goog-api-key'];
+const proxy = { base: '', services: new Set(), err: '' };
+const proxyBase = () => String(S.proxyUrl || '').trim().replace(/\/+$/, '');
+const svcOf = (u) => { try { return PROXY_SVC[new URL(u).origin] || ''; } catch { return ''; } };
+function ownKey(svc) { return String(svc === 'cartesia' ? S.caKey : svc === 'elevenlabs' ? S.elKey : svc === 'audd' ? S.auddKey : S.key || '').trim(); }
+const proxyHas = (svc) => !!svc && proxy.base === proxyBase() && proxy.services.has(svc);
+const hasKey = (svc) => !!ownKey(svc) || proxyHas(svc);
+function fetch(u, o = {}) {
+  const url = String(u), svc = svcOf(url);
+  if (!svc || ownKey(svc) || !proxyHas(svc)) return netFetch(u, o);
+  const x = new URL(url), headers = {};
+  for (const [k, v] of Object.entries(o.headers || {})) if (!AUTH_HEADERS.includes(k.toLowerCase())) headers[k] = v;
+  if (S.proxyPass) headers['x-kairos-pass'] = S.proxyPass;
+  return netFetch(`${proxy.base}/${svc}${x.pathname}${x.search}`, { ...o, headers });
+}
+// chiede al server quali chiavi ha e le impostazioni predefinite (voce, motore…) per chi apre l'app la prima volta
+async function loadProxy() {
+  const base = proxyBase();
+  proxy.base = ''; proxy.services = new Set(); proxy.err = '';
+  if (!base) return;
+  try {
+    const r = await netFetch(base + '/config', { headers: S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {}, signal: AbortSignal.timeout?.(6000) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'errore ' + r.status);
+    proxy.base = base; proxy.services = new Set(d.services || []);
+    // impostazioni predefinite del server: valgono solo per quello che l'utente non ha mai scelto
+    const mine = store.get('kairos.settings', {}), def = d.defaults || {};
+    const fresh = (k) => k in DEFAULTS && !(k in mine) && def[k] !== '' && def[k] != null;
+    let changed = false;
+    if (fresh('preset') && PRESETS[def.preset] && def.preset !== S.preset) { switchPreset(def.preset); changed = true; }
+    if (fresh('model')) { S.model = def.model; syncActive(); changed = true; }
+    for (const k of Object.keys(def)) if (k !== 'preset' && k !== 'model' && !/key|pass/i.test(k) && fresh(k)) { S[k] = def[k]; changed = true; }
+    if (changed) save();
+    dbg('server', 'chiavi disponibili sul server', [...proxy.services]);
+  } catch (err) { proxy.err = err.message || String(err); warn('server', 'server delle chiavi non raggiungibile', proxy.err); }
+}
 // voci cloud: ognuna genera l'audio in streaming con il suo "job" (vedi elevenJob / cartesiaJob)
 const CA_BASE = 'https://api.cartesia.ai', CA_VER = '2025-04-16';
 const CLOUD = {
-  eleven:   { id: 'eleven',   name: 'ElevenLabs', ok: () => S.elKey && S.elVoice, cap: () => +S.elCap || 0, job: (...a) => elevenJob(...a) },
-  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => S.caKey && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) }
+  eleven:   { id: 'eleven',   name: 'ElevenLabs', ok: () => hasKey('elevenlabs') && S.elVoice, cap: () => +S.elCap || 0, job: (...a) => elevenJob(...a) },
+  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => hasKey('cartesia') && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) }
 };
 const cloudEngine = () => S.tts && CLOUD[S.engine]?.ok() ? CLOUD[S.engine] : null;
 function provCfg(p) {
@@ -1155,6 +1203,8 @@ function systemPrompt() {
 
 const ANTH_BASE = 'https://api.anthropic.com/v1', GEM_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const baseUrl = () => (S.base || PRESETS[S.preset]?.base || '').trim().replace(/\/+$/, '');
+const llmBase = () => baseUrl() || (S.kind === 'anthropic' ? ANTH_BASE : S.kind === 'gemini' ? GEM_BASE : '');
+const llmReady = () => !!S.key.trim() || !PRESETS[S.preset]?.key || proxyHas(svcOf(llmBase()));
 const anthHeaders = () => ({ 'content-type': 'application/json', 'x-api-key': S.key.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
 function oaiHeaders() {
   const h = { 'content-type': 'application/json' };
@@ -1163,13 +1213,14 @@ function oaiHeaders() {
   return h;
 }
 function needKey() {
-  if ((PRESETS[S.preset]?.key || S.kind !== 'openai') && !S.key.trim()) throw new Error(`Manca la chiave API di ${PRESETS[S.preset]?.label || 'questo fornitore'}. Inseriscila nelle impostazioni.`);
+  if ((PRESETS[S.preset]?.key || S.kind !== 'openai') && !S.key.trim() && !proxyHas(svcOf(llmBase()))) throw new Error(`Manca la chiave API di ${PRESETS[S.preset]?.label || 'questo fornitore'}. Inseriscila nelle impostazioni.`);
 }
 // apre in anticipo la connessione (DNS + TLS) verso il fornitore: la prima risposta arriva prima
 function preconnect() {
   const urls = [S.kind === 'anthropic' ? (baseUrl() || ANTH_BASE) : S.kind === 'gemini' ? (baseUrl() || GEM_BASE) : baseUrl()];
   if (S.tts && S.engine === 'eleven') urls.push('https://api.elevenlabs.io');
   if (S.tts && S.engine === 'cartesia') urls.push(CA_BASE);
+  if (proxyBase()) urls.push(proxyBase());
   for (const u of urls) {
     try {
       const o = new URL(u).origin;
@@ -2127,7 +2178,7 @@ async function updateElInfo(remote) {
   const out = $('elOut'); if (!out) return;
   let txt = `Oggi: ${usedToday()} caratteri` + (S.elCap ? ` su ${S.elCap}` : '') +
     ` (≈ ${Math.round(usedToday() * (/v2_5/.test(S.elModel) ? .5 : 1))} crediti).`;
-  if (remote && S.elKey) {
+  if (remote && hasKey('elevenlabs')) {
     try {
       const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': S.elKey } });
       if (r.ok) { const d = await r.json(); if (d.character_limit) txt += ` Crediti rimasti nel piano: ${Math.max(0, d.character_limit - d.character_count).toLocaleString('it-IT')}.`; }
@@ -2293,7 +2344,7 @@ function fillCaPick() {
 }
 async function loadCaVoices(quiet) {
   const out = $('caOut');
-  if (!S.caKey.trim()) { if (!quiet) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; } return; }
+  if (!hasKey('cartesia')) { if (!quiet) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; } return; }
   out.className = 'hint'; out.textContent = 'Carico le voci italiane…';
   try {
     const lang = (S.lang || 'it').slice(0, 2).toLowerCase(), list = [];
@@ -2516,7 +2567,7 @@ async function recordMusic(secs) {
 }
 async function identifyMusic(rec) {
   const fd = new FormData();
-  fd.append('api_token', S.auddKey.trim());
+  if (S.auddKey.trim()) fd.append('api_token', S.auddKey.trim());   // senza: la mette il server delle chiavi
   fd.append('file', rec.blob, 'musica.' + rec.ext);
   fd.append('return', 'spotify,apple_music');
   let res;
@@ -2634,7 +2685,7 @@ async function send(text, opts = {}) {
   if (wantMusic) {
     const secs = clamp(+S.musicSecs || 8, 4, 15);
     try {
-      if (!S.auddKey.trim()) throw musicErr('Per riconoscere la musica mi serve la chiave di AudD: inseriscila in Impostazioni → Voce.');
+      if (!hasKey('audd')) throw musicErr('Per riconoscere la musica mi serve la chiave di AudD: inseriscila in Impostazioni → Voce.');
       thinkingEl.hidden = true; setMood('curioso', { temp: 1e9, i: .9 }); setPhase('listening');
       youSaid.textContent = '♪ Ascolto la musica…'; toast(`♪ Ascolto la musica per ${secs} secondi…`);
       const rec = await recordMusic(secs);
@@ -2754,7 +2805,7 @@ async function send(text, opts = {}) {
       setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
       showBubble(msg, { error: true });
       if (isFs()) toast(msg.slice(0, 160));
-      if (!S.key && S.kind !== 'openai') openDrawer('settings');
+      if (!llmReady()) openDrawer('settings');
       if ((mic.want || S.hands) && convMode()) mic.want = false;
       if (wantAct) startAction(wantAct);   // anche senza cervello il volto esegue il comando
       return;
@@ -2820,12 +2871,12 @@ document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); if (document.body.classList.contains('fs')) exitFs(); } });
 
 /* ---------- settings form ---------- */
-let modelCache = null, modelTimer = 0, modelReq = 0;
+let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
@@ -2836,12 +2887,22 @@ function fillForm() {
   $('vHist').textContent = S.histLen;
   $('sPreset').value = S.preset;
   const P = PRESETS[S.preset];
-  f.key.placeholder = P.ph || '';
   $('keyHint').innerHTML = P.keyUrl ? `Non hai una chiave? <a href="${P.keyUrl}" target="_blank" rel="noopener">Creala qui</a>. Ogni fornitore ricorda la sua.` : (P.key ? '' : 'Questo fornitore di solito non richiede una chiave.');
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
   renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; $('brBox').hidden = !!CLOUD[S.engine];
   fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo();
+  // chiavi fornite dal server: i campi lo dicono (e restano vuoti: la chiave non arriva mai qui)
+  const srv = '(dal server delle chiavi)';
+  f.key.placeholder = proxyHas(svcOf(llmBase())) ? srv : (PRESETS[S.preset].ph || '');
+  f.caKey.placeholder = proxyHas('cartesia') ? srv : 'sk_car_…';
+  f.elKey.placeholder = proxyHas('elevenlabs') ? srv : 'sk_…';
+  f.auddKey.placeholder = proxyHas('audd') ? srv : 'api_token';
+  const po = $('proxyOut');
+  if (!proxyBase()) { po.className = 'hint'; po.textContent = 'Nessun server: ognuno usa le chiavi che inserisce qui.'; }
+  else if (proxy.err) { po.className = 'hint bad'; po.textContent = 'Server non raggiungibile: ' + proxy.err; }
+  else if (proxy.base) { po.className = 'hint ok'; po.textContent = proxy.services.size ? 'Chiavi dal server: ' + [...proxy.services].join(', ') + '. Una chiave scritta qui ha la precedenza.' : 'Il server risponde ma non ha nessuna chiave.'; }
+  else { po.className = 'hint'; po.textContent = 'Controllo il server…'; }
   $('bargeBox').hidden = !S.bargeIn;
   if (S.bargeIn && IOS) $('bargeOut').textContent = 'Su iPhone, con il microfono aperto mentre parla, il volume può abbassarsi: se succede, spegni il barge-in.';
   else if (S.bargeIn && !navigator.mediaDevices?.getUserMedia) $('bargeOut').textContent = 'Questo browser non permette di ascoltare mentre parla: il barge-in non è disponibile.';
@@ -2872,7 +2933,7 @@ for (const k in f) {
     const n = f[k];
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
-    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey') S[k] = String(S[k]).trim();
+    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl') S[k] = String(S[k]).trim();
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
@@ -2885,7 +2946,8 @@ for (const k in f) {
     if (k === 'model') renderModels();
     if (n.type === 'range' || k === 'name' || k === 'engine' || k === 'elVoice' || k === 'elModel' || k === 'caVoice' || k === 'caModel') fillForm();
     if (k === 'engine' && S.engine === 'eleven') updateElInfo(true);
-    if (k === 'engine' && S.engine === 'cartesia' && S.caKey && !caVoices.length) loadCaVoices(true);
+    if (k === 'engine' && S.engine === 'cartesia' && hasKey('cartesia') && !caVoices.length) loadCaVoices(true);
+    if (k === 'proxyUrl' || k === 'proxyPass') { clearTimeout(proxyTimer); proxyTimer = setTimeout(() => loadProxy().then(() => { fillForm(); preconnect(); }), 600); }
     if (k === 'caModel') caPlain = false;
   });
 }
@@ -2898,7 +2960,7 @@ $('btnShowElKey').addEventListener('click', () => { const sh = f.elKey.type === 
 $('sElPick').addEventListener('change', () => { if ($('sElPick').value) { S.elVoice = $('sElPick').value; save(); f.elVoice.value = S.elVoice; } else f.elVoice.focus(); });
 $('btnElVoices').addEventListener('click', async () => {
   const out = $('elOut');
-  if (!S.elKey) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di ElevenLabs.'; return; }
+  if (!hasKey('elevenlabs')) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di ElevenLabs.'; return; }
   out.className = 'hint'; out.textContent = 'Carico le tue voci…';
   try {
     const r = await fetch('https://api.elevenlabs.io/v1/voices', { headers: { 'xi-api-key': S.elKey } });
@@ -2911,7 +2973,7 @@ $('btnElVoices').addEventListener('click', async () => {
 });
 $('btnElTest').addEventListener('click', async () => {
   ensureAudio();
-  if (!S.elKey) { $('elOut').className = 'hint bad'; $('elOut').textContent = 'Inserisci prima la chiave API di ElevenLabs.'; return; }
+  if (!hasKey('elevenlabs')) { $('elOut').className = 'hint bad'; $('elOut').textContent = 'Inserisci prima la chiave API di ElevenLabs.'; return; }
   const was = S.engine; S.engine = 'eleven';
   await speakSegments([{ emo: 'felice', i: .8, text: `Ciao! Sono ${S.name}, e questa è la mia nuova voce.` }]);
   S.engine = was; updateElInfo(true);
@@ -2925,7 +2987,7 @@ $('btnCaVoices').addEventListener('click', () => loadCaVoices(false));
 $('btnCaTest').addEventListener('click', async () => {
   ensureAudio();
   const out = $('caOut');
-  if (!S.caKey) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; return; }
+  if (!hasKey('cartesia')) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; return; }
   if (!S.caVoice) await loadCaVoices(false);
   if (!S.caVoice) return;
   const was = S.engine; S.engine = 'cartesia';
@@ -2960,7 +3022,7 @@ function pickPreferred(list) {
 }
 async function loadModels(manual = false) {
   const P = PRESETS[S.preset];
-  if (P.key && !S.key.trim()) { setModelOut('Inserisci la chiave API per vedere i modelli disponibili.'); renderModels(); return; }
+  if (!llmReady()) { setModelOut('Inserisci la chiave API per vedere i modelli disponibili.'); renderModels(); return; }
   if (S.kind === 'openai' && !baseUrl()) { setModelOut('Imposta l\'URL base in “Avanzate”.'); return; }
   const req = ++modelReq;
   setModelOut('Carico i modelli disponibili…'); $('btnModels').disabled = true;
@@ -2999,7 +3061,7 @@ $('sModelFilter').addEventListener('input', renderModels);
 $('btnModels').addEventListener('click', () => { modelCache = null; loadModels(true); });
 $('btnSettings').addEventListener('click', () => {
   const P = PRESETS[S.preset];
-  if (!store.get(modelKey(), null) && (!P.key || S.key.trim())) loadModels(false);
+  if (!store.get(modelKey(), null) && llmReady()) loadModels(false);
 });
 
 $('btnShowKey').addEventListener('click', () => { const sh = f.key.type === 'password'; f.key.type = sh ? 'text' : 'password'; $('btnShowKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
@@ -3035,7 +3097,7 @@ async function enterFs(opts = {}) {
   closeDrawers(); document.body.classList.add('fs');
   triedNative = false;
   const hint = $('fsHint');
-  hint.textContent = (S.key || !PRESETS[S.preset]?.key) ? 'Tocca per parlare · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
+  hint.textContent = llmReady() ? 'Tocca per parlare · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
   hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), opts.initial ? 4000 : 2500);
   if (!opts.initial) { triedNative = true; await goNative(); }   // senza un gesto il browser non lo permette
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -3098,8 +3160,10 @@ addEventListener('keydown', (e) => {
 /* ---------- start ---------- */
 renderLog();
 requestAnimationFrame(render);
-setTimeout(() => {
-  if (!S.key && !/localhost|127\.0\.0\.1/.test(S.base)) {
+const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); });
+setTimeout(async () => {
+  await Promise.race([proxyReady, new Promise(r => setTimeout(r, 4000))]);
+  if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) {
     setMood('felice');
     showBubble(`Ciao! Sono ${S.name}. Per darmi un cervello apri le impostazioni (l'ingranaggio in alto) e inserisci la chiave API del tuo LLM.`, { typing: true });
   } else {

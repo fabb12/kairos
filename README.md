@@ -32,6 +32,9 @@ Un assistente robot espressivo, ispirato all'atmosfera neon dei film d'animazion
 ## Pubblicazione su GitHub Pages
 Settings → Pages → Source: *Deploy from a branch* → `main` / `root`. L'app sarà su `https://<utente>.github.io/<repo>/`.
 
+## Chiavi condivise (server delle chiavi)
+Per far usare Kairos a chiunque con le tue chiavi, senza pubblicarle, c'è un piccolo server gratuito su Cloudflare Workers: vedi [`worker/README.md`](worker/README.md). L'app ci passa solo per i servizi di cui non hai inserito una chiave tua.
+
 ## Privacy
 La chiave API è salvata solo nel `localStorage` del tuo browser e viene inviata direttamente al fornitore scelto. Non usare chiavi condivise su dispositivi pubblici.
 
