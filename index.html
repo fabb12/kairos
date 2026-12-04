@@ -211,6 +211,11 @@
         </select>
       </label>
       <p class="hint">Si accende solo quando glielo chiedi ("cosa vedi?", "guardami", "cos'è questo?", "fai una foto"), scatta una foto e si spegne subito. Puoi dire anche "con la fotocamera posteriore". Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
+      <label>Chiave API AudD per riconoscere la musica
+        <span class="row"><input id="sAuddKey" type="password" placeholder="api_token" autocomplete="off"><button type="button" class="ghost small" id="btnShowAuddKey">Mostra</button></span>
+      </label>
+      <label>Secondi di ascolto della musica <input id="sMusicSecs" type="number" min="4" max="15" step="1" inputmode="numeric"></label>
+      <p class="hint">Chiedigli "che canzone è?", "cosa sto ascoltando?" o "chi canta?": ascolta la musica per qualche secondo e te la dice. Il microfono si apre solo in quel momento. <a href="https://dashboard.audd.io/" target="_blank" rel="noopener">Crea qui la chiave AudD</a>.</p>
       <label>Motore vocale
         <select id="sEngine">
           <option value="browser">Voce del dispositivo (gratis)</option>
@@ -284,6 +289,11 @@
       <button type="button" class="primary" id="btnInstall2">Installa Kairos sul dispositivo</button>
       <p class="hint" id="installOut"></p>
       <p class="hint" id="appVersion"></p>
+      <label>Server delle chiavi (Cloudflare Worker)
+        <input id="sProxyUrl" type="url" placeholder="https://kairos-keys.tuonome.workers.dev" spellcheck="false" autocapitalize="off">
+      </label>
+      <label>Password del server (solo se l'hai impostata) <input id="sProxyPass" type="password" autocomplete="off"></label>
+      <p class="hint" id="proxyOut"></p>
     </section>
 
     <section>

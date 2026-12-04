@@ -1,0 +1,29 @@
+# Configurazione per pubblicare il Worker con la riga di comando (npx wrangler deploy).
+# Se usi il pannello di Cloudflare non ti serve: vedi README.md.
+name = "kairos-keys"
+main = "kairos-keys.js"
+compatibility_date = "2026-11-01"
+
+[vars]
+# siti che possono usare il server, separati da virgole (l'indirizzo di GitHub Pages, senza percorso)
+ALLOWED_ORIGINS = "https://fabb12.github.io"
+# richieste al minuto per indirizzo IP e per servizio
+RATE_PER_MINUTE = "120"
+# impostazioni predefinite per chi apre l'app la prima volta (facoltative)
+DEFAULT_ENGINE = "cartesia"
+# DEFAULT_PRESET = "openai"
+# DEFAULT_MODEL = "gpt-4o-mini"
+# DEFAULT_CARTESIA_VOICE = ""
+# limite giornaliero di richieste per servizio (serve il KV qui sotto): DAILY_LIMIT vale per tutti,
+# DAILY_LIMIT_OPENAI / DAILY_LIMIT_CARTESIA / … per uno solo
+# DAILY_LIMIT = "2000"
+
+# [[kv_namespaces]]
+# binding = "USAGE"
+# id = "<id del namespace KV creato con: npx wrangler kv namespace create USAGE>"
+
+# Le chiavi NON vanno qui: si salvano come secret, una per una:
+#   npx wrangler secret put OPENAI_API_KEY
+#   npx wrangler secret put CARTESIA_API_KEY
+#   npx wrangler secret put AUDD_API_TOKEN
+#   (anche ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, ELEVENLABS_API_KEY, ACCESS_PASSWORD)
