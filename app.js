@@ -1543,7 +1543,8 @@ async function elevenAudio(text, emo, i) {
     const body = { text, model_id: S.elModel, voice_settings: vs };
     if (/v2_5/.test(S.elModel)) body.language_code = (S.lang || 'it').slice(0, 2).toLowerCase();
     const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}/with-timestamps?output_format=mp3_22050_32`, {
-      method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body)
+      method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body),
+      signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
     });
     if (!res.ok) {
       let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : msg); } catch {}
@@ -1635,13 +1636,20 @@ async function send(text) {
   const ctrl = llmAbort = new AbortController();
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; } });
   const seg = makeSegmenter(s => spk.push(s));
-  let raw = '';
+  let raw = '', stalled = false, stallTimer = 0;
+  // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta
+  const watch = (ms) => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; try { ctrl.abort(); } catch {} }, ms); };
+  watch(25000);
   try {
-    raw = await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), { signal: ctrl.signal, onDelta: (d) => { if (alive()) seg.feed(d); } });
+    raw = await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), { signal: ctrl.signal, onDelta: (d) => { if (alive()) { watch(15000); seg.feed(d); } } });
+    clearTimeout(stallTimer);
     if (!alive()) return;
     seg.flush();
-    if (!raw.trim()) throw new Error('Risposta vuota dal modello.');
+    // risposta vuota o fatta solo di tag: niente da dire
+    if (!raw.replace(/\[[^\]]*\]/g, '').replace(/[\s*_#`>]+/g, '')) throw new Error('Il modello non ha restituito nessuna risposta. Riprova.');
   } catch (err) {
+    clearTimeout(stallTimer);
+    if (stalled && alive()) err = new Error('Il modello non risponde: riprova tra poco.');
     if (!alive()) {   // interrotto dall'utente: teniamo quello che aveva già detto
       if (raw.trim()) { history.push({ role: 'assistant', content: raw.trim() + '…' }); saveHistory(); renderLog(); }
       return;
@@ -1656,13 +1664,26 @@ async function send(text) {
       showBubble(msg, { error: true });
       if (isFs()) toast(msg.slice(0, 160));
       if (!S.key && S.kind !== 'openai') openDrawer('settings');
+      // il microfono non deve restare spento: si torna ad ascoltare (con più calma se gli errori si ripetono).
+      // Solo per errori di configurazione (chiave, modello, URL) ci si ferma: riprovare non servirebbe
+      const config = /chiave|401|403|modello nelle impostazioni|URL base/i.test(msg);
+      mic.llmErrs = (mic.llmErrs || 0) + 1;
+      if ((mic.want || S.hands) && convMode()) {
+        if (config) mic.want = false;
+        else {
+          mic.want = true; mic.lastSpeech = Date.now(); clearTimeout(mic.restart);
+          if (mic.llmErrs === 3) toast('Il modello non risponde bene: continuo ad ascoltare, riprova a parlare.');
+          mic.restart = setTimeout(() => scheduleRelisten(), mic.llmErrs >= 3 ? 6000 : 1500);
+        }
+      }
       return;
     }
     seg.flush();   // errore a metà risposta: diciamo quello che è arrivato
   } finally { if (llmAbort === ctrl) llmAbort = null; }
   history.push({ role: 'assistant', content: raw });
   saveHistory(); renderLog();
-  if (!seg.count) spk.push({ emo: 'neutro', i: .7, text: raw.replace(/\[[^\]]*\]/g, '').trim() });
+  mic.llmErrs = 0;
+  if (!seg.count) spk.push(toneCheck(null, .7, raw.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').trim()));
   spk.close();
   await spk.done;
   if (!alive()) return;
