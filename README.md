@@ -14,7 +14,7 @@ Un assistente robot espressivo, ispirato all'atmosfera neon dei film d'animazion
 - **Impostazioni API**: scegli il fornitore e l'app scarica l'elenco reale dei modelli (con ricerca per elenchi lunghi come OpenRouter); ogni fornitore ricorda la sua chiave e il suo modello; i parametri si adattano ai modelli "reasoning" (GPT-5, o-series, Gemini 2.5).
   Fornitori: OpenAI, OpenRouter, Groq, Mistral, Anthropic (Claude), Google Gemini, Ollama / LM Studio locali o qualsiasi endpoint compatibile OpenAI. Modello, creatività, personalità, nome, voce, velocità e tono.
 - **Schermo intero di default**: all'avvio si vedono solo occhi e bocca. Tocco singolo per parlare, **doppio tocco per mostrare i comandi**, tieni premuto per le coccole; il pulsante in alto lo riattiva. Lo schermo resta acceso. Si può disattivare in Impostazioni → Personalità.
-- **PWA**: installabile su telefono e desktop, funziona offline (l'interfaccia; per parlare serve la rete).
+- **PWA**: installabile su telefono e desktop con il pulsante ⤓ in alto o da Impostazioni → App (su iPhone: Condividi → Aggiungi alla schermata Home), funziona offline (l'interfaccia; per parlare serve la rete).
 
 ## Pubblicazione su GitHub Pages
 Settings → Pages → Source: *Deploy from a branch* → `main` / `root`. L'app sarà su `https://<utente>.github.io/<repo>/`.

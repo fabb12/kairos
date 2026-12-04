@@ -1277,6 +1277,30 @@ setTimeout(() => {
 if (S.startFs) enterFs({ initial: true });
 startMotion(false);
 
+/* ---------- installazione PWA ---------- */
+let installEvt = null;
+const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+function updateInstallUi() {
+  const out = $('installOut'), b1 = $('btnInstall'), b2 = $('btnInstall2');
+  b1.hidden = !installEvt || standalone();
+  if (standalone()) { $('installBox').hidden = true; return; }
+  b2.hidden = false;
+  if (installEvt) out.textContent = 'Installala: si apre a schermo intero, senza barra del browser, e funziona anche offline.';
+  else if (IOS) out.textContent = 'Su iPhone/iPad: in Safari tocca Condividi (il quadrato con la freccia) e poi “Aggiungi alla schermata Home”.';
+  else out.textContent = 'Se il pulsante non funziona, apri il menu del browser (⋮) e scegli “Installa app” o “Aggiungi a schermata Home”.';
+}
+async function doInstall() {
+  if (!installEvt) { updateInstallUi(); openDrawer('settings'); toast($('installOut').textContent); return; }
+  installEvt.prompt();
+  try { const r = await installEvt.userChoice; if (r.outcome === 'accepted') { setMood('felice', { temp: 2500 }); toast('Installato! Mi trovi tra le tue app.'); } } catch {}
+  installEvt = null; updateInstallUi();
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; updateInstallUi(); });
+addEventListener('appinstalled', () => { installEvt = null; updateInstallUi(); });
+$('btnInstall').addEventListener('click', doInstall);
+$('btnInstall2').addEventListener('click', doInstall);
+updateInstallUi();
+
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
 }

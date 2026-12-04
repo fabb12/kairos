@@ -2,6 +2,7 @@
   "name": "Kairos – robot con emozioni",
   "short_name": "Kairos",
   "description": "Un assistente robot espressivo che parla con te usando l'LLM che preferisci.",
+  "id": "./",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
