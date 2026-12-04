@@ -181,3 +181,6 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:32px;display
 .persona-grid button b{font-weight:600;font-size:14px}
 .persona-grid button small{color:var(--muted);font-size:12px;line-height:1.3}
 .persona-grid button[aria-pressed="true"]{border-color:var(--glow);background:color-mix(in srgb,var(--glow) 14%,transparent);box-shadow:0 0 16px color-mix(in srgb,var(--glow) 25%,transparent)}
+/* "spegniti": il volto si abbassa finché non lo tocchi */
+.bot-wrap{transition:opacity 1.2s,filter 1.2s}
+body.off .bot-wrap{opacity:.22;filter:saturate(.3)}

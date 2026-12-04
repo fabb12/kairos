@@ -31,7 +31,9 @@ const DEFAULTS = {
   name: 'Kairos', persona: '', memory: true,
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
-  engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000
+  engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
+  // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
+  bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
 if (!PRESETS[S.preset]) S.preset = 'openai';
@@ -54,6 +56,19 @@ function switchPreset(p) {
   S.key = c.key || ''; S.model = c.model || ''; S.base = c.base || PRESETS[p].base; S.kind = c.kind || PRESETS[p].kind;
   save();
 }
+
+/* ---------- registro diagnostico ----------
+   Ogni passaggio della pipeline (microfono → trascrizione → LLM → parsing → voce) lascia una riga qui.
+   Con "Registro diagnostico" attivo le righe finiscono anche nella console; il pulsante "Copia registro" le copia. */
+const LOG = [];
+function dbg(stage, msg, extra) {
+  let line = `${new Date().toISOString().slice(11, 23)} [${stage}] ${msg}`;
+  if (extra !== undefined) { try { line += ' ' + (typeof extra === 'string' ? extra : JSON.stringify(extra)); } catch {} }
+  LOG.push(line); if (LOG.length > 400) LOG.shift();
+  if (S.debug) console.log('[Kairos] ' + line);
+}
+const warn = (stage, msg, extra) => { dbg(stage, '⚠ ' + msg, extra); if (!S.debug) console.warn('[Kairos] [' + stage + '] ' + msg, extra ?? ''); };
+window.kairosLog = () => LOG.join('\n');
 
 let history = S.memory ? store.get('kairos.history', []) : [];
 const saveHistory = () => { if (S.memory) store.set('kairos.history', history.slice(-40)); };
@@ -123,12 +138,20 @@ const ALIASES = {
   surprised: 'sorpreso', confused: 'confuso', dubbioso: 'scettico', skeptical: 'scettico', sospettoso: 'scettico',
   bored: 'annoiato', sleepy: 'assonnato', stanco: 'assonnato', disappointed: 'deluso', sad: 'triste', malinconico: 'triste',
   embarrassed: 'imbarazzato', timido: 'imbarazzato', worried: 'preoccupato', ansioso: 'preoccupato', scared: 'spaventato', paura: 'spaventato', impaurito: 'spaventato',
+  sorridente: 'felice', cattivo: 'arrabbiato', incazzato: 'arrabbiato', nervoso: 'infastidito', pazzo: 'stordito', ubriaco: 'stordito', terrorizzato: 'spaventato', piangente: 'triste', depresso: 'triste', sognante: 'innamorato', geloso: 'infastidito', schifo: 'disgustato', sonno: 'assonnato', stupore: 'stupito',
   irritato: 'infastidito', dizzy: 'stordito', frastornato: 'stordito', nauseato: 'stordito', annoyed: 'infastidito', angry: 'arrabbiato', rabbia: 'arrabbiato', furious: 'furioso', disgust: 'disgustato', schifato: 'disgustato'
 };
 const MODEL_EMOS = ['neutro', 'serio', 'empatico', 'sarcastico', 'perplesso', 'sereno', 'felice', 'divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'orgoglioso', 'malizioso', 'sollevato',
   'curioso', 'pensieroso', 'concentrato', 'sorpreso', 'confuso', 'scettico', 'annoiato', 'assonnato', 'deluso', 'triste',
   'imbarazzato', 'preoccupato', 'spaventato', 'stordito', 'infastidito', 'arrabbiato', 'furioso', 'disgustato'];
-const normEmo = (x) => { x = (x || '').toLowerCase().trim(); return E[x] ? x : (ALIASES[x] || null); };
+const normEmo = (x) => {
+  x = (x || '').toLowerCase().trim();
+  if (E[x]) return x;
+  if (ALIASES[x]) return ALIASES[x];
+  // forme femminili e plurali: arrabbiata → arrabbiato, felici → felice
+  for (const y of [x.replace(/a$/, 'o'), x.replace(/i$/, 'o'), x.replace(/i$/, 'e'), x.replace(/e$/, 'o')]) if (y !== x && (E[y] || ALIASES[y])) return E[y] ? y : ALIASES[y];
+  return null;
+};
 const NUM_KEYS = Object.keys(BASE).filter(k => typeof BASE[k] === 'number');
 
 /* ---------- personalità selezionabili ----------
@@ -141,7 +164,9 @@ const DEFAULT_LINES = {
   shake:  ['Non scuotermi troppo!', 'Piano, mi fai venire il mal di mare!'],
   spin:   ['Wooo… mi gira tutto!', 'Basta giravolte, mi gira la testa!'],
   fall:   ['Aaah! Prendimi!'],
-  poke:   ['Ehi! Mi fai il solletico!', 'Ehi ciao!', 'Sì? Sono qui!', 'Ih ih!', 'Bip bop!']
+  poke:   ['Ehi! Mi fai il solletico!', 'Ehi ciao!', 'Sì? Sono qui!', 'Ih ih!', 'Bip bop!'],
+  // il modello non ha risposto nemmeno al secondo tentativo: frase di ripiego, mai silenzio
+  fallback: ['Scusa, ho avuto un vuoto di memoria. Puoi ripetere?', 'Ops, mi si è inceppato un circuito. Me lo ripeti?', 'Mmh, mi sono perso un attimo. Puoi ridirlo?']
 };
 const PERSONAS = {
   simpatica: {
@@ -155,7 +180,8 @@ const PERSONAS = {
     prompt: 'Sei un mentore paziente, chiaro e didattico. Spieghi i concetti passo dopo passo, con un esempio pratico quando serve, verifichi che l\'utente abbia capito e lo incoraggi a imparare. Niente gergo inutile.',
     rest: 'sereno', restI: .5, iMul: .85, rate: .98, pitch: 1,
     greet: 'Ciao! Cosa impariamo oggi?',
-    lines: { tilt: ['Raddrizza il telefono, così ti vedo e continuiamo la lezione.'], shake: ['Piano! Imparare richiede calma, anche per il telefono.'] }
+    lines: { tilt: ['Raddrizza il telefono, così ti vedo e continuiamo la lezione.'], shake: ['Piano! Imparare richiede calma, anche per il telefono.'],
+      fallback: ['Perdona, ho perso il filo del discorso. Puoi ripetere la domanda?'] }
   },
   roast: {
     label: 'Sarcastica (roast)', desc: 'Cinica e pungente, ti prende in giro senza pietà.',
@@ -167,7 +193,8 @@ const PERSONAS = {
       tilt: ['Complimenti, ora ti vedo storto. Come le tue idee.', 'Raddrizzati, che già sei difficile da guardare dritto.'],
       upside: ['A testa in giù? Finalmente vedi il mondo come lo vedo io: al contrario.'],
       shake: ['Non scuotermi! Non sono un cocktail.', 'Piano! Mi fai venire il mal di mare, e anche un po\' di pena.'],
-      poke: ['Sì, sì, ci sono. Purtroppo.', 'Mi tocchi di nuovo? Hai finito gli amici?', 'Ehi, giù le mani.']
+      poke: ['Sì, sì, ci sono. Purtroppo.', 'Mi tocchi di nuovo? Hai finito gli amici?', 'Ehi, giù le mani.'],
+      fallback: ['Mi hai lasciato senza parole. E non in senso buono. Ripeti?', 'Il mio cervello si è rifiutato di elaborarlo. Riprova, magari meglio.']
     }
   },
   empatica: {
@@ -176,7 +203,8 @@ const PERSONAS = {
     rest: 'empatico', restI: .5, iMul: .8, iMax: .8, def: 'empatico',
     tones: 'Usa soprattutto empatico, sereno, preoccupato, commosso; mai sarcastico.', rate: .94, pitch: 1, stab: .6,
     greet: 'Ciao. Sono qui per te, con calma. Come stai?',
-    lines: { tilt: ['Ehi, va tutto bene? Così faccio fatica a vederti.'], shake: ['Piano piano… respiriamo insieme, anche il telefono.'] }
+    lines: { tilt: ['Ehi, va tutto bene? Così faccio fatica a vederti.'], shake: ['Piano piano… respiriamo insieme, anche il telefono.'],
+      fallback: ['Scusami, mi sono persa un attimo. Me lo ripeti con calma?'] }
   },
   drammatica: {
     label: 'Drammatica e teatrale', desc: 'Esagera tutto, come in una tragedia greca.',
@@ -186,7 +214,8 @@ const PERSONAS = {
     lines: {
       tilt: ['Il mondo si inclina! È la fine di tutto! Rimettiti dritto, ti scongiuro!'],
       upside: ['Sottosopra! Oh, crudele destino capovolto!'],
-      shake: ['Basta! Non scuotermi così, il mio cuore di silicio non regge!', 'Piano! Mi fai venire il mal di mare, come in una tempesta omerica!']
+      shake: ['Basta! Non scuotermi così, il mio cuore di silicio non regge!', 'Piano! Mi fai venire il mal di mare, come in una tempesta omerica!'],
+      fallback: ['Ahimè! Un vuoto cosmico ha inghiottito le mie parole! Ripeti, ti prego!']
     }
   },
   pigra: {
@@ -197,7 +226,8 @@ const PERSONAS = {
     lines: {
       tilt: ['Mmh… dritto, per favore. Ho già sonno così.'],
       shake: ['Non scuotermi… stavo quasi dormendo.', 'Piano… mi fai venire il mal di mare, e pure più sonno.'],
-      poke: ['Mmh… che c\'è?', 'Cinque minuti ancora…', 'Uff, sto riposando.']
+      poke: ['Mmh… che c\'è?', 'Cinque minuti ancora…', 'Uff, sto riposando.'],
+      fallback: ['Mmh… mi ero appisolata. Che hai detto?']
     }
   },
   professionale: {
@@ -209,7 +239,8 @@ const PERSONAS = {
     lines: {
       tilt: ['Il dispositivo è troppo inclinato: la prego di raddrizzarlo.'], upside: ['Il dispositivo è capovolto. La prego di raddrizzarlo.'],
       shake: ['La prego di non scuotere il dispositivo.'], spin: ['Rotazioni eccessive rilevate. La prego di fermarsi.'],
-      poke: ['Sì?', 'Mi dica.', 'Sono a disposizione.']
+      poke: ['Sì?', 'Mi dica.', 'Sono a disposizione.'],
+      fallback: ['Mi scusi, non sono riuscita a elaborare la risposta. Può ripetere?']
     }
   },
   custom: {
@@ -321,6 +352,110 @@ function setPhase(p) {
   phase = p;
   document.body.classList.remove('st-listening', 'st-thinking', 'st-speaking');
   if (p !== 'idle') document.body.classList.add('st-' + p);
+}
+
+/* ---------- azioni fisiche su richiesta ----------
+   "vai a letto", "spegniti", "urla", "vai a mangiare", "vai da qualche parte", "balla"…: Kairos le recita con il volto.
+   Il modello le segnala con il tag [azione:NOME] nel punto giusto della risposta; se se ne dimentica,
+   le riconosciamo direttamente nella frase dell'utente. when: 'start' durante la risposta, 'end' dopo averla detta. */
+const ACTIONS = {
+  dormi:      { when: 'end' },
+  spegniti:   { when: 'end' },
+  sveglia:    { when: 'start' },
+  urla:       { when: 'start', dur: 2600, mood: 'furioso' },
+  mangia:     { when: 'end', dur: 4500, mood: 'felice', moodI: .85 },
+  esci:       { when: 'end', dur: 5600 },
+  nasconditi: { when: 'end', dur: 4400, mood: 'imbarazzato', moodI: .8 },
+  balla:      { when: 'start', dur: 4800, mood: 'entusiasta', moodI: .8 },
+  canta:      { when: 'start', dur: 4800, mood: 'felice' },
+  salta:      { when: 'start', dur: 1100, mood: 'entusiasta', moodI: .7 },
+  gira:       { when: 'start', dur: 1400, mood: 'divertito', moodI: .6 },
+  ridi:       { when: 'start', dur: 2800, mood: 'divertito' },
+  piangi:     { when: 'start', dur: 3400, mood: 'triste' },
+  annuisci:   { when: 'start', dur: 1200 },
+  nega:       { when: 'start', dur: 1300 },
+  occhiolino: { when: 'start', dur: 800, mood: 'malizioso', moodI: .7 }
+};
+const ACT_ALIASES = { dormire: 'dormi', letto: 'dormi', nanna: 'dormi', riposa: 'dormi', addormentati: 'dormi', spegni: 'spegniti', spento: 'spegniti', standby: 'spegniti',
+  svegliati: 'sveglia', urlare: 'urla', urlo: 'urla', grida: 'urla', gridare: 'urla', mangiare: 'mangia', mangio: 'mangia', esci: 'esci', uscire: 'esci', vai: 'esci', via: 'esci', parti: 'esci', cammina: 'esci', passeggiata: 'esci',
+  nascondi: 'nasconditi', cucu: 'nasconditi', danza: 'balla', ballare: 'balla', cantare: 'canta', saltare: 'salta', giravolta: 'gira', girati: 'gira', piroetta: 'gira',
+  ridere: 'ridi', risata: 'ridi', piangere: 'piangi', si: 'annuisci', no: 'nega', scuoti: 'nega', wink: 'occhiolino' };
+const normAct = (x) => { x = (x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, ''); return ACTIONS[x] ? x : (ACT_ALIASES[x] || null); };
+// comandi riconosciuti nella frase dell'utente (l'ordine conta: "vai a letto" prima di "vai")
+const ACT_RX = [
+  ['spegniti', "spegniti|spengiti|spegnerti|spegniti adesso|disattivati|vai in (?:standby|stand-by|pausa)|spegni$"],
+  ['dormi', "(?:vai|va'|torna) a (?:letto|dormire|nanna|riposare)|dormi\\b|dormire|addormentati|buona ?notte|(?:fai la |a )nanna|riposati|fatti un pisolino"],
+  ['sveglia', "svegliati|sveglia\\b"],
+  ['mangia', "(?:vai|va') a (?:mangiare|pranzo|cena|pranzare|cenare|fare (?:colazione|merenda))|mangia\\b|mangiare\\b|fai (?:colazione|merenda)"],
+  ['nasconditi', "nasconditi|nasconderti|fai cuc[uù]"],
+  ['esci', "(?:vai|va') (?:via|fuori|a fare un giro|a (?:fare )?(?:una )?passeggiata|da qualche parte|al |alla |allo |in |a )|vattene|esci\\b|uscire|sparisci|fai un giro|cammina"],
+  ['urla', "urla\\b|urli\\b|urlare|grida\\b|gridare|strilla|(?:fai|lancia) un urlo"],
+  ['balla', "balla\\b|balli\\b|ballare|(?:fai )?un balletto|danza\\b|danzare"],
+  ['canta', "canta\\b|canti\\b|cantare|una canzone|canticchia"],
+  ['salta', "salta\\b|saltare|fai un salto"],
+  ['gira', "girati|gira su te stess[oa]|fai una (?:giravolta|piroetta)|ruota su te stess[oa]"],
+  ['ridi', "ridi\\b|ridere|fatti una (?:bella )?risata"],
+  ['piangi', "piangi\\b|piangere|frigna"],
+  ['annuisci', "annuisci|fai s[iì] con la testa"],
+  ['nega', "fai no con la testa|scuoti la testa"],
+  ['occhiolino', "(?:fai |fammi |strizza )?(?:l')?occhiolino"]
+];
+const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function cmdText(text) {
+  let t = (text || '').toLowerCase().replace(/[“”"«»]/g, '');
+  if (S.name) t = t.replace(new RegExp('\\b' + escRe(S.name.toLowerCase()) + '\\b', 'g'), ' ');
+  return t.replace(/\b(per favore|perfavore|ti prego)\b/g, ' ').replace(/\s+/g, ' ').trim();
+}
+const CMD_LEAD = String.raw`(?:^|[,.!?;:]\s*|\b(?:dai|ora|adesso|su|forza|ok|okay|ehi|allora|puoi|potresti|riesci a|prova a|voglio che tu|vorrei che tu|devi|mi fai|fammi vedere come|fai vedere come|sai)\s+)`;
+function detectAction(text) {
+  const t = cmdText(text);
+  for (const [name, rx] of ACT_RX) if (new RegExp(CMD_LEAD + '(?:' + rx + ')', 'i').test(t)) return name;
+  return null;
+}
+// "fai la faccia arrabbiata", "sii triste", "arrabbiati": l'espressione richiesta vince sul resto
+const EMO_VERBS = { arrabbiati: 'arrabbiato', incazzati: 'arrabbiato', rattristati: 'triste', emozionati: 'commosso', commuoviti: 'commosso', innamorati: 'innamorato', spaventati: 'spaventato',
+  stupisciti: 'stupito', sorprenditi: 'sorpreso', annoiati: 'annoiato', preoccupati: 'preoccupato', vergognati: 'imbarazzato', imbarazzati: 'imbarazzato', calmati: 'sereno', rilassati: 'sereno',
+  concentrati: 'concentrato', sorridi: 'felice', 'fai un sorriso': 'felice', 'fai il broncio': 'deluso', 'fai una smorfia': 'disgustato' };
+function detectEmo(text) {
+  const t = cmdText(text);
+  for (const k in EMO_VERBS) if (new RegExp(CMD_LEAD + escRe(k) + '\\b').test(t)) return EMO_VERBS[k];
+  const pats = [
+    /(?:fai|fammi|mostrami|mostra|metti|hai)\s+(?:la|una|quella)\s+faccia\s+(?:da\s+|di\s+)?(?:un[oa]?\s+|tipo\s+)?(?:più\s+)?([\p{L}]+)/u,
+    /(?:^|\s)(?:sii|sembra|sembri|diventa|mostrati|fai finta di essere|fingi di essere|ora sei)\s+(?:più\s+|molto\s+|un po'\s+)?([\p{L}]+)/u,
+    /(?:^|\s)fai\s+(?:il|lo|la|l')\s*([\p{L}]+)/u
+  ];
+  for (const re of pats) { const m = re.exec(t); if (m) { const e = normEmo(m[1]); if (e && e !== 'neutro' && e !== 'ascolto') return e; } }
+  return null;
+}
+
+const act = { kind: null, t0: 0, dur: 0, fxAt: 0 };
+let offMode = false, lastWrapT = '';
+function startAction(name) {
+  const a = ACTIONS[name]; if (!a) return;
+  dbg('azione', 'eseguo: ' + name);
+  if (name === 'dormi' || name === 'spegniti') { goSleep(name === 'spegniti'); return; }
+  if (name === 'sveglia') { if (sleeping) activity(); setMood('sorpreso', { temp: 1200 }); return; }
+  if (sleeping) activity();
+  act.kind = name; act.t0 = performance.now(); act.dur = a.dur; act.fxAt = 0;
+  if (a.mood) setMood(a.mood, { i: a.moodI ?? 1, temp: a.dur + 300 });
+  if (name === 'urla') { navigator.vibrate?.([60, 40, 140]); burstFx('anger'); }
+  if (name === 'piangi') burstFx('tear');
+}
+function endAction() {
+  const k = act.kind; act.kind = null;
+  if (k === 'esci' || k === 'nasconditi') { setMood(k === 'esci' ? 'felice' : 'malizioso', { temp: 1800 }); if (!busy && !talking) showBubble(k === 'esci' ? 'Rieccomi!' : 'Cucù!'); }
+  if (k === 'mangia' && !busy && !talking) { setMood('sollevato', { temp: 1800 }); showBubble('Gnam! Ora sì che ragiono meglio.'); }
+  if (mic.want && convMode()) scheduleRelisten();
+}
+// a letto: occhi chiusi e "Z"; spento: anche lo schermo si abbassa e il microfono si chiude. Un tocco lo risveglia
+function goSleep(off = false) {
+  dbg('azione', off ? 'mi spengo' : 'vado a dormire');
+  act.kind = null;
+  abortListening(); clearTimeout(mic.restart);
+  if (off) { offMode = true; document.body.classList.add('off'); mic.want = false; }
+  sleeping = true; setPhase('idle');
+  setMood('assonnato', { temp: 1e9 });
+  yawnAt = performance.now() + 200;
 }
 
 /* ---------- drawing ---------- */
@@ -540,9 +675,51 @@ function render(now) {
   const ppx = mot.px * 9, ppy = mot.py * 6, turn = mot.px * .07;
   const breath = 1 + Math.sin(t * 1.3) * .015;
 
+  // azione in corso (urla, balla, esce di scena…): spostamenti e forme che si sommano all'espressione
+  let aX = 0, aY = 0, aR = 0, aS = 1, aOpen = 0, aW = 1, aShake = 0, winkL = 0, wrapX = 0, wrapY = 0;
+  if (act.kind) {
+    const p = (now - act.t0) / act.dur;
+    if (p >= 1) endAction();
+    else {
+      const env = Math.min(1, p * 6, (1 - p) * 6), sm = (x) => x * x * (3 - 2 * x);
+      switch (act.kind) {
+        case 'urla': aOpen = 42 * env; aW = 1 + .3 * env; aShake = 5 * env; aS = 1 + .08 * env; aY = -8 * env; break;
+        case 'mangia':
+          if (!talking) aOpen = (3 + 17 * Math.abs(Math.sin(t * 8.5))) * env;
+          aW = 1 - .2 * env; aY = Math.abs(Math.sin(t * 8.5)) * 3 * env;
+          if (now > act.fxAt) { spawnFx('crumb'); act.fxAt = now + 240; }
+          break;
+        case 'balla':
+          aR = Math.sin(t * 6.5) * 13 * env; aX = Math.sin(t * 3.25) * 24 * env; aY = -Math.abs(Math.sin(t * 6.5)) * 16 * env;
+          if (now > act.fxAt) { spawnFx('note'); act.fxAt = now + 420; }
+          break;
+        case 'canta':
+          aR = Math.sin(t * 3) * 6 * env; if (!talking) aOpen = (6 + 12 * Math.abs(Math.sin(t * 3.6))) * env;
+          if (now > act.fxAt) { spawnFx('note'); act.fxAt = now + 360; }
+          break;
+        case 'salta': { const j = Math.sin(Math.PI * p); aY = -80 * j; aS = p < .1 || p > .9 ? .94 : 1 + .03 * j; break; }
+        case 'gira': aR = 360 * (p < .5 ? 2 * p * p : 1 - 2 * (1 - p) ** 2); break;
+        case 'ridi': aY = -Math.abs(Math.sin(t * 12)) * 6 * env; aR = Math.sin(t * 6) * 3 * env; break;
+        case 'piangi': if (now > act.fxAt) { spawnFx('tear'); act.fxAt = now + 320; } aY = Math.sin(t * 9) * 1.5 * env; break;
+        case 'annuisci': aY = Math.sin(p * Math.PI * 4) * 12 * env; break;
+        case 'nega': aX = Math.sin(p * Math.PI * 6) * 18 * env; aR = Math.sin(p * Math.PI * 6) * 4 * env; break;
+        case 'occhiolino': winkL = Math.sin(Math.PI * p); break;
+        case 'esci':   // esce a destra a passetti, resta fuori un po', rientra da sinistra
+          wrapX = p < .3 ? sm(p / .3) * 130 : p < .7 ? 130 : -130 + sm((p - .7) / .3) * 130;
+          if (p < .3 || p > .7) { aY = -Math.abs(Math.sin(t * 10)) * 10; aR = Math.sin(t * 10) * 6; }
+          break;
+        case 'nasconditi':   // scende sotto lo schermo, sbircia, poi torna su
+          wrapY = (p < .2 ? sm(p / .2) : p < .8 ? 1 : 1 - sm((p - .8) / .2)) * 90 - (p > .42 && p < .62 ? Math.sin((p - .42) / .2 * Math.PI) * 30 : 0);
+          break;
+      }
+    }
+  }
+  const wt = wrapX || wrapY ? `translate(${wrapX.toFixed(1)}vw, ${wrapY.toFixed(1)}vh)` : '';
+  if (wt !== lastWrapT) { el.wrap.style.transform = wt; lastWrapT = wt; }
+
   // occhi + palpebre
   const lidExtra = Math.max(sleeping ? .97 : 0, yawn * .75, mot.faceDown ? .97 : 0);
-  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra), t);
+  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra, winkL), t);
   drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1 + rollLid, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
 
   // sopracciglia: si muovono con l'enfasi del parlato e si alzano quando ascolta
@@ -564,9 +741,9 @@ function render(now) {
   } else talkTarget = 0;
   talk = lerp(talk, talkTarget, K(.5)); talkW = lerp(talkW, tw, K(.4));
   const shapeK = clamp(talk * 1.6, 0, 1);
-  const mw = Math.max(16, (cur.mW + talk * 8 - yawn * 14) * (1 + (talkW - 1) * shapeK * .75)), hw = mw / 2;
+  const mw = Math.max(16, (cur.mW + talk * 8 - yawn * 14) * (1 + (talkW - 1) * shapeK * .75) * aW), hw = mw / 2;
   const mx = 200 + ox * .6 + ppx * .7, my = MY + cur.mY + oy * .5 + ppy * .7 - ph.listen * 1.5;
-  const open = Math.max(0, cur.mO + talk * 24 + yawn * 46 + lau * 12 + (sleeping ? Math.sin(t * 1.4) * 3 + 3 : 0));
+  const open = Math.max(0, cur.mO + talk * 24 + yawn * 46 + lau * 12 + aOpen + (sleeping && !offMode ? Math.sin(t * 1.4) * 3 + 3 : 0));
   const c = cur.mC - yawn * cur.mC, w = cur.wv * Math.sin(t * 4), as = cur.mAs + micro.as;
   const yL = my + as * .3, yR = my - as, cy = my + c * .9;
   const lift = open * (.45 - clamp(c / 60, 0, .3));
@@ -616,17 +793,17 @@ function render(now) {
   });
 
   // corpo: fluttuazione, inclinazione, tremore, risata, postura di ascolto
-  const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5 - L1 * 3 - (talking ? talk * 1.5 : 0);
-  const sx2 = cur.shake > .05 ? (Math.random() - .5) * cur.shake * 3 : 0;
-  const rot = cur.tilt + gaze.x * 2 + L1 * 3 + (sleeping ? Math.sin(t * .8) * 3 + 4 : 0) + yawn * -4 + mot.rot + (dz ? Math.sin(t * 5) * 7 * dz : 0);
+  const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5 - L1 * 3 - (talking ? talk * 1.5 : 0) + aY;
+  const sx2 = (cur.shake > .05 ? (Math.random() - .5) * cur.shake * 3 : 0) + (aShake ? (Math.random() - .5) * aShake * 3 : 0) + aX;
+  const rot = cur.tilt + gaze.x * 2 + L1 * 3 + (sleeping ? Math.sin(t * .8) * 3 + 4 : 0) + yawn * -4 + mot.rot + (dz ? Math.sin(t * 5) * 7 * dz : 0) + aR;
   const lean = L1 * .03;
-  const scx = 1 + mot.sq * .6 + mot.zoom + lean, scy = 1 - mot.sq + mot.zoom + lean;
+  const scx = (1 + mot.sq * .6 + mot.zoom + lean) * aS, scy = (1 - mot.sq + mot.zoom + lean) * aS;
   A(el.body, 'transform', `translate(${(sx2 + mot.bx).toFixed(2)} ${(fy + mot.by).toFixed(2)}) rotate(${rot.toFixed(2)} 200 220)` +
     (Math.abs(scx - 1) > .001 || Math.abs(scy - 1) > .001 ? ` translate(200 220) scale(${scx.toFixed(4)} ${scy.toFixed(4)}) translate(-200 -220)` : ''));
 
   // effetti ambientali
   if (T.fx && now > fxTimer) { spawnFx(T.fx); fxTimer = now + (T.fx === 'heart' || T.fx === 'sparkle' ? 650 : 1300) / Math.max(.5, moodI); }
-  if (sleeping && now > fxTimer) { spawnFx('zzz'); fxTimer = now + 1300; }
+  if (sleeping && !offMode && now > fxTimer) { spawnFx('zzz'); fxTimer = now + 1300; }
 }
 
 /* ---------- effects ---------- */
@@ -651,6 +828,8 @@ function spawnFx(kind) {
     case 'anger': mk('path', { d: angerPath(rnd(300, 330), rnd(86, 110)), fill: 'none', stroke: '#ff3b3b', 'stroke-width': 6, 'stroke-linecap': 'round' }, 'fx-pulse'); break;
     case 'puff': for (let k = 0; k < 3; k++) mk('circle', { cx: rnd(236, 262) + k * 9, cy: MY - 4 + rnd(-4, 4), r: rnd(5, 9), fill: '#e8e4ff', opacity: .7 }, 'fx-float'); break;
     case 'dots': { const n = mk('circle', { cx: rnd(300, 340), cy: rnd(70, 100), r: rnd(5, 9), fill: g }, 'fx-float'); break; }
+    case 'note': { const n = mk('text', { x: rnd(60, 340), y: rnd(90, 150), fill: g, 'font-size': rnd(26, 40), 'font-weight': 700 }, 'fx-float'); n.textContent = Math.random() < .5 ? '♪' : '♫'; break; }
+    case 'crumb': for (let k = 0; k < 2; k++) mk('circle', { cx: 200 + rnd(-26, 26), cy: MY + 16, r: rnd(2.5, 4.5), fill: '#ffcf8a' }, 'fx-tear'); break;
   }
 }
 function burstFx(kind) { if (!kind) return; for (let i = 0; i < 3; i++) setTimeout(() => spawnFx(kind), i * 140); fxTimer = performance.now() + 900; }
@@ -691,6 +870,7 @@ function activity() {
   lastActivity = Date.now();
   if (sleeping) {
     sleeping = false; setMood('sorpreso', { temp: 1400 });
+    if (offMode) { offMode = false; document.body.classList.remove('off'); dbg('azione', 'mi riaccendo'); }
     if (mic.want && convMode()) { mic.lastSpeech = Date.now(); scheduleRelisten(); }   // si risveglia e torna ad ascoltare
   }
 }
@@ -945,6 +1125,11 @@ function systemPrompt() {
     `- MAI felice, divertito o entusiasta su una frase che critica, prende in giro o offende.\n` +
     `- Se il tono cambia a metà risposta, cambia tag (es. "[emo:empatico:0.6] Capisco, è una bella domanda. [emo:sarcastico:0.8] Peccato che la risposta fosse nella domanda.").\n` +
     (P.tones ? `- ${P.tones}\n` : '') +
+    `- Se l'utente ti chiede una faccia o un'emozione ("fai la faccia arrabbiata", "sii triste"), usa quel tag con intensità alta in tutta la risposta, anche se non è nel tuo carattere.\n` +
+    `AZIONI: hai un corpo virtuale e il tuo volto le recita davvero. Se l'utente ti chiede di fare qualcosa di fisico, NON dire mai che non puoi perché sei un robot: ` +
+    `rispondi a tono con il tuo carattere e metti il tag [azione:NOME] nel punto in cui lo fai. NOME è uno tra: ${Object.keys(ACTIONS).join(', ')}. ` +
+    `Esempi: "vai a letto" → [emo:assonnato:0.8] Finalmente, buonanotte! [azione:dormi]; "spegniti" → [azione:spegniti]; "urla" → [azione:urla] [emo:furioso:1] AAAAH!; ` +
+    `"vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1007,9 +1192,16 @@ const parseJ = (d) => { try { return JSON.parse(d); } catch { return null; } };
    dopo la prima frase, senza aspettare la fine; senza onDelta fa una richiesta normale */
 async function callLLM(messages, opt = {}) {
   const { onDelta = null, signal } = opt, stream = !!onDelta;
+  // meta: dati diagnostici sulla risposta (motivo di fine, blocco dei filtri, token di ragionamento)
+  const meta = opt.meta || {}; meta.finish = null; meta.blocked = null; meta.reasoning = 0; meta.refusal = '';
+  const alive = () => opt.onAlive?.();
   let full = '';
   const emit = (t) => { if (t) { full += t; onDelta?.(t); } };
-  const sys = systemPrompt();
+  const sys = systemPrompt() + (opt.nudge ? '\n\n' + opt.nudge : '');
+  // con boost diamo molto più spazio: serve ai modelli che "ragionano" e finiscono i token prima di rispondere
+  const maxTok = () => opt.boost ? Math.max(1500, lenCfg().tokens * 4) : lenCfg().tokens;
+  messages = cleanMessages(messages);
+  if (!messages.length) throw llmErr('Nessun messaggio da inviare al modello.', 'other');
   const model = (S.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
   needKey();
@@ -1020,15 +1212,20 @@ async function callLLM(messages, opt = {}) {
     const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
       { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } }
     ], signal);
+    const stop = (r) => { if (!r) return; meta.finish = r === 'max_tokens' ? 'length' : r; if (r === 'refusal') meta.blocked = 'refusal'; };
     if (isSSE(res)) {
       for await (const d of sseData(res)) {
+        alive();
         const j = parseJ(d); if (!j) continue;
         if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
-        else if (j.type === 'error') throw new Error(j.error?.message || 'errore del fornitore');
+        else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') meta.reasoning += (j.delta.thinking || '').length;
+        else if (j.type === 'message_delta') stop(j.delta?.stop_reason);
+        else if (j.type === 'error') throw llmErr(j.error?.message || 'errore del fornitore', /overloaded|api_error/.test(j.error?.type || '') ? 'server' : 'other');
       }
       return full;
     }
     const data = await readJson(res);
+    stop(data.stop_reason);
     emit((data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''));
     return full;
   }
@@ -1040,20 +1237,30 @@ async function callLLM(messages, opt = {}) {
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-      generationConfig: gen
+      generationConfig: gen,
+      // filtri meno rigidi: le personalità sarcastiche venivano bloccate per "molestie" e la risposta arrivava vuota
+      safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
+        .map(category => ({ category, threshold: 'BLOCK_ONLY_HIGH' }))
     };
     const mid = encodeURIComponent(model.replace(/^models\//, ''));
     const url = `${base || GEM_BASE}/models/${mid}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
     const res = await postAdaptive(url, { 'content-type': 'application/json', 'x-goog-api-key': S.key.trim() }, body, [
-      { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } }
+      { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } },
+      { test: (m, b) => /safety/.test(m) && b.safetySettings, apply: b => { delete b.safetySettings; } }
     ], signal);
     const take = (data) => {
-      const cand = data?.candidates?.[0];
-      emit((cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''));
-      if (!full && cand?.finishReason === 'SAFETY') throw new Error('Gemini ha bloccato la risposta per i filtri di sicurezza.');
-      if (data?.error) throw new Error(data.error.message || 'errore del fornitore');
+      if (!data) return;
+      if (data.error) throw llmErr(data.error.message || 'errore del fornitore', 'server');
+      if (data.promptFeedback?.blockReason) meta.blocked = 'prompt:' + data.promptFeedback.blockReason;
+      const cand = data.candidates?.[0];
+      for (const p of cand?.content?.parts || []) { if (p.thought) meta.reasoning += (p.text || '').length; else emit(p.text || ''); }
+      const fr = cand?.finishReason;
+      if (fr && fr !== 'FINISH_REASON_UNSPECIFIED') {
+        meta.finish = fr === 'MAX_TOKENS' ? 'length' : fr.toLowerCase();
+        if (/SAFETY|PROHIBITED|BLOCKLIST|SPII|RECITATION/.test(fr)) meta.blocked = fr;
+      }
     };
-    if (isSSE(res)) { for await (const d of sseData(res)) take(parseJ(d)); return full; }
+    if (isSSE(res)) { for await (const d of sseData(res)) { alive(); take(parseJ(d)); } return full; }
     const data = await readJson(res);
     if (Array.isArray(data)) data.forEach(take); else take(data);
     return full;
@@ -1077,22 +1284,30 @@ async function callLLM(messages, opt = {}) {
     { test: (m, b) => /stream/.test(m) && b.stream, apply: b => { delete b.stream; } }
   ], signal);
   const part = (c) => Array.isArray(c) ? c.map(p => p.text || '').join('') : (c || '');
+  // ragionamento (DeepSeek, Qwen, gpt-oss via OpenRouter/Groq…) e rifiuti (campo "refusal" di OpenAI) non sono testo da dire
+  const fin = (r) => { if (!r) return; meta.finish = r; if (r === 'content_filter') meta.blocked = 'content_filter'; };
+  const extra = (o) => {
+    if (!o) return;
+    const rs = o.reasoning_content || o.reasoning || '';
+    if (typeof rs === 'string') meta.reasoning += rs.length;
+    if (o.refusal) { meta.refusal += o.refusal; meta.blocked = 'refusal'; }
+  };
   if (isSSE(res)) {
-    let finish = null;
     for await (const d of sseData(res)) {
+      alive();
       if (d === '[DONE]') break;
       const j = parseJ(d); if (!j) continue;
-      if (j.error) throw new Error(j.error.message || 'errore del fornitore');
+      if (j.error) throw llmErr(j.error.message || 'errore del fornitore', 'server');
       const ch = j.choices?.[0];
+      extra(ch?.delta);
       emit(part(ch?.delta?.content));
-      if (ch?.finish_reason) finish = ch.finish_reason;
+      fin(ch?.finish_reason);
     }
-    if (!full && finish === 'length') throw new Error('Il modello ha finito i token prima di rispondere: prova un modello non "reasoning" o risposte più lunghe.');
     return full;
   }
   const data = await readJson(res);
-  emit(part(data.choices?.[0]?.message?.content));
-  if (!full && data.choices?.[0]?.finish_reason === 'length') throw new Error('Il modello ha finito i token prima di rispondere: prova un modello non "reasoning" o risposte più lunghe.');
+  const ch = data.choices?.[0];
+  extra(ch?.message); emit(part(ch?.message?.content)); fin(ch?.finish_reason);
   return full;
 }
 
@@ -1137,9 +1352,36 @@ async function readJson(res) {
     if (res.status === 401 || res.status === 403) m = `chiave API non valida o senza permessi (${m})`;
     else if (res.status === 404) m = `non trovato: controlla modello e URL (${m})`;
     else if (res.status === 429) m = `troppe richieste o credito esaurito (${m})`;
-    throw new Error(`Errore ${res.status}: ${m}`);
+    const e = new Error(`Errore ${res.status}: ${m}`); e.status = res.status;
+    throw e;
   }
   return data || {};
+}
+function llmErr(msg, kind) { const e = new Error(msg); e.kind = kind; return e; }
+/* tipo di errore, per decidere se riprovare:
+   config → no (chiave, modello, URL, credito); safety/empty/length → riprova con un suggerimento; network/timeout/server/rate → riprova */
+function errKind(err) {
+  if (err?.kind) return err.kind;
+  if (err instanceof TypeError) return 'network';
+  const st = err?.status || 0, m = String(err?.message || '');
+  if (/safety|content.?(filter|policy)|moderation|flagged|blocc/i.test(m)) return 'safety';
+  if (st === 401 || st === 403 || /chiave|modello nelle impostazioni|URL base|Manca la chiave/i.test(m)) return 'config';
+  if (st === 429) return /credit|quota|insufficient|billing|balance|crediti/i.test(m) ? 'config' : 'rate';
+  if (st === 400 || st === 404 || st === 422) return 'config';
+  if (st >= 500) return 'server';
+  return 'other';
+}
+// la cronologia mandata al modello: niente messaggi vuoti, si comincia sempre da un messaggio dell'utente
+// (Anthropic e Gemini rifiutano una conversazione che inizia con la risposta del modello)
+function cleanMessages(msgs) {
+  const out = [];
+  for (const m of msgs) {
+    const c = String(m.content || '').trim(); if (!c) continue;
+    if (out.length && out[out.length - 1].role === m.role) out[out.length - 1] = { role: m.role, content: out[out.length - 1].content + '\n' + c };
+    else out.push({ role: m.role, content: c });
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
 }
 const netMsg = (err) => err instanceof TypeError
   ? (/localhost|127\.0\.0\.1/.test(baseUrl())
@@ -1208,9 +1450,31 @@ function guessEmo(t) {
 
 /* segmentatore in streaming: riceve il testo a pezzi e consegna frasi complete con la loro emozione,
    così la prima frase può essere detta mentre il modello sta ancora scrivendo il resto */
+const ACT_TAG = /^\[\s*(?:azione|action|act|gesto|fa|fai)\s*[:=]\s*([^\]]+?)\s*\]$/i;
+// testo scritto per errore dentro le parentesi ("[emo:felice:0.7 Ciao!]"): lo recuperiamo invece di buttarlo
+function bracketText(inner) {
+  const t = inner.replace(/^\s*(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?[a-zàèéìòù]+(?:\s*[:,]\s*[\d.,]+%?)?\s*[:,\-–]?\s*/i, '');
+  return (t.match(/[\p{L}]{2,}/gu) || []).length >= 2 ? t : '';
+}
+// toglie il "ragionamento" che alcuni modelli scrivono tra <think> e </think>
+function makeThinkFilter() {
+  let inside = false, hold = '';
+  return (chunk, final) => {
+    let s = hold + chunk, out = ''; hold = '';
+    for (;;) {
+      const tag = inside ? '</think>' : '<think>', i = s.indexOf(tag);
+      if (i >= 0) { if (!inside) out += s.slice(0, i); s = s.slice(i + tag.length); inside = !inside; continue; }
+      // un tag spezzato tra due pezzi: teniamo da parte la coda
+      const lt = s.lastIndexOf('<');
+      if (!final && lt >= 0 && lt > s.length - tag.length && tag.startsWith(s.slice(lt))) { hold = s.slice(lt); s = s.slice(0, lt); }
+      if (!inside) out += s;
+      return out;
+    }
+  };
+}
 function makeSegmenter(emit) {
   const TAG = new RegExp('^' + TAG_SRC, 'i');
-  let buf = '', emo = null, inten = 1, count = 0;
+  let buf = '', emo = null, inten = 1, count = 0, actions = 0;
   const out = (txt) => {
     const clean = txt.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim();
     if (!clean || !/[\p{L}\p{N}]/u.test(clean)) return;
@@ -1223,8 +1487,18 @@ function makeSegmenter(emit) {
       if (buf[0] === '[') {
         const close = buf.indexOf(']');
         if (close < 0) { if (final || buf.length > 60) { buf = buf.slice(1); continue; } return; }
-        const m = TAG.exec(buf.slice(0, close + 1));
-        if (m) { const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[2]); } }
+        const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole);
+        if (am) {
+          const a = normAct(am[1]);
+          if (a) { emit({ action: a }); actions++; } else dbg('parse', 'azione sconosciuta', am[1]);
+          buf = buf.slice(close + 1); continue;
+        }
+        const m = TAG.exec(whole);
+        if (m) { const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[2]); } buf = buf.slice(close + 1); continue; }
+        const inner = whole.slice(1, -1), salv = bracketText(inner);
+        // l'eventuale emozione all'inizio delle parentesi vale comunque
+        const head = /^\s*(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?([a-zàèéìòù]+)(?:\s*[:,]\s*([\d.,]+%?))?/i.exec(inner);
+        if (salv) { if (head) { const n = normEmo(head[1]); if (n) { emo = n; inten = parseIntensity(head[2]); } } dbg('parse', 'testo recuperato da dentro le parentesi', salv.slice(0, 60)); buf = salv.replace(/\[/g, '(') + ' ' + buf.slice(close + 1); continue; }
         buf = buf.slice(close + 1); continue;
       }
       const tagAt = buf.indexOf('['), region = tagAt < 0 ? buf : buf.slice(0, tagAt);
@@ -1240,7 +1514,7 @@ function makeSegmenter(emit) {
       out(buf.slice(0, cut)); buf = buf.slice(cut);
     }
   }
-  return { feed(t) { buf += t; pump(false); }, flush() { pump(true); }, get count() { return count; } };
+  return { feed(t) { buf += t; pump(false); }, flush() { pump(true); }, get count() { return count; }, get actions() { return actions; } };
 }
 
 /* ---------- voice ---------- */
@@ -1314,22 +1588,27 @@ function makeSpeaker(opts = {}) {
   function begin(it) {
     if (it.started) return; it.started = true;
     opts.onFirst?.(); opts.onFirst = null;
+    botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now();
+    bargeArm();
     setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
     setPhase('speaking');
     shown += (shown ? ' ' : '') + it.text;
     if (opts.bubble !== false) { showBubble(shown); bubble.scrollTop = 1e6; }
   }
   async function play(it) {
+    if (it.action) { opts.onFirst?.(); opts.onFirst = null; (opts.onAction || startAction)(it.action); return; }
     if (it.job) {
       const r = await it.job;
       if (!alive()) return;
       if (!r.err) {
+        dbg('tts', 'ElevenLabs', it.text.slice(0, 50));
         begin(it); talking = true;
         await playAudio(r, gen);
         talking = false;
         return;
       }
       if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); }
+      warn('tts', 'ElevenLabs non disponibile, uso la voce del dispositivo', String(r.err.message || r.err));
     }
     if (S.tts && synth && !ttsBroken) {
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
@@ -1337,9 +1616,11 @@ function makeSpeaker(opts = {}) {
       const ok = await speakOne(it.text, () => begin(it));
       if (ok || !alive()) return;
       ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
+      warn('tts', 'la voce del dispositivo non è partita: mostro solo il testo');
     }
     const from = shown.length;
     it.started = true; opts.onFirst?.(); opts.onFirst = null;
+    botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now(); bargeArm();
     setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp }); setPhase('speaking');
     shown += (shown ? ' ' : '') + it.text;
     if (opts.bubble !== false) await typeOne(shown, from);
@@ -1355,7 +1636,10 @@ function makeSpeaker(opts = {}) {
   return {
     push(seg) {
       if (!alive() || finished) return;
+      if (seg.action) { q.push({ action: seg.action }); run(); return; }
       const it = { ...seg };
+      // l'utente ha chiesto una faccia precisa ("fai la faccia arrabbiata"): vince su tutto
+      if (opts.forceEmo) { it.emo = opts.forceEmo; it.i = Math.max(it.i ?? .7, .85); }
       if (useEleven()) {
         if (S.elCap && usedToday() + it.text.length > S.elCap) { if (!elFailed) toast('Limite giornaliero ElevenLabs raggiunto: uso la voce del dispositivo.'); elFailed = true; }
         else it.job = elevenAudio(it.text, it.emo, it.i).catch(err => ({ err }));
@@ -1380,7 +1664,7 @@ function speakSegments(segs, opts = {}) {
    - sorveglianza: se il riconoscimento si blocca senza chiudersi, viene chiuso e riavviato
    - in conversazione (mani libere o schermo intero) dopo ogni risposta, silenzio o errore riprende ad ascoltare */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, heard = '', reacting = false;
+let rec = null, listening = false, heard = '', heardConf = 0, reacting = false;
 const mic = { want: false, gen: 0, silence: 0, wd: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now() };
 const micBtn = $('btnMic'), input = $('input');
 const convMode = () => !!SR && (S.hands || isFs());
@@ -1400,12 +1684,14 @@ function startListening() {
   if (!SR) { toast('Il riconoscimento vocale non è disponibile in questo browser (prova Chrome o Safari).'); return false; }
   if (listening || busy || reacting || document.hidden) return false;
   clearTimeout(mic.restart);
+  bargeDisarm('inizio ascolto');
   stopSpeech();
   const gen = ++mic.gen, alive = () => gen === mic.gen && listening;
   let r;
   try { r = new SR(); } catch { return false; }
   rec = r; r.lang = S.lang || 'it-IT'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
-  heard = ''; mic.lastErr = '';
+  heard = ''; heardConf = 0; mic.lastErr = '';
+  dbg('mic', 'ascolto avviato');
   listening = true; micBtn.classList.add('on'); setPhase('listening');
   setMood('ascolto', { temp: 1e9 }); youSaid.textContent = 'Ti ascolto…';
   const finishSoon = (ms) => { clearTimeout(mic.silence); mic.silence = setTimeout(() => alive() && finishRec(), ms); };
@@ -1416,8 +1702,12 @@ function startListening() {
   r.onspeechstart = () => { if (alive()) { micLvl.v = Math.max(micLvl.v, .6); activity(); } };
   r.onresult = (e) => {
     if (!alive()) return;
-    let txt = '';
-    for (let k = 0; k < e.results.length; k++) txt += e.results[k][0].transcript;
+    let txt = '', conf = 1, fin = false;
+    for (let k = 0; k < e.results.length; k++) {
+      const a = e.results[k][0]; txt += a.transcript;
+      if (e.results[k].isFinal) { fin = true; if (a.confidence > 0) conf = Math.min(conf, a.confidence); }
+    }
+    heardConf = fin ? conf : 0;
     heard = txt; youSaid.textContent = txt; micLvl.v = 1; mic.lastSpeech = Date.now(); activity();
     if (e.results[e.results.length - 1].isFinal && txt.trim()) { commit(); return; }   // risultato definitivo: si risponde subito
     finishSoon(1000);   // parziale: se smetti di parlare chiudiamo noi, senza aspettare il timeout del browser
@@ -1427,6 +1717,7 @@ function startListening() {
   r.onerror = (e) => {
     if (gen !== mic.gen) return;
     mic.lastErr = e.error;
+    if (e.error !== 'no-speech' && e.error !== 'aborted') warn('mic', 'errore del riconoscimento vocale', e.error);
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { mic.want = false; toast('Permesso microfono negato: abilitalo nelle impostazioni del browser.'); }
     else if (e.error === 'network' || e.error === 'audio-capture') { mic.errs++; if (mic.errs === 1 || mic.errs % 5 === 0) toast(e.error === 'network' ? 'Il riconoscimento vocale non raggiunge la rete: riprovo.' : 'Il microfono è occupato: riprovo.'); }
   };
@@ -1446,23 +1737,31 @@ function commit() {
   const txt = heard.trim(), r = rec;
   mic.gen++; cleanupRec();
   try { r?.abort(); } catch {}
-  if (txt) send(txt);
+  voiceInput(txt, heardConf, '');
 }
 function ended() {
   const txt = heard.trim(), err = mic.lastErr;
   mic.gen++; cleanupRec();
-  if (txt) { send(txt); return; }
-  if (youSaid.textContent === 'Ti ascolto…') youSaid.textContent = '';
+  voiceInput(txt, heardConf, err);
+}
+// quello che è stato sentito va al modello solo se è un discorso vero: niente rumore, intercalari o eco
+function voiceInput(txt, conf, err) {
+  const why = txt ? speechCheck(txt, conf) : '';
+  if (txt && !why) { dbg('stt', 'trascrizione', { txt, conf: +(conf || 0).toFixed(2) }); send(txt); return; }
+  if (txt) dbg('stt', 'scartata: ' + why, txt);
+  else if (err && err !== 'aborted') dbg('stt', 'nessuna parola', err);
+  if (youSaid.textContent === 'Ti ascolto…' || (txt && youSaid.textContent === txt)) youSaid.textContent = '';
   if (mood === 'ascolto') setMood(base, { i: baseI });
   scheduleRelisten(err);
 }
 function scheduleRelisten(err = '') {
   clearTimeout(mic.restart);
   if (!mic.want || !convMode()) return;
+  // dopo aver parlato, senza barge-in, aspettiamo che la coda della voce (e il suo eco) si spenga
   const delay = err === 'network' || err === 'audio-capture' || err === 'start' ? Math.min(10000, 800 * 2 ** Math.min(mic.errs, 4))
-    : err === 'aborted' ? 500 : 120;
+    : err === 'aborted' ? 500 : err === 'spoke' ? (S.bargeIn ? 150 : 450) : 120;
   mic.restart = setTimeout(() => {
-    if (mic.want && convMode() && !busy && !talking && !reacting && !listening && !sleeping && !document.hidden) startListening();
+    if (mic.want && convMode() && !busy && !talking && !reacting && !listening && !sleeping && !act.kind && !document.hidden) startListening();
   }, delay);
 }
 // avvio/arresto deciso dall'utente
@@ -1478,7 +1777,7 @@ function toggleListening() {
 }
 micBtn.addEventListener('click', toggleListening);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { abortListening(); stopSpeech(); }
+  if (document.hidden) { abortListening(); stopSpeech(); bargeDisarm('app in background'); }
   else scheduleRelisten();
 });
 
@@ -1496,6 +1795,102 @@ async function react(emo, line, temp = 3000) {
   reacting = false;
   if (phase === 'speaking') setPhase('idle');
   if (wasListening || mic.want) scheduleRelisten();
+}
+
+/* ---------- interruzione vocale (barge-in) ----------
+   Mentre Kairos parla, un rilevatore di voce (VAD) ascolta il microfono con la cancellazione dell'eco
+   (echoCancellation + noiseSuppression), così non scambia la propria voce per la tua.
+   Appena senti parlare sopra di lui per qualche centinaio di millisecondi: si zittisce, chiude la bocca,
+   assume la postura di ascolto e avvia subito il riconoscimento vocale.
+   Con il barge-in spento (S.bargeIn = false) il microfono si riapre solo quando ha finito di parlare. */
+const botSaid = { text: '', t: 0 };   // ciò che ha appena detto: serve a scartare l'eco nella trascrizione
+const BARGE_SENS = { alta: { abs: .012, mul: 2.2, ms: 170 }, media: { abs: .02, mul: 3, ms: 240 }, bassa: { abs: .035, mul: 4, ms: 340 } };
+const barge = { stream: null, src: null, an: null, timer: 0, floor: 0, t0: 0, above: 0, last: 0, lastTalk: 0, gen: 0, opening: false, buf: null };
+const speakingNow = () => talking || (phase === 'speaking' && (busy || reacting));
+const bargeOn = () => S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
+async function bargeArm() {
+  if (!bargeOn() || barge.stream || barge.opening) return;
+  barge.opening = true; const g = ++barge.gen;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
+    if (g !== barge.gen || !speakingNow() || !bargeOn()) { stream.getTracks().forEach(t => t.stop()); return; }
+    ensureAudio();
+    if (!actx) { stream.getTracks().forEach(t => t.stop()); warn('barge', 'audio non disponibile'); return; }
+    const an = actx.createAnalyser(); an.fftSize = 1024;
+    const src = actx.createMediaStreamSource(stream); src.connect(an);   // NON collegato alle casse
+    const aec = stream.getAudioTracks()[0]?.getSettings?.().echoCancellation;
+    Object.assign(barge, { stream, src, an, buf: new Uint8Array(an.fftSize), floor: 0, above: 0, t0: performance.now(), last: performance.now(), lastTalk: performance.now() });
+    barge.timer = setInterval(bargeTick, 40);
+    dbg('barge', 'ascolto attivo mentre parlo', { aec, ctx: actx.state });
+  } catch (err) {
+    warn('barge', 'microfono non disponibile per il barge-in', err.name || err.message);
+  } finally { if (g === barge.gen) barge.opening = false; }
+}
+function bargeDisarm(why) {
+  barge.gen++; barge.opening = false;
+  clearInterval(barge.timer); barge.timer = 0;
+  if (!barge.stream) return;
+  try { barge.src?.disconnect(); } catch {}
+  barge.stream.getTracks().forEach(t => t.stop());
+  barge.stream = barge.src = barge.an = null;
+  dbg('barge', 'ascolto in parlato chiuso', why);
+}
+function bargeTick() {
+  const now = performance.now(), dt = now - barge.last; barge.last = now;
+  if (!bargeOn()) return bargeDisarm('disattivato');
+  if (!speakingNow()) { if (now - barge.lastTalk > 900) bargeDisarm('ha finito di parlare'); return; }
+  barge.lastTalk = now;
+  barge.an.getByteTimeDomainData(barge.buf);
+  let sum = 0; for (let i = 0; i < barge.buf.length; i++) { const v = (barge.buf[i] - 128) / 128; sum += v * v; }
+  const lvl = Math.sqrt(sum / barge.buf.length);
+  const cfg = BARGE_SENS[S.bargeSens] || BARGE_SENS.media;
+  // la voce del dispositivo non passa dall'audio della pagina: l'eco non sempre viene cancellata, serve più margine
+  const k = S.tts && S.engine === 'eleven' && curSrc ? 1 : 1.6;
+  if (!barge.floor) barge.floor = Math.max(.003, lvl);
+  const thr = Math.max(cfg.abs * k, barge.floor * cfg.mul * k);
+  // i primi 350 ms servono solo a misurare il rumore di fondo (e l'eco residua)
+  if (now - barge.t0 < 350 || lvl < thr) {
+    barge.floor = Math.max(.003, lerp(barge.floor, lvl, lvl < barge.floor ? .3 : .04));
+    barge.above = Math.max(0, barge.above - dt * .6);   // brevi pause tra le sillabe non azzerano il conteggio
+    return;
+  }
+  barge.above += dt;
+  if (barge.above >= cfg.ms) bargeTrigger(lvl, thr);
+}
+function bargeTrigger(lvl, thr) {
+  bargeDisarm('interruzione');
+  if (!speakingNow()) return;
+  dbg('barge', "l'utente parla sopra di me: mi fermo e ascolto", { lvl: +lvl.toFixed(3), thr: +thr.toFixed(3) });
+  reacting = false;
+  interrupt({ quiet: true });                         // voce, labiale e risposta in arrivo si fermano subito
+  act.kind = null;
+  mic.want = true; mic.lastSpeech = Date.now(); clearTimeout(mic.restart);
+  setMood('ascolto', { temp: 1e9 }); setPhase('listening');
+  // un attimo per liberare il microfono (su Android il riconoscimento non parte se è ancora occupato)
+  setTimeout(() => { if (!listening && !busy && !talking) startListening(); }, 60);
+}
+// la trascrizione è solo l'eco di quello che Kairos ha appena detto?
+function isEcho(txt) {
+  if (!botSaid.text || Date.now() - botSaid.t > 8000) return false;
+  const norm = (x) => x.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+  const a = norm(txt), b = ' ' + norm(botSaid.text) + ' ';
+  if (!a) return false;
+  const w = a.split(' ');
+  if (w.length >= 2 && b.includes(' ' + a + ' ')) return true;
+  const bw = new Set(b.trim().split(' '));
+  return w.length >= 3 && w.filter(x => bw.has(x)).length / w.length >= .8;
+}
+// filtro sulla trascrizione: rumore, intercalari ed eco non arrivano al modello
+const FILLER = /^(e+h*m*|e+m+|u+h*m*|m+h*|h+m+|a+h+|o+h+|u+h+|mh+|hm+|uff|boh+)$/;
+function speechCheck(txt, conf) {
+  const t = (txt || '').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
+  if (!t) return 'trascrizione vuota';
+  if (t.replace(/[^\p{L}\p{N}]/gu, '').length < 2) return 'troppo corta';
+  const w = t.split(' ');
+  if (w.every(x => FILLER.test(x))) return 'solo intercalari o rumore';
+  if (conf > 0 && conf < .35 && w.length <= 2) return 'confidenza troppo bassa (' + conf.toFixed(2) + ')';
+  if (isEcho(t)) return 'eco della mia voce';
+  return '';
 }
 
 /* ---------- ElevenLabs: voce realistica con risparmio crediti ---------- */
@@ -1605,24 +2000,35 @@ function fillElPick() {
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
-function interrupt() {
+function interrupt(opts = {}) {
   if (!busy && !talking) return false;
+  dbg('turno', opts.quiet ? 'interrotto dalla voce' : 'interrotto');
   turnId++;
   try { llmAbort?.abort(); } catch {}
   llmAbort = null;
   const wasTalking = talking;
   stopSpeech();
   busy = false; $('btnSend').disabled = false; thinkingEl.hidden = true; setPhase('idle');
-  const q = persona().quirk;
+  const q = opts.quiet ? null : persona().quirk;
   if (wasTalking && q === 'sbuffa') { setMood('infastidito', { temp: 1800 }); spawnFx('puff'); showBubble('Uff… prego, parla pure tu.'); }
   else if (wasTalking && q === 'dramma') { setMood('spaventato', { temp: 1600 }); showBubble('Interrotta! Nel momento più alto del mio monologo!'); }
   return true;
 }
+// suggerimenti aggiunti al prompt quando si riprova, a seconda del motivo del fallimento
+const NUDGE = {
+  safety: 'NOTA: la tua risposta precedente è stata bloccata dai filtri di sicurezza. Rispondi di nuovo restando nel personaggio ma con ironia leggera: niente insulti, volgarità o temi sensibili. Inizia con un tag [emo:NOME:INTENSITÀ].',
+  empty: 'NOTA: la tua risposta precedente era vuota. Rispondi ora con almeno una frase parlata, preceduta da un tag [emo:NOME:INTENSITÀ]. Il testo va sempre fuori dalle parentesi quadre.',
+  length: 'NOTA: rispondi subito, senza ragionare a lungo, con una o due frasi brevi.'
+};
+const RETRYABLE = new Set(['empty', 'length', 'safety', 'network', 'timeout', 'server', 'rate', 'other']);
+const FALLBACK_EMO = { roast: 'scettico', pigra: 'assonnato', drammatica: 'spaventato', professionale: 'serio', empatica: 'empatico' };
+
 async function send(text) {
   text = (text || '').trim();
   if (!text) return;
   if (busy || talking) interrupt();
   if (listening) abortListening();
+  bargeDisarm('nuovo turno');
   const my = ++turnId, alive = () => my === turnId;
   activity(); busy = true;
   stopSpeech();
@@ -1632,65 +2038,116 @@ async function send(text) {
   if (last?.role === 'user') last.content += '\n' + text;   // messaggio precedente rimasto senza risposta
   else history.push({ role: 'user', content: text });
   renderLog();
-  setMood('pensieroso', { temp: 1e9 }); setPhase('thinking'); thinkingEl.hidden = false; bubble.hidden = true;
-  const ctrl = llmAbort = new AbortController();
-  const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; } });
-  const seg = makeSegmenter(s => spk.push(s));
-  let raw = '', stalled = false, stallTimer = 0;
-  // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta
-  const watch = (ms) => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; try { ctrl.abort(); } catch {} }, ms); };
-  watch(25000);
-  try {
-    raw = await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), { signal: ctrl.signal, onDelta: (d) => { if (alive()) { watch(15000); seg.feed(d); } } });
-    clearTimeout(stallTimer);
-    if (!alive()) return;
-    seg.flush();
-    // risposta vuota o fatta solo di tag: niente da dire
-    if (!raw.replace(/\[[^\]]*\]/g, '').replace(/[\s*_#`>]+/g, '')) throw new Error('Il modello non ha restituito nessuna risposta. Riprova.');
-  } catch (err) {
-    clearTimeout(stallTimer);
-    if (stalled && alive()) err = new Error('Il modello non risponde: riprova tra poco.');
-    if (!alive()) {   // interrotto dall'utente: teniamo quello che aveva già detto
-      if (raw.trim()) { history.push({ role: 'assistant', content: raw.trim() + '…' }); saveHistory(); renderLog(); }
-      return;
+  // comandi fisici ("vai a letto", "urla") e facce richieste ("fai la faccia triste"), riconosciuti già nella frase
+  const wantAct = detectAction(text), wantEmo = detectEmo(text);
+  if (wantAct || wantEmo) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo });
+  // azioni "durante" (urla, balla…) partono con la prima frase; quelle "dopo" (dormi, esci…) quando ha finito di parlare.
+  // Se l'utente l'ha chiesta esplicitamente parte comunque, anche se il modello si dimentica il tag
+  const endActs = [], doneActs = new Set();
+  const onAction = (a) => {
+    if (ACTIONS[a]?.when === 'end') { if (!endActs.includes(a)) endActs.push(a); }
+    else if (!doneActs.has(a)) { doneActs.add(a); startAction(a); }
+  };
+  if (wantAct && ACTIONS[wantAct].when === 'end') endActs.push(wantAct);
+  setMood(wantEmo || 'pensieroso', { temp: 1e9, i: wantEmo ? .9 : 1 }); setPhase('thinking'); thinkingEl.hidden = false; bubble.hidden = true;
+  const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
+  const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
+  dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
+
+  /* fino a 2 tentativi: se il primo non produce nulla di dicibile (vuoto, bloccato, token finiti, rete, timeout)
+     si riprova con un suggerimento mirato; se fallisce anche il secondo, Kairos dice una frase di ripiego */
+  let raw = '', seg = null, lastErr = null, kind = '';
+  for (let attempt = 0; attempt < 2 && alive(); attempt++) {
+    if (attempt) {
+      await new Promise(r => setTimeout(r, kind === 'rate' ? 1800 : 500));
+      if (!alive()) break;
+      dbg('llm', 'nuovo tentativo dopo: ' + kind);
     }
-    if (!raw.trim() || !seg.count) {
+    const nudge = NUDGE[kind] || '', boost = kind === 'length';
+    const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
+    seg = makeSegmenter(s => spk.push(s));
+    let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
+    // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
+    // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
+    const watch = (t) => { clearTimeout(stallTimer); stallTimer = setTimeout(() => { stalled = true; try { ctrl.abort(); } catch {} }, t); };
+    watch(attempt ? 20000 : 25000);
+    try {
+      await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), {
+        signal: ctrl.signal, meta, nudge, boost,
+        onAlive: () => { if (alive()) watch(15000); },
+        onDelta: (d) => {
+          if (!alive()) return;
+          if (!first) { first = 1; dbg('llm', `primo testo dopo ${ms()} ms`); }
+          const v = think(d, false); raw += v; seg.feed(v);
+        }
+      });
+      if (!alive()) break;
+      const tail = think('', true); if (tail) { raw += tail; seg.feed(tail); }
+      seg.flush();
+      dbg('llm', `risposta completa in ${ms()} ms`, { fine: meta.finish, bloccata: meta.blocked, ragionamento: meta.reasoning, caratteri: raw.length, frasi: seg.count, azioni: seg.actions });
+      if (seg.count || seg.actions) break;
+      // niente da dire: capiamo perché
+      kind = meta.blocked ? 'safety' : meta.finish === 'length' ? 'length' : 'empty';
+      lastErr = llmErr(kind === 'safety' ? `Il fornitore ha bloccato la risposta (${meta.blocked}).`
+        : kind === 'length' ? 'Il modello ha finito i token prima di rispondere (prova un modello non "reasoning").'
+        : 'Il modello non ha restituito nessuna risposta.', kind);
+      warn('llm', 'risposta inutilizzabile: ' + kind, { testo: raw.slice(0, 120), rifiuto: (meta.refusal || '').slice(0, 120) });
+    } catch (err) {
+      if (!alive()) break;
+      kind = stalled ? 'timeout' : errKind(err);
+      lastErr = stalled ? llmErr('Il modello non risponde: riprova tra poco.', 'timeout') : err;
+      warn('llm', 'errore: ' + kind, netMsg(lastErr));
+      const tail = think('', true); if (tail) { raw += tail; seg.feed(tail); }
+      seg.flush();   // errore a metà risposta: diciamo quello che è arrivato
+      if (seg.count || seg.actions) { kind = ''; break; }
+    } finally { clearTimeout(stallTimer); if (llmAbort === ctrl) llmAbort = null; }
+    if (!RETRYABLE.has(kind)) break;
+  }
+  if (!alive()) {   // interrotto dall'utente: teniamo quello che aveva già detto
+    if (raw.trim()) { history.push({ role: 'assistant', content: raw.trim() + '…' }); saveHistory(); renderLog(); }
+    return;
+  }
+
+  if (kind) {
+    if (history[history.length - 1]?.role === 'user') history.pop();
+    renderLog();
+    const msg = netMsg(lastErr);
+    if (kind === 'config') {
+      // errore di configurazione (chiave, modello, URL, credito): riprovare non serve, lo diciamo chiaramente
       spk.close(); stopSpeech();
       thinkingEl.hidden = true; busy = false; $('btnSend').disabled = false; setPhase('idle');
-      if (history[history.length - 1]?.role === 'user') history.pop();
-      renderLog();
-      const msg = netMsg(err);
       setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
       showBubble(msg, { error: true });
       if (isFs()) toast(msg.slice(0, 160));
       if (!S.key && S.kind !== 'openai') openDrawer('settings');
-      // il microfono non deve restare spento: si torna ad ascoltare (con più calma se gli errori si ripetono).
-      // Solo per errori di configurazione (chiave, modello, URL) ci si ferma: riprovare non servirebbe
-      const config = /chiave|401|403|modello nelle impostazioni|URL base/i.test(msg);
-      mic.llmErrs = (mic.llmErrs || 0) + 1;
-      if ((mic.want || S.hands) && convMode()) {
-        if (config) mic.want = false;
-        else {
-          mic.want = true; mic.lastSpeech = Date.now(); clearTimeout(mic.restart);
-          if (mic.llmErrs === 3) toast('Il modello non risponde bene: continuo ad ascoltare, riprova a parlare.');
-          mic.restart = setTimeout(() => scheduleRelisten(), mic.llmErrs >= 3 ? 6000 : 1500);
-        }
-      }
+      if ((mic.want || S.hands) && convMode()) mic.want = false;
+      if (wantAct) startAction(wantAct);   // anche senza cervello il volto esegue il comando
       return;
     }
-    seg.flush();   // errore a metà risposta: diciamo quello che è arrivato
-  } finally { if (llmAbort === ctrl) llmAbort = null; }
-  history.push({ role: 'assistant', content: raw });
-  saveHistory(); renderLog();
-  mic.llmErrs = 0;
-  if (!seg.count) spk.push(toneCheck(null, .7, raw.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').trim()));
+    // ripiego: una frase nel personaggio invece del silenzio, poi si torna ad ascoltare
+    mic.llmErrs = (mic.llmErrs || 0) + 1;
+    warn('turno', 'due tentativi falliti: frase di ripiego', { motivo: kind, errore: msg });
+    toast(msg.slice(0, 140));
+    spk.push({ emo: FALLBACK_EMO[S.personality] || 'imbarazzato', i: .7, text: pickLine('fallback') });
+  } else {
+    history.push({ role: 'assistant', content: raw.trim() });
+    saveHistory(); renderLog();
+    mic.llmErrs = 0;
+    if (wantAct && !seg.actions) dbg('azione', 'il modello non ha messo il tag: la eseguo io', wantAct);
+  }
   spk.close();
   await spk.done;
   if (!alive()) return;
   thinkingEl.hidden = true;
   busy = false; $('btnSend').disabled = false; setPhase('idle'); activity(); lastReplyEnd = Date.now();
-  settleToRest();
-  if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten(); }
+  settleToRest(wantEmo ? 4500 : 1100);   // la faccia richiesta resta un po' prima di sfumare
+  for (const a of endActs) startAction(a);   // dormire, uscire, mangiare… dopo aver finito di parlare
+  dbg('turno', `fine turno (${ms()} ms)`);
+  if ((mic.want || S.hands) && convMode() && !sleeping) {
+    mic.want = true; mic.lastSpeech = Date.now(); clearTimeout(mic.restart);
+    if (mic.llmErrs >= 3) { toast('Il modello non risponde bene: continuo ad ascoltare, riprova a parlare.'); mic.restart = setTimeout(() => scheduleRelisten(), 5000); }
+    else scheduleRelisten('spoke');
+  }
 }
 $('composer').addEventListener('submit', (e) => { e.preventDefault(); send(input.value.trim()); });
 input.addEventListener('input', activity);
@@ -1726,6 +2183,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
@@ -1741,6 +2199,9 @@ function fillForm() {
   renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('brBox').hidden = S.engine === 'eleven';
   fillElPick(); updateElInfo();
+  $('bargeBox').hidden = !S.bargeIn;
+  if (S.bargeIn && IOS) $('bargeOut').textContent = 'Su iPhone, con il microfono aperto mentre parla, il volume può abbassarsi: se succede, spegni il barge-in.';
+  else if (S.bargeIn && !navigator.mediaDevices?.getUserMedia) $('bargeOut').textContent = 'Questo browser non permette di ascoltare mentre parla: il barge-in non è disponibile.';
   renderPersonas(); updateSensorHint();
 }
 function renderPersonas() {
@@ -1771,6 +2232,7 @@ for (const k in f) {
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
     if (k === 'hands' && S.hands && SR) { mic.want = true; }
+    if (k === 'bargeIn') { if (!S.bargeIn) bargeDisarm('disattivato dalle impostazioni'); else bargeArm(); $('bargeBox').hidden = !S.bargeIn; dbg('barge', S.bargeIn ? 'abilitato' : 'disabilitato'); }
     if (k === 'key' || k === 'base' || k === 'kind' || k === 'engine') preconnect();
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
     save();
@@ -1780,6 +2242,11 @@ for (const k in f) {
     if (k === 'engine' && S.engine === 'eleven') updateElInfo(true);
   });
 }
+$('btnCopyLog').addEventListener('click', async () => {
+  const txt = LOG.join('\n') || '(vuoto)', out = $('logOut');
+  try { await navigator.clipboard.writeText(txt); out.className = 'hint ok'; out.textContent = `Copiate ${LOG.length} righe.`; }
+  catch { console.log(txt); out.className = 'hint'; out.textContent = 'Non posso copiare: il registro è stato scritto nella console.'; }
+});
 $('btnShowElKey').addEventListener('click', () => { const sh = f.elKey.type === 'password'; f.elKey.type = sh ? 'text' : 'password'; $('btnShowElKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
 $('sElPick').addEventListener('change', () => { if ($('sElPick').value) { S.elVoice = $('sElPick').value; save(); f.elVoice.value = S.elVoice; } else f.elVoice.focus(); });
 $('btnElVoices').addEventListener('click', async () => {

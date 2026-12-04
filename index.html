@@ -193,6 +193,17 @@
       <h3>Voce</h3>
       <label class="check"><input id="sTts" type="checkbox"> Parla ad alta voce</label>
       <label class="check"><input id="sHands" type="checkbox"> Conversazione a mani libere (riascolta da solo dopo ogni risposta)</label>
+      <label class="check"><input id="sBargeIn" type="checkbox"> Puoi interrompermi parlandomi sopra (barge-in)</label>
+      <div id="bargeBox">
+        <label>Sensibilità all'interruzione
+          <select id="sBargeSens">
+            <option value="bassa">Bassa · ambienti rumorosi</option>
+            <option value="media">Media</option>
+            <option value="alta">Alta · ambienti silenziosi</option>
+          </select>
+        </label>
+      </div>
+      <p class="hint" id="bargeOut">Funziona in conversazione (mani libere o schermo intero): mentre parla il microfono resta acceso con la cancellazione dell'eco e, appena parli, si zittisce e ti ascolta. Se si interrompe da solo (eco o rumore) abbassa la sensibilità o spegnilo: aspetterà che abbia finito di parlare.</p>
       <label>Motore vocale
         <select id="sEngine">
           <option value="browser">Voce del dispositivo (gratis)</option>
@@ -228,6 +239,13 @@
         <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
         <label>Tono <span class="val" id="vPitch"></span><input id="sPitch" type="range" min="0.5" max="2" step="0.05"></label>
       </div>
+    </section>
+
+    <section>
+      <h3>Diagnostica</h3>
+      <label class="check"><input id="sDebug" type="checkbox"> Registro diagnostico nella console del browser</label>
+      <button type="button" class="ghost" id="btnCopyLog">Copia il registro degli ultimi passaggi</button>
+      <p class="hint" id="logOut">Microfono, trascrizione, modello, voce e interruzioni: utile se Kairos resta in silenzio.</p>
     </section>
 
     <section id="installBox">
