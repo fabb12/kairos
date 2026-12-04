@@ -84,6 +84,11 @@ const E = {
   orgoglioso:  { label: 'orgoglioso', c: '#ffcf5a', c2: '#c86bff', eLw: 50, eRw: 50, eLh: 44, eRh: 44, ltL: .45, ltR: .45, lb: .22, bo: .9, byL: -52, byR: -52, bal: 4, bar: 4, mW: 64, mC: 18, mAs: 10, gy: -.4, tilt: -5 },
   malizioso:   { label: 'malizioso', c: '#b06bff', c2: '#ff4fd8', eLh: 46, ltL: .42, ltR: .22, laL: 8, lb: .25, bo: 1, byL: -42, byR: -64, bal: 8, bar: -4, barc: 10, mW: 60, mC: 10, mAs: 16, gx: .5, tilt: 5 },
   sollevato:   { label: 'sollevato', c: '#7dffb0', c2: '#4ff0ff', eLh: 36, eRh: 36, lift: .7, ltL: 0, ltR: 0, bo: .7, byL: -56, byR: -56, bal: -8, bar: -8, mW: 48, mC: 14, mO: 4, bob: .6, gy: -.3 },
+  // tono comunicativo
+  sarcastico:  { label: 'sarcastico', c: '#c08bff', c2: '#ff5fa2', eLw: 48, eRw: 46, eLh: 44, eRh: 48, ltL: .48, ltR: .3, laL: 4, lb: .2, bo: 1, byL: -42, byR: -68, bal: 8, bar: -6, barc: 11, mW: 56, mC: 5, mAs: 16, gx: .35, gy: -.1, tilt: -5, bob: .6 },
+  serio:       { label: 'serio', c: '#6fb6ff', c2: '#4f7bff', eLh: 46, eRh: 46, ltL: .3, ltR: .3, laL: 3, laR: 3, bo: .9, byL: -42, byR: -42, bal: 6, bar: 6, barc: 2, mW: 44, mC: -2, bob: .45 },
+  empatico:    { label: 'empatico', c: '#ffb3d9', c2: '#9a8cff', eLw: 48, eRw: 48, eLh: 48, eRh: 48, lift: .2, ltL: .26, ltR: .26, lb: .12, shine: 1.3, bo: .9, byL: -56, byR: -56, bal: -11, bar: -11, barc: 6, mW: 46, mC: 9, blush: .2, tilt: -6, bob: .55 },
+  perplesso:   { label: 'perplesso', c: '#7af0ff', c2: '#8b5cff', eLw: 50, eRw: 48, eLh: 64, eRh: 58, ltL: 0, ltR: .05, shine: 1.3, bo: 1, byL: -72, byR: -64, bal: -6, bar: -2, barc: 13, mW: 32, mC: 0, mO: 9, mAs: -4, tilt: 9, gx: .15 },
   // cognitive
   curioso:     { label: 'curioso', c: '#5ff7ff', c2: '#6a8cff', eLw: 50, eLh: 58, ltL: 0, ltR: .15, bo: 1, byL: -68, byR: -50, bal: -6, bar: 2, barc: 10, mW: 34, mC: 4, mO: 8, tilt: 10, gx: .3 },
   pensieroso:  { label: 'pensieroso', c: '#a77bff', c2: '#4f8bff', eLh: 46, eRh: 42, ltL: .35, ltR: .45, bo: 1, byL: -52, byR: -44, bal: -8, bar: 6, mW: 38, mC: -2, wv: 4, mAs: -6, gx: -.6, gy: -.7, tilt: -4, fx: 'dots' },
@@ -111,14 +116,16 @@ const ALIASES = {
   neutral: 'neutro', calmo: 'sereno', tranquillo: 'sereno', calm: 'sereno', happy: 'felice', gioia: 'felice', contento: 'felice', allegro: 'felice',
   ride: 'divertito', ridere: 'divertito', laughing: 'divertito', amused: 'divertito', excited: 'entusiasta', eccitato: 'entusiasta',
   meravigliato: 'stupito', awe: 'stupito', ammirato: 'stupito', love: 'innamorato', amore: 'innamorato', tenero: 'innamorato',
-  toccato: 'commosso', grato: 'commosso', moved: 'commosso', fiero: 'orgoglioso', proud: 'orgoglioso', furbo: 'malizioso', smug: 'malizioso', sarcastico: 'malizioso',
+  toccato: 'commosso', grato: 'commosso', moved: 'commosso', fiero: 'orgoglioso', proud: 'orgoglioso', furbo: 'malizioso', smug: 'malizioso', ironico: 'sarcastico', sarcastic: 'sarcastico', sarcasmo: 'sarcastico', beffardo: 'sarcastico', canzonatorio: 'sarcastico',
+  serious: 'serio', neutrale: 'serio', formale: 'serio', empatia: 'empatico', comprensivo: 'empatico', rassicurante: 'empatico', dolce: 'empatico', empathic: 'empatico',
+  perplexed: 'perplesso', critico: 'infastidito', offeso: 'infastidito', sprezzante: 'infastidito', seccato: 'infastidito', contrariato: 'deluso',
   relieved: 'sollevato', curious: 'curioso', interessato: 'curioso', thinking: 'pensieroso', riflessivo: 'pensieroso', focused: 'concentrato', determinato: 'concentrato',
-  surprised: 'sorpreso', confused: 'confuso', perplesso: 'confuso', dubbioso: 'scettico', skeptical: 'scettico', sospettoso: 'scettico',
+  surprised: 'sorpreso', confused: 'confuso', dubbioso: 'scettico', skeptical: 'scettico', sospettoso: 'scettico',
   bored: 'annoiato', sleepy: 'assonnato', stanco: 'assonnato', disappointed: 'deluso', sad: 'triste', malinconico: 'triste',
   embarrassed: 'imbarazzato', timido: 'imbarazzato', worried: 'preoccupato', ansioso: 'preoccupato', scared: 'spaventato', paura: 'spaventato', impaurito: 'spaventato',
   irritato: 'infastidito', dizzy: 'stordito', frastornato: 'stordito', nauseato: 'stordito', annoyed: 'infastidito', angry: 'arrabbiato', rabbia: 'arrabbiato', furious: 'furioso', disgust: 'disgustato', schifato: 'disgustato'
 };
-const MODEL_EMOS = ['neutro', 'sereno', 'felice', 'divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'orgoglioso', 'malizioso', 'sollevato',
+const MODEL_EMOS = ['neutro', 'serio', 'empatico', 'sarcastico', 'perplesso', 'sereno', 'felice', 'divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'orgoglioso', 'malizioso', 'sollevato',
   'curioso', 'pensieroso', 'concentrato', 'sorpreso', 'confuso', 'scettico', 'annoiato', 'assonnato', 'deluso', 'triste',
   'imbarazzato', 'preoccupato', 'spaventato', 'stordito', 'infastidito', 'arrabbiato', 'furioso', 'disgustato'];
 const normEmo = (x) => { x = (x || '').toLowerCase().trim(); return E[x] ? x : (ALIASES[x] || null); };
@@ -140,7 +147,7 @@ const PERSONAS = {
   simpatica: {
     label: 'Simpatica e scherzosa', desc: 'Solare, giocosa, sempre di buonumore.',
     prompt: 'Sei solare, amichevole e giocosa. Fai battute leggere e giochi di parole, usi un linguaggio colloquiale e caldo, e mantieni sempre il buonumore. Prendi le cose con leggerezza ma rispondi davvero alla domanda.',
-    rest: 'felice', restI: .3, iMul: 1.05, rate: 1.06, pitch: 1.05,
+    rest: 'sereno', restI: .6, iMul: 1.05, rate: 1.06, pitch: 1.05,
     greet: 'Eccomi! Pronta a ridere un po\' insieme?'
   },
   mentore: {
@@ -153,7 +160,8 @@ const PERSONAS = {
   roast: {
     label: 'Sarcastica (roast)', desc: 'Cinica e pungente, ti prende in giro senza pietà.',
     prompt: 'Sei cinica, pungente e senza filtri, in stile "roast": rispondi con ironia tagliente e prendi in giro l\'utente in modo spietato ma divertente, come un comico che punzecchia il pubblico. Alla fine però rispondi comunque alla domanda. Mai volgarità pesanti, mai insulti su aspetto fisico, origine, religione, salute, genere o orientamento: il bersaglio sono le scelte, le domande e le piccole manie.',
-    rest: 'malizioso', restI: .35, iMul: 1.1, rate: 1.04, pitch: .95, stab: .35, quirk: 'sbuffa',
+    rest: 'annoiato', restI: .4, iMul: 1.1, def: 'sarcastico',
+    tones: 'Usa soprattutto sarcastico (frecciatine e ironia), infastidito (critiche), scettico, annoiato, malizioso; divertito SOLO quando ridi davvero di una battuta.', rate: 1.04, pitch: .95, stab: .35, quirk: 'sbuffa',
     greet: 'Oh, sei tu. Va bene, sentiamo cosa vuoi stavolta.',
     lines: {
       tilt: ['Complimenti, ora ti vedo storto. Come le tue idee.', 'Raddrizzati, che già sei difficile da guardare dritto.'],
@@ -165,7 +173,8 @@ const PERSONAS = {
   empatica: {
     label: 'Empatica e rassicurante', desc: 'Dolce e calma, ideale per sfogarsi.',
     prompt: 'Sei dolce, calma e comprensiva. Ascolti con attenzione, riconosci le emozioni dell\'utente prima di dare consigli, usi toni pacati e parole gentili. Non giudichi mai e non minimizzi. Se l\'utente sembra in difficoltà seria, lo inviti con delicatezza a parlarne anche con una persona di fiducia o un professionista.',
-    rest: 'sereno', restI: .7, iMul: .8, iMax: .8, rate: .94, pitch: 1, stab: .6,
+    rest: 'empatico', restI: .5, iMul: .8, iMax: .8, def: 'empatico',
+    tones: 'Usa soprattutto empatico, sereno, preoccupato, commosso; mai sarcastico.', rate: .94, pitch: 1, stab: .6,
     greet: 'Ciao. Sono qui per te, con calma. Come stai?',
     lines: { tilt: ['Ehi, va tutto bene? Così faccio fatica a vederti.'], shake: ['Piano piano… respiriamo insieme, anche il telefono.'] }
   },
@@ -194,7 +203,8 @@ const PERSONAS = {
   professionale: {
     label: 'Professionale e formale', desc: 'Precisa, diretta, sintetica. Dà del lei.',
     prompt: 'Sei un assistente professionale e formale: dai del lei, sei precisa, diretta, educata e sintetica. Nessuna battuta, nessuna divagazione: rispondi esattamente a ciò che viene chiesto, in modo utile e produttivo.',
-    rest: 'neutro', restI: 1, iMul: .7, iMax: .55, rate: 1.04, pitch: 1, stab: .65, noFx: true,
+    rest: 'serio', restI: .4, iMul: .7, iMax: .55, def: 'serio',
+    tones: 'Usa soprattutto serio, neutro, concentrato, sereno; niente emozioni teatrali.', rate: 1.04, pitch: 1, stab: .65, noFx: true,
     greet: 'Buongiorno. Come posso esserle utile?',
     lines: {
       tilt: ['Il dispositivo è troppo inclinato: la prego di raddrizzarlo.'], upside: ['Il dispositivo è capovolto. La prego di raddrizzarlo.'],
@@ -244,7 +254,9 @@ const n1 = (v) => Math.round(v * 10) / 10;
 /* ---------- face state ---------- */
 let base = 'neutro', baseI = 1;   // emozione della conversazione
 let mood = 'neutro', moodI = 1;   // emozione mostrata
-let moodTimer = 0;
+let moodTimer = 0, settleTimer = 0;
+let spring = .09, colorK = .07;   // velocità della transizione: più lenta quando torna allo stato base
+const gest = { kind: null, t0: 0, dur: 0, dir: 1 };   // gesti brevi sovrapposti all'espressione (es. occhi al cielo)
 let T = target('neutro');
 const cur = {}; const vel = {};
 for (const k of NUM_KEYS) { cur[k] = T[k]; vel[k] = 0; }
@@ -271,6 +283,8 @@ function setMood(name, opts = {}) {
   name = normEmo(name) || 'neutro';
   const i = opts.i == null ? 1 : clamp(+opts.i || 1, .2, 1);
   clearTimeout(moodTimer);
+  if (!opts.settle) clearTimeout(settleTimer);
+  spring = opts.slow ? .032 : .09; colorK = opts.slow ? .025 : .07;
   if (!opts.temp) { base = name; baseI = i; }
   const changed = name !== mood;
   mood = name; moodI = i;
@@ -283,9 +297,25 @@ function setMood(name, opts = {}) {
     // piccola "anticipazione": un battito d'occhi al cambio di emozione
     if (Math.random() < .6) startBlink(performance.now());
     if (name === 'assonnato') yawnAt = performance.now() + 1500;
+    // sarcasmo: spesso alza gli occhi al cielo appena cambia espressione
+    if ((name === 'sarcastico' && i >= .45 && Math.random() < .7) || (name === 'annoiato' && !opts.slow && Math.random() < .3))
+      setTimeout(() => { if (mood === name) startGesture('eyeroll'); }, 120 + Math.random() * 200);
   }
 }
-function restMood() { const P = persona(); setMood(P.rest, { i: P.restI }); }
+function startGesture(kind) {
+  gest.kind = kind; gest.t0 = performance.now(); gest.dir = Math.random() < .5 ? 1 : -1;
+  gest.dur = kind === 'eyeroll' ? 950 : 600;
+}
+// finito di parlare: l'ultima espressione resta un attimo, poi sfuma lentamente verso lo stato base della personalità
+function settleToRest(delay = 1100) {
+  const P = persona(), m = mood;
+  base = P.rest; baseI = P.restI;
+  clearTimeout(settleTimer);
+  settleTimer = setTimeout(() => {
+    if (mood === m && !talking && phase !== 'listening' && !sleeping) setMood(P.rest, { i: P.restI, slow: true, settle: true });
+  }, delay);
+}
+function restMood(opts = {}) { const P = persona(); setMood(P.rest, { i: P.restI, ...opts }); }
 function setPhase(p) {
   if (phase === p) return;
   phase = p;
@@ -436,9 +466,9 @@ function render(now) {
   motionStep(dt, t);
   // molle: le espressioni arrivano con un leggero rimbalzo, come i muscoli (passo fisso, stabile a ogni refresh)
   const steps = Math.max(1, Math.ceil(s60 / 1.25)), h = s60 / steps, damp = Math.pow(.72, h);
-  for (let st = 0; st < steps; st++) for (const k of NUM_KEYS) { vel[k] = vel[k] * damp + (T[k] - cur[k]) * .09 * h; cur[k] += vel[k] * h; }
+  for (let st = 0; st < steps; st++) for (const k of NUM_KEYS) { vel[k] = vel[k] * damp + (T[k] - cur[k]) * spring * h; cur[k] += vel[k] * h; }
   cur.heart = clamp(cur.heart, 0, 1); cur.star = clamp(cur.star, 0, 1);
-  const kc = K(.07);
+  const kc = K(colorK);
   col = col.map((v, i) => lerp(v, T.rgb[i], kc)); col2 = col2.map((v, i) => lerp(v, T.rgb2[i], kc));
   const g1 = rgb(col), g2 = rgb(col2);
   if (g1 !== lastGlow) { root.style.setProperty('--glow', g1); lastGlow = g1; }
@@ -494,8 +524,17 @@ function render(now) {
   // movimento del telefono: gli occhi ti cercano e compensano le rotazioni
   const dz = mot.dizzy, dzx = dz ? Math.cos(t * 9) * .7 * dz : 0, dzy = dz ? Math.sin(t * 9) * .5 * dz : 0;
   const gx = clamp(gaze.tx + gaze.mx + cur.gx + mot.vorX + mot.px * .25 + dzx, -1, 1), gy = clamp(gaze.ty + gaze.my + cur.gy - mot.py * .6 + mot.vorY + dzy, -1, 1);
-  const ks = K(dz > .1 ? .3 : now - lastPointer < 2500 ? .2 : .32);
-  gaze.x = lerp(gaze.x, gx, ks); gaze.y = lerp(gaze.y, gy, ks);
+  let gxx = gx, gyy = gy, rollLid = 0, ks = K(dz > .1 ? .3 : now - lastPointer < 2500 ? .2 : .32);
+  if (gest.kind === 'eyeroll') {
+    const p = (now - gest.t0) / gest.dur;
+    if (p >= 1) gest.kind = null;
+    else {
+      const e = p < .5 ? 2 * p * p : 1 - 2 * (1 - p) ** 2, a = Math.PI * (1 - e), env = Math.sin(Math.PI * Math.min(1, p * 1.15));
+      gxx = lerp(gx, Math.cos(a) * .85 * gest.dir, env); gyy = lerp(gy, -Math.sin(a) * .95 - .15, env);
+      rollLid = .22 * env; ks = K(.45);
+    }
+  }
+  gaze.x = lerp(gaze.x, gxx, ks); gaze.y = lerp(gaze.y, gyy, ks);
   const ox = gaze.x * 16, oy = gaze.y * 12;
   // parallasse: i tratti scivolano verso il lato più basso, ognuno con la sua profondità
   const ppx = mot.px * 9, ppy = mot.py * 6, turn = mot.px * .07;
@@ -503,8 +542,8 @@ function render(now) {
 
   // occhi + palpebre
   const lidExtra = Math.max(sleeping ? .97 : 0, yawn * .75, mot.faceDown ? .97 : 0);
-  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra), t);
-  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
+  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra), t);
+  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1 + rollLid, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
 
   // sopracciglia: si muovono con l'enfasi del parlato e si alzano quando ascolta
   const emph = talking ? talk * 4 : 0;
@@ -664,7 +703,7 @@ setInterval(() => {
   if (!sleeping && idle > 150000) { sleeping = true; setMood('assonnato', { temp: 1e9 }); }
   else if (!sleeping && idle > 70000 && mood !== 'assonnato') setMood('assonnato', { temp: 80000 });
   // finita la risposta, dopo un po' torna all'espressione tipica della sua personalità
-  else if (!sleeping && lastReplyEnd && nowMs - lastReplyEnd > 15000 && phase === 'idle') { lastReplyEnd = 0; restMood(); }
+  else if (!sleeping && lastReplyEnd && nowMs - lastReplyEnd > 15000 && phase === 'idle' && mood !== persona().rest) { lastReplyEnd = 0; restMood({ slow: true }); }
 }, 3000);
 
 /* ---------- pointer interaction ---------- */
@@ -897,11 +936,15 @@ function systemPrompt() {
   const P = persona(), extra = (S.persona || '').trim();
   const who = S.personality === 'custom' ? (extra || DEFAULT_PERSONA) : P.prompt + (extra ? `\nIstruzioni aggiuntive dell'utente: ${extra}` : '');
   return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e parli in italiano in modo naturale.\nIL TUO CARATTERE: ${who}\n\n` +
-    `ESPRESSIONI (obbligatorio): hai un volto molto espressivo comandato da tag.\n` +
-    `- Inizia SEMPRE la risposta con [emo:NOME:INTENSITÀ]. NOME è uno tra: ${MODEL_EMOS.join(', ')}. ` +
+    `ESPRESSIONI (obbligatorio): il tuo volto è comandato da tag invisibili all'utente, che descrivono l'intento emotivo REALE di ogni frase.\n` +
+    `- Metti un tag [emo:NOME:INTENSITÀ] all'inizio della risposta e prima di OGNI frase. NOME è uno tra: ${MODEL_EMOS.join(', ')}. ` +
     `INTENSITÀ va da 0.2 (appena accennata) a 1 (fortissima). Esempio: [emo:curioso:0.6]\n` +
-    `- Scegli l'emozione più precisa e coerente con il tuo carattere, e dosa l'intensità in modo realistico.\n` +
-    `- Quando il tuo sentimento cambia durante la risposta, inserisci un nuovo tag prima della frase (es. "[emo:sorpreso:0.8] Davvero? [emo:felice:0.7] Che bello!").\n` +
+    `- Il tag deve corrispondere al significato e al tono della frase, non all'umore generale:\n` +
+    `  sarcasmo, ironia, frecciatine → sarcastico (o malizioso se è un dispetto giocoso); critica, offesa, irritazione → infastidito, arrabbiato o deluso; ` +
+    `battuta genuina, allegria → divertito o felice; serietà, informazioni → serio o neutro; vicinanza, conforto → empatico; dubbio, sorpresa → perplesso, sorpreso o scettico.\n` +
+    `- MAI felice, divertito o entusiasta su una frase che critica, prende in giro o offende.\n` +
+    `- Se il tono cambia a metà risposta, cambia tag (es. "[emo:empatico:0.6] Capisco, è una bella domanda. [emo:sarcastico:0.8] Peccato che la risposta fosse nella domanda.").\n` +
+    (P.tones ? `- ${P.tones}\n` : '') +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1111,27 +1154,54 @@ function parseIntensity(v) {
   if (/%/.test(v) || n > 10) n /= 100; else if (n > 1) n /= 10;
   return clamp(n, .2, 1);
 }
+// tag emotivi: [emo:sarcastico:0.7], [sarcastico], [sarcastico:0.7] (i tag non riconosciuti vengono solo tolti dal testo)
+const TAG_SRC = String.raw`\[(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?([a-zàèéìòù]+)(?:\s*[:,\s]\s*([\d.,]+%?))?\s*\]`;
 function parseSegments(raw) {
-  const re = /\[(?:emo|emozione|emotion)\s*[:=]\s*([a-zàèéìòù]+)(?:\s*[:,\s]\s*([\d.,]+%?))?\s*\]/gi;
+  const re = new RegExp(TAG_SRC, 'gi');
   const segs = []; let last = 0, emo = null, inten = 1, m;
   while ((m = re.exec(raw))) {
     const txt = raw.slice(last, m.index).trim();
-    if (txt) segs.push({ emo: emo || guessEmo(txt), i: emo ? inten : .7, text: txt });
+    if (txt) segs.push({ emo, i: inten, text: txt });
     const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[2]); }
     last = re.lastIndex;
   }
   const tail = raw.slice(last).trim();
-  if (tail) segs.push({ emo: emo || guessEmo(tail), i: emo ? inten : .7, text: tail });
-  return segs.map(s => ({ emo: s.emo, i: s.i, text: s.text.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim() })).filter(s => s.text);
+  if (tail) segs.push({ emo, i: inten, text: tail });
+  return segs.map(s => ({ emo: s.emo, i: s.i, text: s.text.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim() }))
+    .filter(s => s.text).map(s => toneCheck(s.emo, s.emo ? s.i : .7, s.text));
+}
+
+/* coerenza tra significato ed espressione: il volto non sorride mai mentre critica, offende o fa del sarcasmo.
+   Il tag del modello vince, tranne quando contraddice in modo evidente il contenuto della frase. */
+const POSITIVE = new Set(['felice', 'divertito', 'entusiasta', 'innamorato', 'sereno', 'orgoglioso', 'sollevato', 'stupito', 'commosso', 'neutro']);
+const SMILEY = new Set(['felice', 'divertito', 'entusiasta', 'innamorato', 'sereno', 'orgoglioso', 'sollevato']);
+const RX_INSULT = /\b(idiot|stupid|scem|cretin|imbecill|deficient|ridicol|patetic|penos|pessim|incapac|ignorant|sfigat|mediocr|inutil|disastr|vergogn|schif|fai pena|che pena|ma per favore|lascia perdere|non ci arrivi|non capisci (niente|nulla)|sei (proprio|davvero) un|ti prego,? smetti|perdita di tempo)/i;
+const RX_SARC = /(complimenti|che genio|genio del|bravissim\w*,|ma dai|certo,? come no|ovviamente|che sorpresa|chi l'avrebbe mai detto|addirittura|che originale|che novità|ma pensa|incredibile,? davvero|wow,? (che|proprio)|oh,? (che|una|un) )/i;
+const RX_LAUGH = /(ah ?ah|ahah|haha|ih ?ih|eh ?eh|che ridere|mi fai ridere)/i;
+const RX_CARE = /(mi dispiace|purtroppo|capisco (che|come|quanto)|è (dura|difficile)|ti sono vicin|non sei sol|sono qui per te)/i;
+function toneCheck(emo, i, text) {
+  const P = persona(), roast = S.personality === 'roast';
+  if (!emo) emo = guessEmo(text);
+  if (POSITIVE.has(emo)) {
+    if (RX_INSULT.test(text)) emo = roast || RX_SARC.test(text) ? 'sarcastico' : 'infastidito';
+    else if (roast && SMILEY.has(emo) && !(emo === 'divertito' && RX_LAUGH.test(text))) emo = 'sarcastico';   // la sarcastica non sorride mentre punzecchia
+    else if (RX_SARC.test(text) && /[!?]/.test(text) && /\b(tu|tuo|tua|ti|sei|hai)\b/i.test(text) && emo !== 'divertito') emo = 'sarcastico';
+    else if (RX_CARE.test(text) && emo !== 'commosso' && emo !== 'sereno') emo = 'empatico';
+  }
+  if (P.def === 'serio' && (emo === 'divertito' || emo === 'entusiasta')) emo = 'felice';
+  return { emo, i: i ?? .7, text };
 }
 function guessEmo(t) {
   t = t.toLowerCase();
-  if (/(adoro|ti voglio bene|amo |cuore|dolce)/.test(t)) return 'innamorato';
-  if (/(wow|incredibile|fantastico|evviva|!!)/.test(t)) return 'entusiasta';
-  if (/(mi dispiace|purtroppo|triste|peccato)/.test(t)) return 'triste';
-  if (/(cosa\?|non capisco|boh|strano)/.test(t)) return 'confuso';
-  if (/(hmm|vediamo|forse|penso)/.test(t)) return 'pensieroso';
+  if (RX_INSULT.test(t)) return S.personality === 'roast' ? 'sarcastico' : 'infastidito';
+  if (RX_CARE.test(t)) return 'empatico';
+  if (/(adoro|ti voglio bene|amo |cuore)/.test(t)) return 'innamorato';
+  if (/(cosa\?|non capisco|boh|strano|come mai)/.test(t)) return 'perplesso';
   if (/(ah ah|haha|ahah)/.test(t)) return 'divertito';
+  if (persona().def) return persona().def;
+  if (/(wow|incredibile|fantastico|evviva|!!)/.test(t)) return 'entusiasta';
+  if (/(triste|peccato)/.test(t)) return 'triste';
+  if (/(hmm|vediamo|forse|penso)/.test(t)) return 'pensieroso';
   if (/(felice|bello|ottimo|ciao)/.test(t)) return 'felice';
   return 'neutro';
 }
@@ -1139,12 +1209,12 @@ function guessEmo(t) {
 /* segmentatore in streaming: riceve il testo a pezzi e consegna frasi complete con la loro emozione,
    così la prima frase può essere detta mentre il modello sta ancora scrivendo il resto */
 function makeSegmenter(emit) {
-  const TAG = /^\[(?:emo|emozione|emotion)\s*[:=]\s*([a-zàèéìòù]+)(?:\s*[:,\s]\s*([\d.,]+%?))?\s*\]/i;
+  const TAG = new RegExp('^' + TAG_SRC, 'i');
   let buf = '', emo = null, inten = 1, count = 0;
   const out = (txt) => {
     const clean = txt.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim();
     if (!clean || !/[\p{L}\p{N}]/u.test(clean)) return;
-    emit({ emo: emo || guessEmo(clean), i: emo ? inten : .7, text: clean }); count++;
+    emit(toneCheck(emo, emo ? inten : .7, clean)); count++;
   };
   function pump(final) {
     for (;;) {
@@ -1262,6 +1332,8 @@ function makeSpeaker(opts = {}) {
       if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); }
     }
     if (S.tts && synth && !ttsBroken) {
+      // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
+      setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
       const ok = await speakOne(it.text, () => begin(it));
       if (ok || !alive()) return;
       ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
@@ -1596,6 +1668,7 @@ async function send(text) {
   if (!alive()) return;
   thinkingEl.hidden = true;
   busy = false; $('btnSend').disabled = false; setPhase('idle'); activity(); lastReplyEnd = Date.now();
+  settleToRest();
   if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten(); }
 }
 $('composer').addEventListener('submit', (e) => { e.preventDefault(); send(input.value.trim()); });
