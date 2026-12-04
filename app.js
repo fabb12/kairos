@@ -4,9 +4,9 @@
 
 // server delle chiavi (Cloudflare Worker, vedi worker/README.md): chi apre l'app usa le chiavi salvate lì,
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
-const KEY_SERVER = '';
+const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '17', APP_DATE = '4 dicembre 2026', APP_NEWS = 'chiavi condivise tramite server (Cloudflare Worker) e riconoscimento della musica';
+const APP_VERSION = '18', APP_DATE = '4 dicembre 2026', APP_NEWS = 'chiavi condivise dal server: funziona per tutti senza inserire nulla, e riconosce la musica';
 
 /* ---------- storage ---------- */
 const store = {
