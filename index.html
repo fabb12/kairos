@@ -116,18 +116,27 @@
       <label>Fornitore
         <select id="sPreset"></select>
       </label>
-      <label>Tipo di API
-        <select id="sKind">
-          <option value="openai">Compatibile OpenAI (chat/completions)</option>
-          <option value="anthropic">Anthropic (Claude)</option>
-          <option value="gemini">Google Gemini</option>
-        </select>
-      </label>
-      <label>URL base <input id="sBase" type="url" placeholder="https://api.openai.com/v1"></label>
       <label>Chiave API
-        <span class="row"><input id="sKey" type="password" placeholder="sk-…" autocomplete="off"><button type="button" class="ghost small" id="btnShowKey">Mostra</button></span>
+        <span class="row"><input id="sKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" class="ghost small" id="btnShowKey">Mostra</button></span>
       </label>
-      <label>Modello <input id="sModel" type="text" placeholder="gpt-4o-mini"></label>
+      <p class="hint" id="keyHint"></p>
+      <label>Modello
+        <span class="row"><select id="sModelPick"></select><button type="button" class="ghost small" id="btnModels">Aggiorna</button></span>
+      </label>
+      <input id="sModelFilter" type="search" placeholder="Cerca tra i modelli…" hidden>
+      <p class="hint" id="modelOut"></p>
+      <details id="advBox">
+        <summary>Avanzate</summary>
+        <label>ID modello (puoi scriverlo a mano) <input id="sModel" type="text" spellcheck="false" autocapitalize="off"></label>
+        <label>Tipo di API
+          <select id="sKind">
+            <option value="openai">Compatibile OpenAI (chat/completions)</option>
+            <option value="anthropic">Anthropic (Claude)</option>
+            <option value="gemini">Google Gemini</option>
+          </select>
+        </label>
+        <label>URL base <input id="sBase" type="url" placeholder="https://api.openai.com/v1" spellcheck="false" autocapitalize="off"></label>
+      </details>
       <label>Creatività <span class="val" id="vTemp"></span><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
       <button type="button" class="primary" id="btnTest">Prova connessione</button>
       <p class="hint" id="testOut">La chiave resta solo in questo browser (localStorage) e va direttamente al fornitore che scegli.</p>

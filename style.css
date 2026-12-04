@@ -154,3 +154,9 @@ body.fs .fs-hint.show{opacity:1}
 .top{position:relative;z-index:5}
 #elBox[hidden],#brBox[hidden]{display:none}
 #elBox>.ghost{width:100%;margin-top:4px}
+#sModelFilter{display:block;width:100%;margin:6px 0 0;padding:11px 12px;border-radius:12px;font:inherit;font-size:16px;color:var(--ink);background:rgba(0,0,0,.3);border:1px solid var(--line)}
+#sModelFilter[hidden]{display:none}
+.row select{flex:1;min-width:0}
+details{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:32px;display:flex;align-items:center}
+.hint a{color:var(--glow)}

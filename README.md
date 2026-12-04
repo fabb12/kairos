@@ -10,7 +10,8 @@ Un assistente robot espressivo, ispirato all'atmosfera neon dei film d'animazion
 - **Interazione naturale**: gli occhi seguono il dito/mouse, sbatte le palpebre, tocca il volto per stuzzicarlo, tienilo premuto per coccolarlo, toccalo troppe volte e si arrabbia; se lo ignori si addormenta.
 - **Voce**: riconoscimento vocale e sintesi vocale del browser, con modalità a mani libere.
 - **Voce realistica ElevenLabs** (opzionale), con risparmio crediti: modello Flash v2.5 (½ credito per carattere), cache degli audio già generati, limite giornaliero con ripiego sulla voce del dispositivo, risposte brevi, labbra sincronizzate sull'audio reale.
-- **Impostazioni API**: OpenAI, OpenRouter, Groq, Mistral, Anthropic (Claude), Google Gemini, Ollama / LM Studio locali o qualsiasi endpoint compatibile OpenAI. Modello, creatività, personalità, nome, voce, velocità e tono.
+- **Impostazioni API**: scegli il fornitore e l'app scarica l'elenco reale dei modelli (con ricerca per elenchi lunghi come OpenRouter); ogni fornitore ricorda la sua chiave e il suo modello; i parametri si adattano ai modelli "reasoning" (GPT-5, o-series, Gemini 2.5).
+  Fornitori: OpenAI, OpenRouter, Groq, Mistral, Anthropic (Claude), Google Gemini, Ollama / LM Studio locali o qualsiasi endpoint compatibile OpenAI. Modello, creatività, personalità, nome, voce, velocità e tono.
 - **Schermo intero**: solo occhi e bocca, nessun comando. Tocca per parlare, scorri giù (o Esc) per uscire; lo schermo resta acceso.
 - **PWA**: installabile su telefono e desktop, funziona offline (l'interfaccia; per parlare serve la rete).
 

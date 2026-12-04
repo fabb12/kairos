@@ -10,15 +10,15 @@ const store = {
 
 /* ---------- presets ---------- */
 const PRESETS = {
-  openai:     { label: 'OpenAI',               kind: 'openai',    base: 'https://api.openai.com/v1',                       model: 'gpt-4o-mini' },
-  openrouter: { label: 'OpenRouter',           kind: 'openai',    base: 'https://openrouter.ai/api/v1',                    model: 'openai/gpt-4o-mini' },
-  groq:       { label: 'Groq',                 kind: 'openai',    base: 'https://api.groq.com/openai/v1',                  model: 'llama-3.3-70b-versatile' },
-  mistral:    { label: 'Mistral',              kind: 'openai',    base: 'https://api.mistral.ai/v1',                       model: 'mistral-small-latest' },
-  anthropic:  { label: 'Anthropic (Claude)',   kind: 'anthropic', base: 'https://api.anthropic.com/v1',                    model: 'claude-haiku-5-5' },
-  gemini:     { label: 'Google Gemini',        kind: 'gemini',    base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash' },
-  ollama:     { label: 'Ollama (locale)',      kind: 'openai',    base: 'http://localhost:11434/v1',                       model: 'llama3.2' },
-  lmstudio:   { label: 'LM Studio (locale)',   kind: 'openai',    base: 'http://localhost:1234/v1',                        model: 'local-model' },
-  custom:     { label: 'Personalizzato',       kind: 'openai',    base: '',                                                model: '' }
+  openai:     { label: 'OpenAI',             kind: 'openai',    base: 'https://api.openai.com/v1',                        model: 'gpt-4o-mini',            key: true,  keyUrl: 'https://platform.openai.com/api-keys',        ph: 'sk-…',     prefer: [/^gpt-4o-mini$/, /^gpt-4\.1-mini$/, /^gpt-5-mini$/, /mini/] },
+  anthropic:  { label: 'Anthropic (Claude)', kind: 'anthropic', base: 'https://api.anthropic.com/v1',                     model: 'claude-haiku-5-5',       key: true,  keyUrl: 'https://console.anthropic.com/settings/keys', ph: 'sk-ant-…', prefer: [/haiku/, /sonnet/] },
+  gemini:     { label: 'Google Gemini',      kind: 'gemini',    base: 'https://generativelanguage.googleapis.com/v1beta', model: 'gemini-2.5-flash',       key: true,  keyUrl: 'https://aistudio.google.com/apikey',          ph: 'AIza…',    prefer: [/^gemini-2\.5-flash$/, /^gemini-[\d.]+-flash$/, /flash/] },
+  openrouter: { label: 'OpenRouter',         kind: 'openai',    base: 'https://openrouter.ai/api/v1',                     model: 'openai/gpt-4o-mini',     key: true,  keyUrl: 'https://openrouter.ai/keys',                  ph: 'sk-or-…',  prefer: [/^openai\/gpt-4o-mini$/, /mini/] },
+  groq:       { label: 'Groq',               kind: 'openai',    base: 'https://api.groq.com/openai/v1',                   model: 'llama-3.3-70b-versatile', key: true, keyUrl: 'https://console.groq.com/keys',               ph: 'gsk_…',    prefer: [/llama-3\.3-70b/, /llama/] },
+  mistral:    { label: 'Mistral',            kind: 'openai',    base: 'https://api.mistral.ai/v1',                        model: 'mistral-small-latest',   key: true,  keyUrl: 'https://console.mistral.ai/api-keys',         ph: '',         prefer: [/^mistral-small-latest$/, /small/] },
+  ollama:     { label: 'Ollama (locale)',    kind: 'openai',    base: 'http://localhost:11434/v1',                        model: '',                       key: false, ph: 'non serve', prefer: [] },
+  lmstudio:   { label: 'LM Studio (locale)', kind: 'openai',    base: 'http://localhost:1234/v1',                         model: '',                       key: false, ph: 'non serve', prefer: [] },
+  custom:     { label: 'Personalizzato',     kind: 'openai',    base: '',                                                 model: '',                       key: false, ph: 'se richiesta', prefer: [] }
 };
 
 const DEFAULT_PERSONA =
@@ -34,7 +34,23 @@ const DEFAULTS = {
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
+if (!PRESETS[S.preset]) S.preset = 'openai';
+if (!S.prov || typeof S.prov !== 'object') S.prov = {};
+if (!S.prov[S.preset]) S.prov[S.preset] = { key: S.key, model: S.model, base: S.base, kind: S.kind };
 const save = () => store.set('kairos.settings', S);
+function provCfg(p) {
+  const d = PRESETS[p];
+  if (!S.prov[p]) S.prov[p] = { key: '', model: d.model, base: d.base, kind: d.kind };
+  return S.prov[p];
+}
+function syncActive() { Object.assign(provCfg(S.preset), { key: S.key, model: S.model, base: S.base, kind: S.kind }); }
+function switchPreset(p) {
+  syncActive();
+  S.preset = p;
+  const c = provCfg(p);
+  S.key = c.key || ''; S.model = c.model || ''; S.base = c.base || PRESETS[p].base; S.kind = c.kind || PRESETS[p].kind;
+  save();
+}
 
 let history = S.memory ? store.get('kairos.history', []) : [];
 const saveHistory = () => { if (S.memory) store.set('kairos.history', history.slice(-40)); };
@@ -441,54 +457,132 @@ function systemPrompt() {
     `- La risposta verrà letta ad alta voce: ${LEN[S.replyLen]?.rule || LEN.breve.rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
+const ANTH_BASE = 'https://api.anthropic.com/v1', GEM_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const baseUrl = () => (S.base || PRESETS[S.preset]?.base || '').trim().replace(/\/+$/, '');
+const anthHeaders = () => ({ 'content-type': 'application/json', 'x-api-key': S.key.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+function oaiHeaders() {
+  const h = { 'content-type': 'application/json' };
+  if (S.key.trim()) h.authorization = `Bearer ${S.key.trim()}`;
+  if (/openrouter\.ai/.test(baseUrl())) { h['HTTP-Referer'] = location.origin; h['X-Title'] = S.name; }
+  return h;
+}
+function needKey() {
+  if ((PRESETS[S.preset]?.key || S.kind !== 'openai') && !S.key.trim()) throw new Error(`Manca la chiave API di ${PRESETS[S.preset]?.label || 'questo fornitore'}. Inseriscila nelle impostazioni.`);
+}
+// invia e, se il modello rifiuta un parametro, riprova una volta senza
+async function postAdaptive(url, headers, body, fixes) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+    if (res.status === 400 && attempt < 2) {
+      let d = null; try { d = await res.clone().json(); } catch {}
+      const msg = JSON.stringify(d || '').toLowerCase();
+      const fix = fixes.find(f => f.test(msg, body));
+      if (fix) { fix.apply(body); continue; }
+    }
+    return readJson(res);
+  }
+}
 async function callLLM(messages) {
   const sys = systemPrompt();
-  const base = (S.base || '').replace(/\/+$/, '');
-  if (!S.model) throw new Error('Imposta un modello nelle impostazioni.');
-  let res, data;
+  const model = (S.model || '').trim();
+  if (!model) throw new Error('Scegli un modello nelle impostazioni.');
+  needKey();
+  const base = baseUrl();
   if (S.kind === 'anthropic') {
-    if (!S.key) throw new Error('Manca la chiave API.');
-    res = await fetch(`${base || 'https://api.anthropic.com/v1'}/messages`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-api-key': S.key, 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' },
-      body: JSON.stringify({ model: S.model, max_tokens: maxTok(), temperature: Math.min(1, +S.temp), system: sys, messages })
-    });
-    data = await readJson(res);
+    const body = { model, max_tokens: maxTok(), temperature: Math.min(1, +S.temp), system: sys, messages };
+    const data = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
+      { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } }
+    ]);
     return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   }
   if (S.kind === 'gemini') {
-    if (!S.key) throw new Error('Manca la chiave API.');
-    res = await fetch(`${base || 'https://generativelanguage.googleapis.com/v1beta'}/models/${encodeURIComponent(S.model)}:generateContent`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-goog-api-key': S.key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: sys }] },
-        contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
-        generationConfig: { temperature: +S.temp, maxOutputTokens: maxTok() }
-      })
-    });
-    data = await readJson(res);
-    return (data.candidates?.[0]?.content?.parts || []).map(p => p.text || '').join('');
+    const gen = { temperature: +S.temp, maxOutputTokens: maxTok() };
+    // i modelli "thinking" consumano token per ragionare: per i flash lo spegniamo, per gli altri diamo margine
+    if (/flash/.test(model) && /2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
+    else if (/2\.5|[3-9]\.\d|thinking/.test(model)) gen.maxOutputTokens = maxTok() + 2048;
+    const body = {
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      generationConfig: gen
+    };
+    const data = await postAdaptive(`${base || GEM_BASE}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`,
+      { 'content-type': 'application/json', 'x-goog-api-key': S.key.trim() }, body, [
+        { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } }
+      ]);
+    const cand = data.candidates?.[0];
+    const txt = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
+    if (!txt && cand?.finishReason === 'SAFETY') throw new Error('Gemini ha bloccato la risposta per i filtri di sicurezza.');
+    return txt;
   }
-  // OpenAI-compatible
-  const headers = { 'content-type': 'application/json' };
-  if (S.key) headers.authorization = `Bearer ${S.key}`;
-  if (/openrouter\.ai/.test(base)) { headers['HTTP-Referer'] = location.origin; headers['X-Title'] = S.name; }
-  res = await fetch(`${base}/chat/completions`, {
-    method: 'POST', headers,
-    body: JSON.stringify({ model: S.model, temperature: +S.temp, max_tokens: maxTok(), messages: [{ role: 'system', content: sys }, ...messages] })
-  });
-  data = await readJson(res);
-  return data.choices?.[0]?.message?.content || '';
+  // compatibile OpenAI
+  if (!base) throw new Error('Imposta l\'URL base nelle impostazioni (Avanzate).');
+  const official = /api\.openai\.com/.test(base);
+  const reasoning = /^(openai\/)?(o\d|gpt-5)/.test(model);
+  const body = { model, messages: [{ role: 'system', content: sys }, ...messages] };
+  if (official) body.max_completion_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
+  else body.max_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
+  if (!reasoning) body.temperature = +S.temp;
+  const data = await postAdaptive(`${base}/chat/completions`, oaiHeaders(), body, [
+    { test: (m, b) => /max_tokens/.test(m) && 'max_tokens' in b, apply: b => { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; } },
+    { test: (m, b) => /max_completion_tokens/.test(m) && 'max_completion_tokens' in b, apply: b => { b.max_tokens = b.max_completion_tokens; delete b.max_completion_tokens; } },
+    { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } }
+  ]);
+  const msg = data.choices?.[0]?.message;
+  const content = Array.isArray(msg?.content) ? msg.content.map(p => p.text || '').join('') : (msg?.content || '');
+  if (!content && data.choices?.[0]?.finish_reason === 'length') throw new Error('Il modello ha finito i token prima di rispondere: prova un modello non "reasoning" o risposte più lunghe.');
+  return content;
+}
+
+/* ---------- elenco modelli ---------- */
+const SKIP_MODEL = /(embed|whisper|tts|dall-e|davinci|babbage|moderation|transcri|realtime|audio|image|imagen|veo|rerank|aqa|sora|search|guard|ocr)/i;
+async function fetchModels() {
+  const base = baseUrl();
+  let list = [];
+  if (S.kind === 'anthropic') {
+    needKey();
+    const d = await readJson(await fetch(`${base || ANTH_BASE}/models?limit=100`, { headers: anthHeaders() }));
+    list = (d.data || []).map(m => ({ id: m.id, label: m.display_name ? `${m.display_name} · ${m.id}` : m.id }));
+  } else if (S.kind === 'gemini') {
+    needKey();
+    const d = await readJson(await fetch(`${base || GEM_BASE}/models?pageSize=1000`, { headers: { 'x-goog-api-key': S.key.trim() } }));
+    list = (d.models || []).filter(m => (m.supportedGenerationMethods || []).includes('generateContent'))
+      .map(m => ({ id: m.name.replace(/^models\//, ''), label: m.displayName ? `${m.displayName} · ${m.name.replace(/^models\//, '')}` : m.name }))
+      .filter(m => !SKIP_MODEL.test(m.id));
+  } else {
+    if (!base) throw new Error('Imposta prima l\'URL base (Avanzate).');
+    if (PRESETS[S.preset]?.key) needKey();
+    let d;
+    try { d = await readJson(await fetch(`${base}/models`, { headers: oaiHeaders() })); }
+    catch (err) {
+      // Ollama vecchio: /api/tags
+      if (S.preset === 'ollama') d = { data: ((await readJson(await fetch(base.replace(/\/v1$/, '') + '/api/tags'))).models || []).map(m => ({ id: m.name })) };
+      else throw err;
+    }
+    const arr = Array.isArray(d) ? d : (d.data || d.models || []);
+    list = arr.map(m => ({ id: m.id || m.name, label: m.name && m.name !== m.id ? `${m.name} · ${m.id}` : (m.id || m.name), created: m.created || 0 }))
+      .filter(m => m.id && !SKIP_MODEL.test(m.id));
+    if (list.some(m => m.created)) list.sort((a, b) => b.created - a.created); else list.sort((a, b) => a.id.localeCompare(b.id));
+  }
+  if (!list.length) throw new Error('Il fornitore non ha restituito modelli di chat.');
+  return list;
 }
 async function readJson(res) {
   let data = null; try { data = await res.json(); } catch {}
   if (!res.ok) {
-    const m = data?.error?.message || data?.error || data?.message || res.statusText;
-    throw new Error(`Errore ${res.status}: ${typeof m === 'string' ? m : JSON.stringify(m)}`);
+    let m = data?.error?.message || data?.error || data?.message || data?.detail || res.statusText;
+    if (typeof m !== 'string') m = JSON.stringify(m);
+    if (res.status === 401 || res.status === 403) m = `chiave API non valida o senza permessi (${m})`;
+    else if (res.status === 404) m = `non trovato: controlla modello e URL (${m})`;
+    else if (res.status === 429) m = `troppe richieste o credito esaurito (${m})`;
+    throw new Error(`Errore ${res.status}: ${m}`);
   }
   return data || {};
 }
+const netMsg = (err) => err instanceof TypeError
+  ? (/localhost|127\.0\.0\.1/.test(baseUrl())
+      ? 'Non raggiungo il server locale. Controlla che sia acceso e abilita il CORS (per Ollama: OLLAMA_ORIGINS=* ollama serve).'
+      : 'Non raggiungo il server: controlla la connessione e l\'URL base. Alcuni fornitori bloccano le chiamate dal browser (CORS).')
+  : (err.message || String(err));
 
 function parseIntensity(v) {
   if (v == null || v === '') return 1;
@@ -745,9 +839,7 @@ async function send(text) {
   } catch (err) {
     thinkingEl.hidden = true; busy = false; $('btnSend').disabled = false;
     history.pop(); renderLog();
-    const msg = err instanceof TypeError
-      ? 'Non riesco a raggiungere il server. Controlla rete e URL; se usi un server locale, abilita il CORS (es. OLLAMA_ORIGINS=*).'
-      : (err.message || String(err));
+    const msg = netMsg(err);
     setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
     showBubble(msg, { error: true });
     if (!S.key && S.kind !== 'openai') openDrawer('settings');
@@ -792,16 +884,24 @@ document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); if (document.body.classList.contains('fs')) exitFs(); } });
 
 /* ---------- settings form ---------- */
-const f = { preset: $('sPreset'), kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
+let modelCache = null, modelTimer = 0, modelReq = 0;
+
+const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap') };
-f.preset.innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
+$('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
   for (const k in f) { const n = f[k]; if (n.type === 'checkbox') n.checked = !!S[k]; else n.value = S[k] ?? ''; }
   $('vTemp').textContent = (+S.temp).toFixed(2); $('vRate').textContent = (+S.rate).toFixed(2); $('vPitch').textContent = (+S.pitch).toFixed(2);
   $('botName').textContent = S.name || 'Kairos'; document.title = S.name || 'Kairos';
   $('vHist').textContent = S.histLen;
+  $('sPreset').value = S.preset;
+  const P = PRESETS[S.preset];
+  f.key.placeholder = P.ph || '';
+  $('keyHint').innerHTML = P.keyUrl ? `Non hai una chiave? <a href="${P.keyUrl}" target="_blank" rel="noopener">Creala qui</a>. Ogni fornitore ricorda la sua.` : (P.key ? '' : 'Questo fornitore di solito non richiede una chiave.');
+  if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
+  renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('brBox').hidden = S.engine === 'eleven';
   fillElPick(); updateElInfo();
 }
@@ -810,11 +910,13 @@ for (const k in f) {
   f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', () => {
     const n = f[k];
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
-    if (k === 'preset') { const p = PRESETS[S.preset]; S.kind = p.kind; if (p.base || S.preset !== 'custom') S.base = p.base; if (p.model) S.model = p.model; }
+    if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
-    save(); if (k === 'preset' || k === 'range') fillForm();
+    save();
+    if (k === 'key' || k === 'base' || k === 'kind') { modelCache = null; scheduleModels(); }
+    if (k === 'model') renderModels();
     if (n.type === 'range' || k === 'name' || k === 'engine' || k === 'elVoice' || k === 'elModel') fillForm();
     if (k === 'engine' && S.engine === 'eleven') updateElInfo(true);
   });
@@ -841,17 +943,86 @@ $('btnElTest').addEventListener('click', async () => {
   await speakSegments([{ emo: 'felice', i: .8, text: `Ciao! Sono ${S.name}, e questa è la mia nuova voce.` }]);
   S.engine = was; updateElInfo(true);
 });
+
+/* ---------- modelli: menu, ricerca, aggiornamento ---------- */
+function modelKey() { return `kairos.models.${S.preset}.${fnv(baseUrl() + '|' + S.kind + '|' + (S.key || '').slice(-6))}`; }
+function setModelOut(text, cls = '') { const o = $('modelOut'); o.className = 'hint ' + cls; o.textContent = text; }
+function renderModels() {
+  const sel = $('sModelPick'), filt = $('sModelFilter');
+  const list = modelCache || store.get(modelKey(), null)?.list || null;
+  if (list && !modelCache) modelCache = list;
+  const q = (filt.value || '').toLowerCase().trim();
+  filt.hidden = !list || list.length < 25;
+  let shown = list ? list.filter(m => !q || m.id.toLowerCase().includes(q) || m.label.toLowerCase().includes(q)) : [];
+  const curIn = list && list.some(m => m.id === S.model);
+  let html = '';
+  if (S.model && !curIn) html += `<option value="${esc(S.model)}">${esc(S.model)}${list ? ' (non in elenco)' : ''}</option>`;
+  if (!list && !S.model) html += '<option value="">Premi “Aggiorna” per vedere i modelli</option>';
+  if (S.model && curIn && !shown.some(m => m.id === S.model)) shown = [list.find(m => m.id === S.model), ...shown];
+  html += shown.slice(0, 400).map(m => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join('');
+  if (list && q && !shown.length) html += '<option value="" disabled>Nessun modello trovato</option>';
+  sel.innerHTML = html;
+  sel.value = S.model || '';
+  f.model.value = S.model || '';
+}
+function pickPreferred(list) {
+  for (const re of PRESETS[S.preset]?.prefer || []) { const m = list.find(x => re.test(x.id)); if (m) return m.id; }
+  return list[0].id;
+}
+async function loadModels(manual = false) {
+  const P = PRESETS[S.preset];
+  if (P.key && !S.key.trim()) { setModelOut('Inserisci la chiave API per vedere i modelli disponibili.'); renderModels(); return; }
+  if (S.kind === 'openai' && !baseUrl()) { setModelOut('Imposta l\'URL base in “Avanzate”.'); return; }
+  const req = ++modelReq;
+  setModelOut('Carico i modelli disponibili…'); $('btnModels').disabled = true;
+  try {
+    const list = await fetchModels();
+    if (req !== modelReq) return;
+    modelCache = list; store.set(modelKey(), { t: Date.now(), list });
+    let note = `${list.length} modelli disponibili.`;
+    if (!list.some(m => m.id === S.model)) {
+      const old = S.model; S.model = pickPreferred(list); syncActive(); save();
+      note += old ? ` “${old}” non c'è: scelto ${S.model}.` : ` Scelto ${S.model}.`;
+    }
+    renderModels(); setModelOut(note, 'ok');
+  } catch (err) {
+    if (req !== modelReq) return;
+    setModelOut(netMsg(err) + (manual ? '' : ' Puoi comunque scrivere l\'ID del modello in “Avanzate”.'), 'bad');
+    renderModels();
+  } finally { if (req === modelReq) $('btnModels').disabled = false; }
+}
+function scheduleModels() { clearTimeout(modelTimer); modelTimer = setTimeout(() => loadModels(false), 900); }
+
+$('sPreset').addEventListener('change', () => {
+  switchPreset($('sPreset').value);
+  modelCache = null; $('sModelFilter').value = ''; $('testOut').className = 'hint'; $('testOut').textContent = '';
+  fillForm();
+  const fresh = store.get(modelKey(), null);
+  if (fresh && Date.now() - fresh.t < 864e5) { setModelOut(`${fresh.list.length} modelli disponibili.`, 'ok'); }
+  else loadModels(false);
+});
+$('sModelPick').addEventListener('change', () => {
+  const v = $('sModelPick').value; if (!v) return;
+  S.model = v; f.model.value = v; syncActive(); save(); setModelOut(`Modello: ${v}`, 'ok');
+});
+$('sModelFilter').addEventListener('input', renderModels);
+$('btnModels').addEventListener('click', () => { modelCache = null; loadModels(true); });
+$('btnSettings').addEventListener('click', () => {
+  const P = PRESETS[S.preset];
+  if (!store.get(modelKey(), null) && (!P.key || S.key.trim())) loadModels(false);
+});
+
 $('btnShowKey').addEventListener('click', () => { const sh = f.key.type === 'password'; f.key.type = sh ? 'text' : 'password'; $('btnShowKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
 $('btnTest').addEventListener('click', async () => {
   const out = $('testOut'); out.className = 'hint'; out.textContent = 'Provo…'; setMood('pensieroso', { temp: 1e9 });
   try {
     const r = await callLLM([{ role: 'user', content: 'Test di connessione: rispondi con un saluto di una frase.' }]);
     const segs = parseSegments(r);
-    out.className = 'hint ok'; out.textContent = 'Funziona! ' + (segs.map(s => s.text).join(' ') || r).slice(0, 160);
+    out.className = 'hint ok'; out.textContent = `Funziona con ${S.model}! ` + (segs.map(s => s.text).join(' ') || r).slice(0, 160);
     setMood(segs[0]?.emo || 'felice', { i: segs[0]?.i });
   } catch (err) {
     out.className = 'hint bad';
-    out.textContent = err instanceof TypeError ? 'Server non raggiungibile (rete, URL o CORS).' : err.message;
+    out.textContent = netMsg(err);
     setMood('triste');
   }
 });
