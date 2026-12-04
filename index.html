@@ -204,6 +204,13 @@
         </label>
       </div>
       <p class="hint" id="bargeOut">Funziona in conversazione (mani libere o schermo intero): mentre parla il microfono resta acceso con la cancellazione dell'eco e, appena parli, si zittisce e ti ascolta. Se si interrompe da solo (eco o rumore) abbassa la sensibilità o spegnilo: aspetterà che abbia finito di parlare.</p>
+      <label>Fotocamera per "cosa vedi?"
+        <select id="sCamFacing">
+          <option value="user">Frontale (guarda te)</option>
+          <option value="environment">Posteriore (guarda davanti al telefono)</option>
+        </select>
+      </label>
+      <p class="hint">Si accende solo quando glielo chiedi ("cosa vedi?", "guardami", "cos'è questo?", "fai una foto"), scatta una foto e si spegne subito. Puoi dire anche "con la fotocamera posteriore". Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
       <label>Motore vocale
         <select id="sEngine">
           <option value="browser">Voce del dispositivo (gratis)</option>
@@ -265,6 +272,8 @@
 <div class="scrim" id="scrim"></div>
 <div class="fs-hint" id="fsHint">Tocca per parlare · doppio tocco per i comandi</div>
 <div class="toast" id="toast" role="status"></div>
+<div class="cam-view" id="camView" hidden><video id="camVideo" playsinline muted autoplay></video><div class="cam-flash" id="camFlash"></div><p class="cam-label">Sto guardando…</p></div>
+<img class="cam-thumb" id="camThumb" alt="Foto scattata" hidden>
 <div class="img-view" id="imgView" hidden><img id="imgViewImg" alt=""><small id="imgCredit"></small></div>
 
 <script src="app.js"></script>
