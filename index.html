@@ -214,6 +214,7 @@
       <label>Motore vocale
         <select id="sEngine">
           <option value="browser">Voce del dispositivo (gratis)</option>
+          <option value="cartesia">Cartesia Sonic (realistica ed economica)</option>
           <option value="eleven">ElevenLabs (realistica)</option>
         </select>
       </label>
@@ -241,6 +242,29 @@
         <p class="hint" id="elOut">Oltre il limite giornaliero, o se ElevenLabs non risponde, Kairos usa la voce del dispositivo.</p>
       </div>
 
+      <div id="caBox">
+        <label>Chiave API Cartesia
+          <span class="row"><input id="sCaKey" type="password" placeholder="sk_car_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowCaKey">Mostra</button></span>
+        </label>
+        <p class="hint">Non hai una chiave? <a href="https://play.cartesia.ai/keys" target="_blank" rel="noopener">Creala qui</a>.</p>
+        <label>Voce
+          <select id="sCaPick"></select>
+        </label>
+        <label>ID voce <input id="sCaVoice" type="text" placeholder="voice id"></label>
+        <button type="button" class="ghost" id="btnCaVoices">Carica le voci italiane</button>
+        <label>Modello
+          <select id="sCaModel">
+            <option value="sonic-3">Sonic-3 · più naturale, emozioni nella voce</option>
+            <option value="sonic-2">Sonic-2 · versione precedente</option>
+          </select>
+        </label>
+        <label class="check"><input id="sCaExpr" type="checkbox"> La voce segue le emozioni del volto (sarcastica, triste, entusiasta…)</label>
+        <label class="check"><input id="sCaCache" type="checkbox"> Riusa gli audio già generati (zero crediti per le frasi ripetute)</label>
+        <label>Limite caratteri al giorno (0 = nessuno) <input id="sCaCap" type="number" min="0" step="100" inputmode="numeric"></label>
+        <button type="button" class="primary" id="btnCaTest">Prova la voce</button>
+        <p class="hint" id="caOut"></p>
+      </div>
+
       <div id="brBox">
         <label>Voce del dispositivo <select id="sVoice"></select></label>
         <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
@@ -259,6 +283,7 @@
       <h3>App</h3>
       <button type="button" class="primary" id="btnInstall2">Installa Kairos sul dispositivo</button>
       <p class="hint" id="installOut"></p>
+      <p class="hint" id="appVersion"></p>
     </section>
 
     <section>

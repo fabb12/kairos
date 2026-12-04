@@ -2,6 +2,9 @@
 (() => {
 'use strict';
 
+// versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
+const APP_VERSION = '14', APP_DATE = '4 dicembre 2026', APP_NEWS = 'voce Cartesia Sonic';
+
 /* ---------- storage ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -32,6 +35,7 @@ const DEFAULTS = {
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
+  caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 3000,
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
   camFacing: 'user'   // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
@@ -44,6 +48,13 @@ if (!S.prov[S.preset]) S.prov[S.preset] = { key: S.key, model: S.model, base: S.
 if (!store.get('kairos.settings', {}).personality && S.persona && S.persona !== DEFAULT_PERSONA) S.personality = 'custom';
 if (S.persona === DEFAULT_PERSONA) S.persona = '';
 const save = () => store.set('kairos.settings', S);
+// voci cloud: ognuna genera l'audio in streaming con il suo "job" (vedi elevenJob / cartesiaJob)
+const CA_BASE = 'https://api.cartesia.ai', CA_VER = '2025-04-16';
+const CLOUD = {
+  eleven:   { id: 'eleven',   name: 'ElevenLabs', ok: () => S.elKey && S.elVoice, cap: () => +S.elCap || 0, job: (...a) => elevenJob(...a) },
+  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => S.caKey && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) }
+};
+const cloudEngine = () => S.tts && CLOUD[S.engine]?.ok() ? CLOUD[S.engine] : null;
 function provCfg(p) {
   const d = PRESETS[p];
   if (!S.prov[p]) S.prov[p] = { key: '', model: d.model, base: d.base, kind: d.kind };
@@ -570,7 +581,7 @@ function lipSample() {
   if (!lip.tl || !lip.tl.length) return null;
   const now = lip.clock === 'audio' && actx ? actx.currentTime : performance.now() / 1000;
   const t = now - lip.t0, tl = lip.tl;
-  let k = lip.k;
+  let k = lip.k < tl.length ? lip.k : 0;
   while (k < tl.length - 1 && tl[k].e <= t) k++;
   lip.k = k;
   const v = tl[k];
@@ -1155,6 +1166,7 @@ function needKey() {
 function preconnect() {
   const urls = [S.kind === 'anthropic' ? (baseUrl() || ANTH_BASE) : S.kind === 'gemini' ? (baseUrl() || GEM_BASE) : baseUrl()];
   if (S.tts && S.engine === 'eleven') urls.push('https://api.elevenlabs.io');
+  if (S.tts && S.engine === 'cartesia') urls.push(CA_BASE);
   for (const u of urls) {
     try {
       const o = new URL(u).origin;
@@ -1591,14 +1603,14 @@ function typeOne(full, from) {
 }
 
 /* coda di parlato: le frasi entrano man mano che arrivano dal modello ed escono in ordine.
-   Con ElevenLabs l'audio di ogni frase viene richiesto subito (in parallelo) e suonato in ordine. */
+   Con una voce cloud (ElevenLabs, Cartesia) l'audio di ogni frase viene richiesto subito (in parallelo) e suonato in ordine. */
 function makeSpeaker(opts = {}) {
   const gen = speakGen, q = [];
   let closed = false, running = false, finished = false, shown = '', resolveDone, ttsBroken = false, elFailed = false;
   const done = new Promise(r => resolveDone = r);
   const alive = () => gen === speakGen;
   const finish = () => { if (finished) return; finished = true; talking = false; resolveDone(); };
-  const useEleven = () => S.tts && S.engine === 'eleven' && S.elKey && S.elVoice && !elFailed;
+  const useCloud = () => elFailed ? null : cloudEngine();
   function begin(it) {
     if (it.started) return; it.started = true;
     opts.onFirst?.(); opts.onFirst = null;
@@ -1622,7 +1634,7 @@ function makeSpeaker(opts = {}) {
         return;
       }
       if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); }
-      warn('tts', 'ElevenLabs non disponibile, uso la voce del dispositivo', String(r.err.message || r.err));
+      warn('tts', `${it.eng.name} non disponibile, uso la voce del dispositivo`, String(r.err.message || r.err));
     }
     if (S.tts && synth && !ttsBroken) {
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
@@ -1641,13 +1653,13 @@ function makeSpeaker(opts = {}) {
     else { talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
     if (alive()) await new Promise(r => setTimeout(r, 120));
   }
-  // al massimo 2 richieste a ElevenLabs insieme: la frase che sta per suonare ha la precedenza
+  // al massimo 2 richieste alla voce cloud insieme: la frase che sta per suonare ha la precedenza
   // (e i piani gratuiti rifiutano troppe richieste in parallelo)
   const elWait = []; let inflight = 0;
   function startJobs() {
     while (inflight < 2 && elWait.length) {
       const it = elWait.shift(); inflight++;
-      it.job = elevenJob(it.text, it.emo, it.i, gen);
+      it.job = it.eng.job(it.text, it.emo, it.i, gen);
       it.job.finished.finally(() => { inflight--; startJobs(); });
       it.jobOk();
     }
@@ -1665,9 +1677,10 @@ function makeSpeaker(opts = {}) {
       const it = { ...seg };
       // l'utente ha chiesto una faccia precisa ("fai la faccia arrabbiata"): vince su tutto
       if (opts.forceEmo) { it.emo = opts.forceEmo; it.i = Math.max(it.i ?? .7, .85); }
-      if (useEleven()) {
-        if (S.elCap && usedToday() + it.text.length > S.elCap) { if (!elFailed) toast('Limite giornaliero ElevenLabs raggiunto: uso la voce del dispositivo.'); elFailed = true; }
-        else { it.jobP = new Promise(r => it.jobOk = r); elWait.push(it); startJobs(); }
+      const c = useCloud();
+      if (c) {
+        if (c.cap() && usedToday(c.id) + it.text.length > c.cap()) { if (!elFailed) toast(`Limite giornaliero ${c.name} raggiunto: uso la voce del dispositivo.`); elFailed = true; }
+        else { it.eng = c; it.jobP = new Promise(r => it.jobOk = r); elWait.push(it); startJobs(); }
       }
       q.push(it); run();
     },
@@ -1870,7 +1883,7 @@ function bargeTick() {
   const lvl = Math.sqrt(sum / barge.buf.length);
   const cfg = BARGE_SENS[S.bargeSens] || BARGE_SENS.media;
   // la voce del dispositivo non passa dall'audio della pagina: l'eco non sempre viene cancellata, serve più margine
-  const k = S.tts && S.engine === 'eleven' && curSrc ? 1 : 1.6;
+  const k = S.tts && CLOUD[S.engine] && curSrc ? 1 : 1.6;
   if (!barge.floor) barge.floor = Math.max(.003, lvl);
   const thr = Math.max(cfg.abs * k, barge.floor * cfg.mul * k);
   // i primi 350 ms servono solo a misurare il rumore di fondo (e l'eco residua)
@@ -1918,7 +1931,7 @@ function speechCheck(txt, conf) {
   return '';
 }
 
-/* ---------- ElevenLabs: voce realistica con risparmio crediti ---------- */
+/* ---------- voci cloud (ElevenLabs, Cartesia): voce realistica con risparmio crediti ---------- */
 let actx = null, analyser = null, curSrc = null, speakGen = 0;
 const levelBuf = new Uint8Array(512);
 function ensureAudio() {
@@ -1942,8 +1955,9 @@ function stopSpeech() {
   talking = false; lip.tl = null;
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-function usedToday() { const u = store.get('kairos.elUsage', {}); return u.day === today() ? u.chars : 0; }
-function addUsage(n) { store.set('kairos.elUsage', { day: today(), chars: usedToday() + n }); updateElInfo(); }
+const usageKey = (eng) => eng === 'cartesia' ? 'kairos.caUsage' : 'kairos.elUsage';
+function usedToday(eng = 'eleven') { const u = store.get(usageKey(eng), {}); return u.day === today() ? u.chars : 0; }
+function addUsage(n, eng = 'eleven') { store.set(usageKey(eng), { day: today(), chars: usedToday(eng) + n }); eng === 'cartesia' ? updateCaInfo() : updateElInfo(); }
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); }
 const EXPRESSIVE = new Set(['divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'sorpreso', 'spaventato', 'stordito', 'arrabbiato', 'furioso', 'triste', 'disgustato', 'preoccupato']);
 function voiceSettings(emo, i) {
@@ -1962,7 +1976,7 @@ function pushPcm(job, bytes) {
   job.raw.push(bytes);
   const n = bytes.length / 2, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), f = new Float32Array(n);
   for (let k = 0; k < n; k++) f[k] = dv.getInt16(k * 2, true) / 32768;
-  job.chunks.push(f); job.dur += n / EL_SR;
+  job.chunks.push(f); job.dur += n / (job.sr || EL_SR);
 }
 // tempi dei caratteri: a seconda dell'endpoint sono relativi al pezzo o all'inizio della frase
 function addAlign(job, al, before) {
@@ -1983,7 +1997,7 @@ function bytesB64(parts) {
   return btoa(str);
 }
 function elevenJob(text, emo, i, gen) {
-  const job = { chunks: [], raw: [], tl: [], al: { c: [], s: [], e: [] }, alignEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
+  const job = { sr: EL_SR, chunks: [], raw: [], tl: [], al: { c: [], s: [], e: [] }, alignEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
   const notify = () => { readyRes(job); job.onData?.(); };
   job.finished = (async () => {
@@ -2067,7 +2081,7 @@ function playStream(job, gen) {
       if (gen !== speakGen) { end(); return; }
       while (idx < job.chunks.length) {
         const f = job.chunks[idx++];
-        const b = actx.createBuffer(1, f.length, EL_SR);
+        const b = actx.createBuffer(1, f.length, job.sr || EL_SR);
         if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
         const src = actx.createBufferSource(); src.buffer = b; src.connect(analyser);
         const now = actx.currentTime;
@@ -2107,6 +2121,171 @@ function fillElPick() {
   const all = [...EL_VOICES, ...myVoices.filter(v => !EL_VOICES.some(e => e[0] === v[0]))];
   $('sElPick').innerHTML = all.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('') + '<option value="">Altra (scrivi l\'ID)</option>';
   $('sElPick').value = all.some(v => v[0] === S.elVoice) ? S.elVoice : '';
+}
+
+/* ---------- Cartesia Sonic: voce realistica a bassa latenza ----------
+   Audio PCM in streaming (SSE) con i tempi di ogni parola per il labiale. Con Sonic-3 l'emozione di ogni frase
+   ([emo:...]) diventa un'emozione della voce; con Sonic-2 un controllo sperimentale più grezzo. */
+const CA_SR = 24000;
+const CA_EMO = { sereno: 'calm', felice: 'happy', divertito: 'happy', entusiasta: 'enthusiastic', stupito: 'amazed', innamorato: 'affectionate',
+  commosso: 'grateful', orgoglioso: 'proud', malizioso: 'flirtatious', sollevato: 'content', sarcastico: 'sarcastic', serio: 'determined',
+  empatico: 'sympathetic', perplesso: 'confused', curioso: 'curious', pensieroso: 'contemplative', concentrato: 'determined', sorpreso: 'surprised',
+  confuso: 'confused', scettico: 'skeptical', annoiato: 'bored', assonnato: 'tired', deluso: 'disappointed', triste: 'sad', imbarazzato: 'hesitant',
+  preoccupato: 'anxious', stordito: 'confused', spaventato: 'scared', infastidito: 'frustrated', arrabbiato: 'angry', furioso: 'outraged', disgustato: 'disgusted' };
+// Sonic-2: solo cinque emozioni con un livello
+const CA2_EMO = { felice: 'positivity', divertito: 'positivity:high', entusiasta: 'positivity:high', innamorato: 'positivity', sollevato: 'positivity',
+  sorpreso: 'surprise:high', stupito: 'surprise', curioso: 'curiosity', perplesso: 'curiosity', triste: 'sadness', deluso: 'sadness', commosso: 'sadness:low',
+  infastidito: 'anger:low', arrabbiato: 'anger', furioso: 'anger:high', disgustato: 'anger:low' };
+let caPlain = false;   // il server ha rifiutato i controlli di emozione/velocità: da qui in poi niente extra
+const caHeaders = () => ({ 'X-API-Key': S.caKey.trim(), 'Cartesia-Version': CA_VER, 'content-type': 'application/json' });
+function caVoiceCfg(emo, i) {
+  const speed = +clamp(persona().rate || 1, .7, 1.4).toFixed(2);
+  const strong = S.caExpr && (i ?? .7) >= .3;
+  if (/sonic-2/.test(S.caModel)) return { v2: strong && CA2_EMO[emo] ? [CA2_EMO[emo]] : null, speed };
+  return { emotion: strong ? CA_EMO[emo] || '' : '', speed };
+}
+// labiale stimato dal testo: serve finché non arrivano i tempi delle parole (o se non arrivano mai)
+function estTimeline(text, speed) {
+  const per = 1 / (CPS * Math.max(.5, speed)), tl = []; let t = 0;
+  for (const ch of text) {
+    const [o, w] = viseme(ch), d = /[.!?…]/.test(ch) ? per * 4 : /[,;:]/.test(ch) ? per * 2.5 : per;
+    tl.push({ s: t, e: t + d, o, w }); t += d;
+  }
+  return tl;
+}
+function addWords(job, wt) {
+  const words = wt?.words || [], st = wt?.start || [], en = wt?.end || [];
+  if (!words.length) return;
+  if (job.est) { job.est = false; job.tl.length = 0; job.wEnd = 0; if (lip.tl === job.tl) lip.k = 0; }
+  for (let k = 0; k < words.length; k++) {
+    const w = String(words[k]), s = +st[k], e = Math.max(+en[k], s + .02);
+    if (!isFinite(s)) continue;
+    if (s > job.wEnd + .04) job.tl.push({ s: job.wEnd, e: s, o: .04, w: 1 });   // pausa tra le parole: bocca quasi chiusa
+    const chars = [...w], per = (e - s) / Math.max(1, chars.length);
+    chars.forEach((ch, j) => { const [o, ww] = viseme(ch); job.tl.push({ s: s + j * per, e: s + (j + 1) * per, o, w: ww }); });
+    job.wEnd = e;
+  }
+}
+function cartesiaJob(text, emo, i, gen) {
+  const vc = caVoiceCfg(emo, i);
+  const job = { sr: CA_SR, chunks: [], raw: [], tl: estTimeline(text, vc.speed), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
+  let readyRes; job.ready = new Promise(r => readyRes = r);
+  const notify = () => { readyRes(job); job.onData?.(); };
+  job.finished = (async () => {
+    const t0 = performance.now();
+    const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}/${fnv(text)}-${text.length}`;
+    let cache = null, timer = 0;
+    const ctrl = new AbortController();
+    const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
+    try {
+      if (S.caCache && 'caches' in window) {
+        try {
+          cache = await caches.open('kairos-tts');
+          const hit = await cache.match(key);
+          if (hit) {
+            const d = await hit.json();
+            pushPcm(job, new Uint8Array(b64buf(d.pcm)));
+            job.tl.length = 0; job.tl.push(...d.tl); job.est = false;
+            dbg('tts', 'Cartesia dalla cache (0 crediti)', text.slice(0, 40));
+            return;
+          }
+        } catch {}
+      }
+      const lang = (S.lang || 'it').slice(0, 2).toLowerCase();
+      const body = { model_id: S.caModel, transcript: text, voice: { mode: 'id', id: S.caVoice }, language: lang,
+        output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: CA_SR }, add_timestamps: true };
+      const extras = !caPlain;
+      if (extras && vc.v2) body.voice.__experimental_controls = { emotion: vc.v2 };
+      if (extras && !/sonic-2/.test(S.caModel)) { body.generation_config = { speed: vc.speed, volume: 1 }; if (vc.emotion) body.generation_config.emotion = vc.emotion; }
+      let res;
+      for (let attempt = 0; ; attempt++) {
+        guard(12000);   // tempo massimo per il primo pezzo di audio
+        res = await fetch(`${CA_BASE}/tts/sse`, { method: 'POST', headers: caHeaders(), body: JSON.stringify(body), signal: ctrl.signal });
+        // controlli di emozione/velocità non accettati (modello o versione diversi): riprova senza
+        if ((res.status === 400 || res.status === 422) && attempt === 0 && (body.generation_config || body.voice.__experimental_controls)) {
+          let m = ''; try { m = await res.text(); } catch {}
+          warn('tts', 'Cartesia ha rifiutato i controlli di emozione, riprovo senza', m.slice(0, 200));
+          delete body.generation_config; delete body.voice.__experimental_controls; caPlain = true;
+          continue;
+        }
+        break;
+      }
+      if (!res.ok) {
+        let msg = res.statusText; try { const d = await res.json(); msg = d?.message || d?.error || d?.detail || msg; } catch {}
+        throw new Error(`Cartesia ${res.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
+      }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '', ended = false;
+      const handle = (line) => {
+        if (!line.startsWith('data:')) return;
+        const j = parseJ(line.slice(5).trim()); if (!j) return;
+        if (j.type === 'error' || (j.error && !j.data)) throw new Error('Cartesia: ' + (j.error || j.message || 'errore'));
+        const had = job.chunks.length;
+        if (typeof j.data === 'string' && j.data && (!j.type || j.type === 'chunk')) pushPcm(job, new Uint8Array(b64buf(j.data)));
+        if (j.word_timestamps) addWords(job, j.word_timestamps);
+        if (!had && job.chunks.length) dbg('tts', `Cartesia: primo audio dopo ${Math.round(performance.now() - t0)} ms`, text.slice(0, 40));
+        if (j.type === 'done' || (j.done === true && !j.data)) ended = true;
+        notify();
+      };
+      while (!ended) {
+        if (gen !== speakGen) { ctrl.abort(); return; }   // interrotto: niente crediti sprecati
+        const { value, done } = await reader.read();
+        if (done) break;
+        guard(8000);   // se lo stream si ferma a metà, chiudiamo
+        buf += dec.decode(value, { stream: true });
+        let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (line) handle(line); }
+      }
+      if (buf.trim()) handle(buf.trim());
+      if (ended) { try { reader.cancel(); } catch {} }
+      if (!job.chunks.length) throw new Error('Cartesia non ha mandato audio');
+      // niente tempi delle parole: adatta il labiale stimato alla durata vera dell'audio
+      if (job.est && job.tl.length) { const f = job.dur / job.tl[job.tl.length - 1].e; for (const x of job.tl) { x.s *= f; x.e *= f; } }
+      addUsage(text.length, 'cartesia');
+      dbg('tts', `Cartesia: frase completa in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s di audio)`, vc);
+      if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), tl: job.tl }), { headers: { 'content-type': 'application/json' } })); } catch {} }
+    } catch (err) {
+      if (!job.chunks.length) job.err = err.name === 'AbortError' && gen === speakGen ? new Error('Cartesia non risponde') : err;
+      else warn('tts', 'stream Cartesia interrotto a metà', err.message);
+    } finally { clearTimeout(timer); job.done = true; notify(); }
+  })();
+  return job;
+}
+function updateCaInfo() {
+  const out = $('caOut'); if (!out) return;
+  out.className = 'hint';
+  out.textContent = `Oggi: ${usedToday('cartesia')} caratteri` + (S.caCap ? ` su ${S.caCap}` : '') + ' (1 credito per carattere). Oltre il limite, o se Cartesia non risponde, Kairos usa la voce del dispositivo.';
+}
+let caVoices = store.get('kairos.caVoices', []);
+function fillCaPick() {
+  const all = [...caVoices];
+  if (S.caVoice && !all.some(v => v[0] === S.caVoice)) all.unshift([S.caVoice, 'Voce scelta (' + S.caVoice.slice(0, 8) + '…)']);
+  $('sCaPick').innerHTML = (all.length ? '' : '<option value="">— premi "Carica le voci italiane" —</option>') +
+    all.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('') + (all.length ? '<option value="">Altra (scrivi l\'ID)</option>' : '');
+  $('sCaPick').value = all.some(v => v[0] === S.caVoice) ? S.caVoice : '';
+}
+async function loadCaVoices(quiet) {
+  const out = $('caOut');
+  if (!S.caKey.trim()) { if (!quiet) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; } return; }
+  out.className = 'hint'; out.textContent = 'Carico le voci italiane…';
+  try {
+    const lang = (S.lang || 'it').slice(0, 2).toLowerCase(), list = [];
+    let url = `${CA_BASE}/voices?language=${lang}&limit=100`;
+    for (let page = 0; url && page < 5; page++) {
+      const r = await fetch(url, { headers: caHeaders() });
+      if (!r.ok) throw new Error(r.status === 401 || r.status === 403 ? 'chiave non valida' : 'errore ' + r.status);
+      const d = await r.json(), arr = Array.isArray(d) ? d : d.data || d.voices || [];
+      list.push(...arr);
+      const last = arr[arr.length - 1]?.id;
+      url = !Array.isArray(d) && d.has_more && last ? `${CA_BASE}/voices?language=${lang}&limit=100&starting_after=${encodeURIComponent(last)}` : '';
+    }
+    const mine = list.filter(v => v?.id && (!v.language || String(v.language).toLowerCase().startsWith(lang)));
+    caVoices = mine.map(v => [v.id, v.name + (v.description ? ' · ' + String(v.description).slice(0, 50) : '')]);
+    store.set('kairos.caVoices', caVoices);
+    if (!S.caVoice && caVoices.length) { S.caVoice = caVoices[0][0]; save(); f.caVoice.value = S.caVoice; }
+    fillCaPick();
+    out.className = caVoices.length ? 'hint ok' : 'hint bad';
+    out.textContent = caVoices.length ? `Trovate ${caVoices.length} voci in italiano.` : 'Nessuna voce in italiano trovata: incolla l\'ID di una voce dalla libreria di Cartesia.';
+  } catch (err) { out.className = 'hint bad'; out.textContent = 'Non riesco a leggere le voci: ' + err.message + '. Puoi comunque incollare l\'ID voce.'; }
 }
 
 /* ---------- immagini cercate online ----------
@@ -2506,7 +2685,8 @@ const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel
   name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'),
-  engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap') };
+  engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
+  caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
   for (const k in f) { const n = f[k]; if (n.type === 'checkbox') n.checked = !!S[k]; else n.value = S[k] ?? ''; }
@@ -2519,8 +2699,8 @@ function fillForm() {
   $('keyHint').innerHTML = P.keyUrl ? `Non hai una chiave? <a href="${P.keyUrl}" target="_blank" rel="noopener">Creala qui</a>. Ogni fornitore ricorda la sua.` : (P.key ? '' : 'Questo fornitore di solito non richiede una chiave.');
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
   renderModels();
-  $('elBox').hidden = S.engine !== 'eleven'; $('brBox').hidden = S.engine === 'eleven';
-  fillElPick(); updateElInfo();
+  $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; $('brBox').hidden = !!CLOUD[S.engine];
+  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo();
   $('bargeBox').hidden = !S.bargeIn;
   if (S.bargeIn && IOS) $('bargeOut').textContent = 'Su iPhone, con il microfono aperto mentre parla, il volume può abbassarsi: se succede, spegni il barge-in.';
   else if (S.bargeIn && !navigator.mediaDevices?.getUserMedia) $('bargeOut').textContent = 'Questo browser non permette di ascoltare mentre parla: il barge-in non è disponibile.';
@@ -2544,12 +2724,14 @@ $('personaGrid').addEventListener('click', (e) => {
   if (S.tts && !busy && !listening) speakSegments([{ emo: P.rest, i: P.restI, text: P.greet }], { raw: true });
   toast('Carattere: ' + P.label);
 });
+$('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();
 for (const k in f) {
   f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', () => {
     const n = f[k];
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
+    if (k === 'caKey' || k === 'caVoice') S[k] = String(S[k]).trim();
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
@@ -2560,8 +2742,10 @@ for (const k in f) {
     save();
     if (k === 'key' || k === 'base' || k === 'kind') { modelCache = null; scheduleModels(); }
     if (k === 'model') renderModels();
-    if (n.type === 'range' || k === 'name' || k === 'engine' || k === 'elVoice' || k === 'elModel') fillForm();
+    if (n.type === 'range' || k === 'name' || k === 'engine' || k === 'elVoice' || k === 'elModel' || k === 'caVoice' || k === 'caModel') fillForm();
     if (k === 'engine' && S.engine === 'eleven') updateElInfo(true);
+    if (k === 'engine' && S.engine === 'cartesia' && S.caKey && !caVoices.length) loadCaVoices(true);
+    if (k === 'caModel') caPlain = false;
   });
 }
 $('btnCopyLog').addEventListener('click', async () => {
@@ -2590,6 +2774,21 @@ $('btnElTest').addEventListener('click', async () => {
   const was = S.engine; S.engine = 'eleven';
   await speakSegments([{ emo: 'felice', i: .8, text: `Ciao! Sono ${S.name}, e questa è la mia nuova voce.` }]);
   S.engine = was; updateElInfo(true);
+});
+
+$('btnShowCaKey').addEventListener('click', () => { const sh = f.caKey.type === 'password'; f.caKey.type = sh ? 'text' : 'password'; $('btnShowCaKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
+f.caKey.addEventListener('change', () => { caPlain = false; if (S.caKey && !caVoices.length) loadCaVoices(true); });
+$('sCaPick').addEventListener('change', () => { if ($('sCaPick').value) { S.caVoice = $('sCaPick').value; save(); f.caVoice.value = S.caVoice; } else f.caVoice.focus(); });
+$('btnCaVoices').addEventListener('click', () => loadCaVoices(false));
+$('btnCaTest').addEventListener('click', async () => {
+  ensureAudio();
+  const out = $('caOut');
+  if (!S.caKey) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; return; }
+  if (!S.caVoice) await loadCaVoices(false);
+  if (!S.caVoice) return;
+  const was = S.engine; S.engine = 'cartesia';
+  await speakSegments([{ emo: 'felice', i: .8, text: `Ciao! Sono ${S.name}, e questa è la mia nuova voce.` }]);
+  S.engine = was; updateCaInfo();
 });
 
 /* ---------- modelli: menu, ricerca, aggiornamento ---------- */
