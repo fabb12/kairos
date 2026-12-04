@@ -184,3 +184,9 @@ summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:32px;display
 /* "spegniti": il volto si abbassa finché non lo tocchi */
 .bot-wrap{transition:opacity 1.2s,filter 1.2s}
 body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
+/* immagine cercata online: a tutto schermo, solo l'immagine */
+.img-view{position:fixed;inset:0;z-index:18;background:#000;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .35s;cursor:pointer}
+.img-view[hidden]{display:none}
+.img-view.show{opacity:1}
+.img-view img{max-width:100%;max-height:100%;object-fit:contain}
+.img-view small{position:absolute;right:8px;bottom:calc(6px + var(--safe-b));font-size:10px;color:rgba(255,255,255,.3);pointer-events:none}

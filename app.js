@@ -1130,6 +1130,8 @@ function systemPrompt() {
     `rispondi a tono con il tuo carattere e metti il tag [azione:NOME] nel punto in cui lo fai. NOME è uno tra: ${Object.keys(ACTIONS).join(', ')}. ` +
     `Esempi: "vai a letto" → [emo:assonnato:0.8] Finalmente, buonanotte! [azione:dormi]; "spegniti" → [azione:spegniti]; "urla" → [azione:urla] [emo:furioso:1] AAAAH!; ` +
     `"vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
+    `IMMAGINI: puoi mostrare immagini cercate online. Se l'utente chiede di vedere qualcosa ("mostrami…", "fammi vedere una foto di…"), metti il tag [immagine:SOGGETTO] ` +
+    `con il soggetto preciso in poche parole (es. [immagine:Torre Eiffel]) e di' solo una frase brevissima (es. "Ecco qui!"): l'immagine appare da sola e sparisce quando l'utente dice di averla vista. Non dire mai che non puoi mostrare immagini.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1450,6 +1452,7 @@ function guessEmo(t) {
 
 /* segmentatore in streaming: riceve il testo a pezzi e consegna frasi complete con la loro emozione,
    così la prima frase può essere detta mentre il modello sta ancora scrivendo il resto */
+const IMG_TAG = /^\[\s*(?:immagine|image|img|foto|mostra)\s*[:=]\s*([^\]]+?)\s*\]$/i;
 const ACT_TAG = /^\[\s*(?:azione|action|act|gesto|fa|fai)\s*[:=]\s*([^\]]+?)\s*\]$/i;
 // testo scritto per errore dentro le parentesi ("[emo:felice:0.7 Ciao!]"): lo recuperiamo invece di buttarlo
 function bracketText(inner) {
@@ -1487,7 +1490,8 @@ function makeSegmenter(emit) {
       if (buf[0] === '[') {
         const close = buf.indexOf(']');
         if (close < 0) { if (final || buf.length > 60) { buf = buf.slice(1); continue; } return; }
-        const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole);
+        const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
+        if (im) { const q = cleanImgQuery(im[1]); if (q) { emit({ image: q }); actions++; } buf = buf.slice(close + 1); continue; }
         if (am) {
           const a = normAct(am[1]);
           if (a) { emit({ action: a }); actions++; } else dbg('parse', 'azione sconosciuta', am[1]);
@@ -1997,6 +2001,87 @@ function fillElPick() {
   $('sElPick').value = all.some(v => v[0] === S.elVoice) ? S.elVoice : '';
 }
 
+/* ---------- immagini cercate online ----------
+   "mostrami la Torre Eiffel", "fammi vedere una foto di un panda": l'immagine viene cercata su Wikipedia,
+   poi su Wikimedia Commons e infine su Openverse (nessuna chiave richiesta) e mostrata da sola a tutto schermo.
+   "ok, l'ho vista", "toglila" o un tocco la chiudono. Il modello può chiederne una con il tag [immagine:soggetto]. */
+const imgView = $('imgView'), imgViewImg = $('imgViewImg'), imgCredit = $('imgCredit');
+let imgShown = false;
+const IMG_WORD = String.raw`(?:immagin[ei]|foto(?:grafi[ae])?|figur[ae]|disegn[oi]|ritratt[oi]|picture|image|pic)`;
+const IMG_RX = [
+  // con la parola immagine/foto: "mostrami/cercami/trovami una foto di X", "voglio vedere un'immagine del X"
+  new RegExp(String.raw`(?:mostr\w*|fa(?:mmi|i|mmelo)? vedere|vedere|cerc\w*|trov\w*|apri|metti)\s+(?:mi\s+)?(?:un[ao]?\s+|un'|l'|la\s+|le\s+|delle\s+|qualche\s+|altr[ae]\s+)*` + IMG_WORD + String.raw`\s+(?:di\s+|del\s+|dello\s+|della\s+|dei\s+|degli\s+|delle\s+|dell'|d')?(.+)`, 'i'),
+  // senza: "mostrami la Torre Eiffel", "fammi vedere un koala" (ma non "fammi vedere come balli")
+  /(?:^|\b)(?:mostrami|mostraci|fammi vedere|facci vedere|voglio vedere|fai vedere)\s+(?!come\b|cosa\b|che\b|se\b|quanto\b|quando\b|dove\b|chi\b|perch)(.+)/i
+];
+function detectImage(text) {
+  const t = cmdText(text);
+  for (const re of IMG_RX) {
+    const m = re.exec(t); if (!m) continue;
+    const q = cleanImgQuery(m[1]);
+    if (q) return q;
+  }
+  return null;
+}
+function cleanImgQuery(q) {
+  return (q || '').replace(/[?!.…]+$/, '').replace(/\b(per favore|grazie|su internet|online|in rete|dal web|sul web|adesso|ora)\b/g, ' ')
+    .replace(/^(?:il|lo|la|i|gli|le|un|uno|una|l'|un')\s*/i, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+// "ok, l'ho vista", "toglila", "chiudi": hide = la chiude; only = la frase non chiede altro (niente modello)
+function imageDismiss(text) {
+  const t = cmdText(text).replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
+  const strong = /\b(l'?ho vist[oa]|l'abbiamo vist[oa]|vist[oa]|togli\w*|chiud\w*|nascond\w*|lev\w*|rimuov\w*|basta (cos[iì]|immagin\w*|foto)|via l'immagine)\b/.test(t);
+  const soft = /^(ok|okay|va bene|bene|perfetto|fatto|grazie|bella|carina|basta|via|ottimo|capito|si|sì)( (ok|grazie|basta|cos[iì]|bella|carina|fatto|va bene|perfetto))*$/.test(t);
+  return { hide: strong || soft, only: soft || (strong && t.split(' ').length <= 6 && !detectImage(text)) };
+}
+const imgFetch = (u) => fetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
+async function wikiImages(lang, q) {
+  const d = await imgFetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1280`);
+  const pages = Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).filter(p => p.thumbnail?.source);
+  // prima le fotografie, poi loghi, mappe e disegni (SVG)
+  pages.sort((a, b) => (/\.svg/i.test(a.thumbnail.source) - /\.svg/i.test(b.thumbnail.source)) || a.index - b.index);
+  return pages.slice(0, 3).map(p => ({ url: p.thumbnail.source, credit: `Wikipedia · ${p.title}` }));
+}
+async function commonsImages(q) {
+  const d = await imgFetch(`https://commons.wikimedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrnamespace=6&gsrsearch=${encodeURIComponent(q + ' filetype:bitmap')}&gsrlimit=5&prop=imageinfo&iiprop=url&iiurlwidth=1280`);
+  return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)
+    .map(p => ({ url: p.imageinfo?.[0]?.thumburl || p.imageinfo?.[0]?.url, credit: 'Wikimedia Commons · ' + p.title.replace(/^File:/, '').replace(/\.\w+$/, '') })).filter(x => x.url).slice(0, 3);
+}
+async function openverseImages(q) {
+  const d = await imgFetch(`https://api.openverse.org/v1/images/?q=${encodeURIComponent(q)}&page_size=5&mature=false`);
+  return (d.results || []).map(r => ({ url: r.url, credit: `Openverse · ${r.creator || r.source || ''} · ${(r.license || '').toUpperCase()}` })).filter(x => x.url).slice(0, 3);
+}
+// l'immagine deve caricarsi davvero prima di mostrarla
+const preload = (url) => new Promise((res, rej) => { const im = new Image(); const to = setTimeout(() => rej(new Error('timeout')), 10000); im.onload = () => { clearTimeout(to); res(url); }; im.onerror = () => { clearTimeout(to); rej(new Error('non caricabile')); }; im.referrerPolicy = 'no-referrer'; im.src = url; });
+async function findImage(q) {
+  const lang = (S.lang || 'it').slice(0, 2).toLowerCase();
+  const sources = [() => wikiImages(lang, q), () => commonsImages(q), ...(lang !== 'en' ? [() => wikiImages('en', q)] : []), () => openverseImages(q)];
+  for (const src of sources) {
+    let list = [];
+    try { list = await src(); } catch (err) { warn('img', 'ricerca non riuscita', err.message); continue; }
+    for (const c of list) {
+      try { await preload(c.url); dbg('img', 'trovata', { q, url: c.url }); return { ...c, q }; } catch {}
+    }
+  }
+  warn('img', 'nessuna immagine trovata', q);
+  return null;
+}
+function showImage(r) {
+  imgViewImg.referrerPolicy = 'no-referrer';
+  imgViewImg.src = r.url; imgViewImg.alt = r.q || ''; imgCredit.textContent = r.credit || '';
+  imgView.hidden = false; void imgView.offsetWidth; imgView.classList.add('show');
+  imgShown = true;
+}
+function hideImage() {
+  if (!imgShown) return;
+  imgShown = false; imgView.classList.remove('show');
+  setTimeout(() => { if (!imgShown) { imgView.hidden = true; imgViewImg.removeAttribute('src'); } }, 380);
+  dbg('img', 'chiusa');
+}
+imgView.addEventListener('pointerup', (e) => { e.stopPropagation(); hideImage(); activity(); });
+imgView.addEventListener('pointerdown', (e) => e.stopPropagation());
+addEventListener('keydown', (e) => { if (e.key === 'Escape') hideImage(); });
+
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
@@ -2029,6 +2114,20 @@ async function send(text) {
   if (busy || talking) interrupt();
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
+  // immagine aperta: "ok, l'ho vista" la chiude (e se la frase non chiede altro, non serve il modello)
+  if (imgShown) {
+    const d = imageDismiss(text);
+    if (d.hide) {
+      hideImage();
+      if (d.only) {
+        dbg('img', 'chiusa a voce', text);
+        youSaid.textContent = '“' + text + '”'; input.value = '';
+        setMood('felice', { temp: 1500, i: .7 });
+        if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
+        return;
+      }
+    }
+  }
   const my = ++turnId, alive = () => my === turnId;
   activity(); busy = true;
   stopSpeech();
@@ -2039,8 +2138,20 @@ async function send(text) {
   else history.push({ role: 'user', content: text });
   renderLog();
   // comandi fisici ("vai a letto", "urla") e facce richieste ("fai la faccia triste"), riconosciuti già nella frase
-  const wantAct = detectAction(text), wantEmo = detectEmo(text);
-  if (wantAct || wantEmo) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo });
+  const wantImg = detectImage(text), wantAct = wantImg ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
+  if (wantAct || wantEmo || wantImg) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg });
+  // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
+  // Se il modello indica un soggetto diverso con [immagine:…], lo proviamo se la prima ricerca non trova nulla
+  const imgQs = [];
+  let imgJob = null, imgDone = false;
+  const askImage = (q) => {
+    if (!q || imgQs.some(x => x.toLowerCase() === q.toLowerCase())) return;
+    imgQs.push(q);
+    const prev = imgJob;
+    imgJob = (async () => { const r = prev ? await prev : null; return r || findImage(q); })();
+    imgJob.then(r => { if (r && !imgDone && my === turnId) { imgDone = true; showImage(r); } });
+  };
+  if (wantImg) askImage(wantImg);
   // azioni "durante" (urla, balla…) partono con la prima frase; quelle "dopo" (dormi, esci…) quando ha finito di parlare.
   // Se l'utente l'ha chiesta esplicitamente parte comunque, anche se il modello si dimentica il tag
   const endActs = [], doneActs = new Set();
@@ -2065,7 +2176,7 @@ async function send(text) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -2108,6 +2219,20 @@ async function send(text) {
     return;
   }
 
+  // aspettiamo la ricerca dell'immagine: se non c'è niente, lo dice
+  let img = null;
+  if (imgJob) {
+    img = await Promise.race([imgJob, new Promise(r => setTimeout(() => r(null), 25000))]);
+    if (!alive()) return;
+    if (img && !imgDone) { imgDone = true; showImage(img); }
+    if (!img) spk.push({ emo: 'deluso', i: .6, text: `Non ho trovato nessuna immagine di ${imgQs[0]}, mi dispiace.` });
+  }
+  if (kind && img) {   // il modello non ha risposto, ma l'immagine c'è: va bene così
+    if (kind === 'config') toast(netMsg(lastErr).slice(0, 140));
+    if (!seg?.count) spk.push({ emo: 'felice', i: .7, text: 'Ecco qui!' });
+    raw = raw.trim() || `[immagine:${img.q}] Ecco qui!`;
+    kind = '';
+  }
   if (kind) {
     if (history[history.length - 1]?.role === 'user') history.pop();
     renderLog();
