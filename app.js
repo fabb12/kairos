@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '19', APP_DATE = '4 dicembre 2026', APP_NEWS = 'chiavi condivise dal server, Claude 5 più rapido, riconosce la musica';
+const APP_VERSION = '20', APP_DATE = '4 dicembre 2026', APP_NEWS = 'al primo avvio chiede il tuo nome e se lo ricorda';
 
 /* ---------- storage ---------- */
 const store = {
@@ -34,7 +34,7 @@ const DEFAULT_PERSONA =
 
 const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
-  name: 'Kairos', persona: '', memory: true,
+  name: 'Kairos', userName: '', persona: '', memory: true,   // userName: il nome dell'utente, chiesto al primo avvio
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
@@ -1178,7 +1178,9 @@ const maxTok = () => lenCfg().tokens;
 function systemPrompt() {
   const P = persona(), extra = (S.persona || '').trim();
   const who = S.personality === 'custom' ? (extra || DEFAULT_PERSONA) : P.prompt + (extra ? `\nIstruzioni aggiuntive dell'utente: ${extra}` : '');
-  return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e parli in italiano in modo naturale.\nIL TUO CARATTERE: ${who}\n\n` +
+  const user = (S.userName || '').trim();
+  return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e parli in italiano in modo naturale.\nIL TUO CARATTERE: ${who}\n` +
+    (user ? `La persona con cui parli si chiama ${user}: ogni tanto chiamala per nome, in modo naturale.\n` : '') + '\n' +
     `ESPRESSIONI (obbligatorio): il tuo volto è comandato da tag invisibili all'utente, che descrivono l'intento emotivo REALE di ogni frase.\n` +
     `- Metti un tag [emo:NOME:INTENSITÀ] all'inizio della risposta e prima di OGNI frase. NOME è uno tra: ${MODEL_EMOS.join(', ')}. ` +
     `INTENSITÀ va da 0.2 (appena accennata) a 1 (fortissima). Esempio: [emo:curioso:0.6]\n` +
@@ -2598,6 +2600,53 @@ async function identifyMusic(rec) {
   return { title: r.title || '', artist: r.artist || '', album: r.album || '', year: String(r.release_date || '').slice(0, 4), link };
 }
 
+/* ---------- nome dell'utente ----------
+   Al primo avvio Kairos chiede come ti chiami e lo salva per sempre (localStorage, Impostazioni → Personalità → Il tuo nome).
+   Lo aggiorna anche se più avanti dici "mi chiamo…". */
+let askingName = false;
+const NAME_STOP = new Set(['ciao', 'salve', 'ehi', 'hey', 'buongiorno', 'buonasera', 'si', 'sì', 'no', 'ok', 'okay', 'allora', 'beh', 'be', 'ehm', 'io', 'sono', 'mi', 'chiamo', 'il', 'mio', 'nome', 'è', 'e', 'pure', 'chiamami', 'puoi', 'chiamarmi', 'piacere', 'grazie', 'eh', 'ah', 'oh', 'boh']);
+const NAME_BAD = /^(stanco|stanca|qui|io|felice|triste|bene|male|pronto|pronta|un|una|il|lo|la|a|in|di|da|tuo|tua|come|cosa|chi|non|anche|ancora|molto|così|cos)$/i;
+const capName = (w) => w.split(/([\s'-])/).map(x => x ? x[0].toLocaleUpperCase('it') + x.slice(1).toLocaleLowerCase('it') : x).join('');
+function nameFrom(text, asked) {
+  const t = text.replace(/[.,!?;:"“”«»()]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const W = "[A-Za-zÀ-ÖØ-öø-ÿ'][A-Za-zÀ-ÖØ-öø-ÿ'-]*";
+  const m = t.match(new RegExp(`(?:^|\\b)(?:mi chiamo|il mio nome è|il mio nome e|chiamami|puoi chiamarmi|chiamatemi)\\s+(${W}(?:\\s+${W})?)`, 'i'))
+    || (asked && t.match(new RegExp(`^(?:(?:ciao|salve|ehi|piacere)\\s+)?(?:io\\s+)?sono\\s+(${W}(?:\\s+${W})?)$`, 'i')));
+  let words;
+  if (m) words = m[1].split(' ');
+  else if (asked) words = t.split(' ').filter(w => !NAME_STOP.has(w.toLowerCase()));
+  else return '';
+  if (!words.length || (!m && words.length > 2)) return '';
+  // nella frase "mi chiamo Marco e ho 30 anni" tiene solo il nome
+  if (words.length > 1 && /^(e|ed|ma|e|che|ho|sono|da|di)$/i.test(words[1])) words = words.slice(0, 1);
+  if (words.length > 1 && NAME_STOP.has(words[1].toLowerCase())) words = words.slice(0, 1);
+  if (words.some(w => NAME_BAD.test(w) || /\d/.test(w))) return '';
+  const name = capName(words.join(' ')).slice(0, 30);
+  return name.length >= 2 ? name : '';
+}
+function setUserName(n) {
+  S.userName = n; save(); dbg('nome', 'utente', n);
+  if (typeof fillForm === 'function') fillForm();
+}
+function askName() {
+  askingName = true; dbg('nome', 'primo avvio: chiedo il nome');
+  setMood('curioso', { temp: 4000, i: .8 });
+  const q = `Ciao! Io sono ${S.name}. È la prima volta che ci vediamo: come ti chiami?`;
+  showBubble(q, { typing: true });
+  if (S.tts && !busy && !listening) speakSegments([{ emo: 'curioso', i: .8, text: q }], { raw: true });
+}
+function greetUser(said, n) {
+  youSaid.textContent = '“' + said + '”'; input.value = '';
+  activity(); stopSpeech(); restMood();
+  const ready = llmReady() || /localhost|127\.0\.0\.1/.test(S.base);
+  const a = `Piacere di conoscerti, ${n}! Me lo ricorderò.`;
+  const b = ready ? 'Allora, di cosa parliamo?' : 'Per darmi un cervello apri le impostazioni (l\'ingranaggio in alto) e inserisci la chiave API del tuo LLM.';
+  showBubble(a + ' ' + b, { typing: true });
+  if (S.tts) speakSegments([{ emo: 'felice', i: .85, text: a }, { emo: ready ? 'curioso' : 'neutro', i: .6, text: b }], { raw: true });
+  else setMood('felice', { temp: 2500, i: .85 });
+  if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
+}
+
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
@@ -2630,6 +2679,15 @@ async function send(text, opts = {}) {
   if (busy || talking) interrupt();
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
+  // primo avvio: la prima risposta alla domanda "come ti chiami?" è il nome dell'utente
+  if (!opts.internal) {
+    const n = askingName ? nameFrom(text, true) : nameFrom(text, false);
+    if (n && n !== S.userName) {
+      const first = askingName;
+      setUserName(n);
+      if (first) { askingName = false; greetUser(text, n); return; }
+    } else if (askingName) askingName = false;   // non sembra un nome: risponde normalmente e lo richiederà alla prossima visita
+  }
   // immagine aperta: "ok, l'ho vista" la chiude (e se la frase non chiede altro, non serve il modello)
   if (imgShown) {
     const d = imageDismiss(text);
@@ -2887,7 +2945,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); i
 let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
-  name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
+  name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
@@ -2954,6 +3012,7 @@ for (const k in f) {
     if (k === 'bargeIn') { if (!S.bargeIn) bargeDisarm('disattivato dalle impostazioni'); else bargeArm(); $('bargeBox').hidden = !S.bargeIn; dbg('barge', S.bargeIn ? 'abilitato' : 'disabilitato'); }
     if (k === 'key' || k === 'base' || k === 'kind' || k === 'engine') preconnect();
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
+    if (k === 'userName') { S.userName = S.userName.trim(); if (S.userName) askingName = false; }
     save();
     if (k === 'key' || k === 'base' || k === 'kind') { modelCache = null; scheduleModels(); }
     if (k === 'model') renderModels();
@@ -3176,12 +3235,13 @@ requestAnimationFrame(render);
 const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); });
 setTimeout(async () => {
   await Promise.race([proxyReady, new Promise(r => setTimeout(r, 4000))]);
-  if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) {
+  if (!S.userName) askName();   // prima volta: chiede come ti chiami e se lo ricorda
+  else if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) {
     setMood('felice');
-    showBubble(`Ciao! Sono ${S.name}. Per darmi un cervello apri le impostazioni (l'ingranaggio in alto) e inserisci la chiave API del tuo LLM.`, { typing: true });
+    showBubble(`Ciao ${S.userName}! Sono ${S.name}. Per darmi un cervello apri le impostazioni (l'ingranaggio in alto) e inserisci la chiave API del tuo LLM.`, { typing: true });
   } else {
     restMood();
-    showBubble(history.length ? 'Bentornato! Ti ricordi di me? Io sì.' : `${persona().greet} Scrivimi o tocca il microfono per parlare.`, { typing: true });
+    showBubble(history.length ? `Bentornato, ${S.userName}! Ti ricordi di me? Io sì.` : `${persona().greet} Scrivimi o tocca il microfono per parlare.`, { typing: true });
   }
 }, 500);
 preconnect();
