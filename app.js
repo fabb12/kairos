@@ -30,7 +30,7 @@ const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
   name: 'Kairos', persona: DEFAULT_PERSONA, memory: true,
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
-  replyLen: 'breve', histLen: 12, startFs: true,
+  replyLen: 'breve', histLen: 12, startFs: true, motion: true,
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
@@ -231,8 +231,11 @@ function drawEye(side, cx, w, h, lift, lt, la, lb, ox, oy, b, t) {
   s2.setAttribute('r', 3 * cur.shine); s2.setAttribute('opacity', on * (cur.shine > 1.2 ? .8 : .45));
 }
 
+let lastFrame = 0;
 function render(now) {
   const t = now / 1000;
+  const dt = clamp((now - (lastFrame || now)) / 1000, 0, .05); lastFrame = now;
+  motionStep(dt, t);
   // molle: le espressioni arrivano con un leggero rimbalzo, come i muscoli
   for (const k of NUM_KEYS) { vel[k] = vel[k] * .72 + (T[k] - cur[k]) * .09; cur[k] += vel[k]; }
   cur.heart = clamp(cur.heart, 0, 1); cur.star = clamp(cur.star, 0, 1);
@@ -278,23 +281,27 @@ function render(now) {
     }
     gaze.tx = saccade.x; gaze.ty = saccade.y;
   }
-  const gx = clamp(gaze.tx + cur.gx, -1, 1), gy = clamp(gaze.ty + cur.gy, -1, 1);
-  gaze.x = lerp(gaze.x, gx, .14); gaze.y = lerp(gaze.y, gy, .14);
+  // movimento del telefono: gli occhi ti cercano (guardano in su se inclini indietro) e compensano le rotazioni
+  const dz = mot.dizzy, dzx = dz ? Math.cos(t * 9) * .7 * dz : 0, dzy = dz ? Math.sin(t * 9) * .5 * dz : 0;
+  const gx = clamp(gaze.tx + cur.gx + mot.vorX + mot.px * .25 + dzx, -1, 1), gy = clamp(gaze.ty + cur.gy - mot.py * .6 + mot.vorY + dzy, -1, 1);
+  gaze.x = lerp(gaze.x, gx, dz > .1 ? .3 : .14); gaze.y = lerp(gaze.y, gy, dz > .1 ? .3 : .14);
   const ox = gaze.x * 16, oy = gaze.y * 12;
+  // parallasse: i tratti scivolano verso il lato più basso, ognuno con la sua profondità
+  const ppx = mot.px * 9, ppy = mot.py * 6, turn = mot.px * .07;
   const breath = 1 + Math.sin(t * 1.3) * .015;
 
   // occhi + palpebre
   const sleepLid = sleeping ? .97 : 0;
-  const bl = Math.max(blink, sleepLid, yawn * .75);
-  drawEye(-1, LX, cur.eLw, (cur.eLh - micro.bL * .5) * breath, cur.lift, cur.ltL + lau * .1, cur.laL, cur.lb + lau * .25, ox, oy, bl, t);
-  drawEye(1, RX, cur.eRw, (cur.eRh - micro.bR * .5) * breath, cur.lift, cur.ltR + lau * .1, cur.laR, cur.lb + lau * .25, ox, oy, bl, t);
+  const bl = Math.max(blink, sleepLid, yawn * .75, mot.faceDown ? .97 : 0);
+  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, bl, t);
+  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, bl, t);
 
   // sopracciglia: si muovono anche con l'enfasi del parlato
   const emph = talking ? talk * 4 : 0;
   const bob2 = Math.sin(t * 3) * 1;
-  const by = (v, m) => EYE_Y + v + oy * .4 + bob2 + m - emph - yawn * 10 - lau * 3;
-  el.browL.setAttribute('d', browPath(LX + ox * .5, by(cur.byL, micro.bL), cur.bal, cur.barc, -1));
-  el.browR.setAttribute('d', browPath(RX + ox * .5, by(cur.byR, micro.bR), cur.bar, cur.barc, 1));
+  const by = (v, m) => EYE_Y + v + oy * .4 + ppy * 1.4 + bob2 + m - emph - yawn * 10 - lau * 3;
+  el.browL.setAttribute('d', browPath(LX + ox * .5 + ppx * 1.4, by(cur.byL, micro.bL), cur.bal, cur.barc, -1));
+  el.browR.setAttribute('d', browPath(RX + ox * .5 + ppx * 1.4, by(cur.byR, micro.bR), cur.bar, cur.barc, 1));
   const bo = clamp(Math.max(cur.bo, (Math.abs(micro.bL) + Math.abs(micro.bR)) / 10, yawn * .6, talking ? talk * .35 : 0), 0, 1);
   el.browL.style.opacity = el.browR.style.opacity = bo;
 
@@ -304,7 +311,7 @@ function render(now) {
   else talkTarget = 0;
   talk = lerp(talk, talkTarget, .35);
   const mw = Math.max(16, cur.mW + talk * 8 - yawn * 14), hw = mw / 2;
-  const mx = 200 + ox * .6, my = MY + cur.mY + oy * .5;
+  const mx = 200 + ox * .6 + ppx * .7, my = MY + cur.mY + oy * .5 + ppy * .7;
   const open = Math.max(0, cur.mO + talk * 24 + yawn * 46 + lau * 12 + (sleeping ? Math.sin(t * 1.4) * 3 + 3 : 0));
   const c = cur.mC - yawn * cur.mC, w = cur.wv * Math.sin(t * 4), as = cur.mAs + micro.as;
   const yL = my + as * .3, yR = my - as, cy = my + c * .9;
@@ -328,13 +335,16 @@ function render(now) {
   const blush = cur.blush * (.85 + Math.sin(t * 2) * .15);
   const bcy = 240 - cur.lb * 10;
   el.blushL.setAttribute('opacity', blush * .7); el.blushR.setAttribute('opacity', blush * .7);
-  el.blushL.setAttribute('cy', bcy); el.blushR.setAttribute('cy', bcy);
+  el.blushL.setAttribute('cy', bcy + ppy * .8); el.blushR.setAttribute('cy', bcy + ppy * .8);
+  el.blushL.setAttribute('cx', 118 + ppx * .8); el.blushR.setAttribute('cx', 282 + ppx * .8);
 
   // corpo: fluttuazione, inclinazione, tremore, risata
   const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5;
   const sx2 = cur.shake > .05 ? (Math.random() - .5) * cur.shake * 3 : 0;
-  const rot = cur.tilt + gaze.x * 2 + (sleeping ? Math.sin(t * .8) * 3 + 4 : 0) + yawn * -4;
-  el.body.setAttribute('transform', `translate(${sx2} ${fy}) rotate(${rot} 200 220)`);
+  const rot = cur.tilt + gaze.x * 2 + (sleeping ? Math.sin(t * .8) * 3 + 4 : 0) + yawn * -4 + mot.rot + (dz ? Math.sin(t * 5) * 7 * dz : 0);
+  const scx = 1 + mot.sq * .6 + mot.zoom, scy = 1 - mot.sq + mot.zoom;
+  el.body.setAttribute('transform', `translate(${(sx2 + mot.bx).toFixed(2)} ${(fy + mot.by).toFixed(2)}) rotate(${rot.toFixed(2)} 200 220)` +
+    (mot.on ? ` translate(200 220) scale(${scx.toFixed(4)} ${scy.toFixed(4)}) translate(-200 -220)` : ''));
 
   // effetti ambientali
   if (T.fx && now > fxTimer) { spawnFx(T.fx); fxTimer = now + (T.fx === 'heart' || T.fx === 'sparkle' ? 650 : 1300) / Math.max(.5, moodI); }
@@ -439,6 +449,164 @@ el.wrap.addEventListener('pointerup', endPress);
 document.querySelector('.stage').addEventListener('pointerup', (e) => { if (document.body.classList.contains('fs') && !el.wrap.contains(e.target)) endPress(); });
 el.wrap.addEventListener('pointercancel', () => clearTimeout(holdTimer));
 el.wrap.addEventListener('contextmenu', e => e.preventDefault());
+
+/* ---------- movimento del telefono: accelerometro e giroscopio ----------
+   Coordinate dello schermo: x a destra, y in alto, z verso chi guarda.
+   - inerzia: il volto resta indietro quando muovi il telefono e oscilla come su una molla
+   - gravità: il volto tende a restare dritto quando ruoti il telefono, e i tratti "scivolano" verso il basso
+   - parallasse: inclinando il telefono, occhi, sopracciglia e bocca si spostano a profondità diverse (effetto 3D)
+   - riflesso vestibolo-oculare: se giri il telefono, gli occhi restano puntati su di te e poi si riallineano
+   - reazioni: colpetto → sorpreso, scossone → spaventato, giravolte → stordito, caduta → paura,
+     a faccia in giù chiude gli occhi, a testa in giù si diverte */
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const mot = {
+  on: false, has: false, asked: false, last: 0,
+  g: [0, 9.8, 0], lin: [0, 0, 0], rate: [0, 0, 0],
+  roll: 0, pitch: 0, baseRoll: 0, basePitch: null, tx: 0, ty: 0,
+  px: 0, py: 0, bx: 0, by: 0, vx: 0, vy: 0, rot: 0, vrot: 0, sq: 0, vsq: 0, zoom: 0,
+  vorX: 0, vorY: 0, dizzy: 0, spin: 0,
+  above: false, pk: [0, 0, 0], peaks: [], fallT: 0, downT: 0, upT: 0, faceDown: false, upsideDone: false,
+  lastAct: 0, lastReact: 0, lastShake: 0
+};
+const scrAngle = () => ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
+function toScreen(x, y) { const a = scrAngle(), c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
+const canReact = (now, gap = 1500) => now - mot.lastReact > gap && !listening;
+function motionBubble(txt) { if (!busy && !talking && !listening) showBubble(txt); }
+
+function onMotion(e) {
+  const ag = e.accelerationIncludingGravity;
+  if (!ag || ag.x == null) return;
+  const now = performance.now();
+  const dt = clamp((now - (mot.last || now - 16)) / 1000, .001, .1); mot.last = now; mot.has = true;
+  const sg = IOS ? -1 : 1;   // Safari su iOS riporta l'accelerazione con il segno opposto
+  const [x, y] = toScreen(ag.x * sg, ag.y * sg), z = ag.z * sg;
+  const kg = 1 - Math.exp(-dt / .12);
+  mot.g[0] += (x - mot.g[0]) * kg; mot.g[1] += (y - mot.g[1]) * kg; mot.g[2] += (z - mot.g[2]) * kg;
+  const la = e.acceleration;
+  if (la && la.x != null) { const [lx, ly] = toScreen(la.x * sg, la.y * sg); mot.lin = [lx, ly, la.z * sg]; }
+  else mot.lin = [x - mot.g[0], y - mot.g[1], z - mot.g[2]];
+  const rr = e.rotationRate;
+  if (rr && rr.alpha != null) { const [rx, ry] = toScreen(rr.beta || 0, rr.gamma || 0); mot.rate = [rx, ry, rr.alpha || 0]; }
+
+  // orientamento
+  const [gx, gy, gz] = mot.g, hm = Math.hypot(gx, gy);
+  if (hm > 3) mot.roll = Math.atan2(-gx, gy) * 180 / Math.PI;      // + = telefono ruotato in senso orario
+  else mot.roll = lerp(mot.roll, mot.baseRoll, .05);
+  mot.pitch = Math.atan2(gz, hm) * 180 / Math.PI;                   // 0 = verticale, 90 = appoggiato a faccia in su
+  if (mot.basePitch == null) mot.basePitch = mot.pitch;
+  const kb = 1 - Math.exp(-dt / 3.5);                               // la posizione "normale" si adatta lentamente
+  mot.basePitch += (mot.pitch - mot.basePitch) * kb;
+  mot.baseRoll += (clamp(mot.roll, -60, 60) - mot.baseRoll) * kb;
+  mot.tx = clamp((mot.roll - mot.baseRoll) / 28, -1, 1);
+  mot.ty = clamp((mot.pitch - mot.basePitch) / 28, -1, 1);
+
+  // riflesso vestibolo-oculare: gli occhi compensano la rotazione e poi tornano al centro
+  const leak = Math.exp(-dt / .4);
+  mot.vorX = clamp(mot.vorX * leak - mot.rate[1] * dt * .03, -1, 1);
+  mot.vorY = clamp(mot.vorY * leak - mot.rate[0] * dt * .025, -1, 1);
+
+  detectGestures(now, dt, Math.hypot(x, y, z));
+}
+
+function detectGestures(now, dt, raw) {
+  const [lx, ly, lz] = mot.lin, m = Math.hypot(lx, ly, lz);
+  const rm = Math.hypot(...mot.rate);
+
+  // muovere il telefono conta come "presenza": lo sveglia se dorme
+  if ((m > 1.6 || rm > 50) && now - mot.lastAct > 1000) { mot.lastAct = now; if (!mot.faceDown) activity(); }
+
+  // giravolte → stordito
+  mot.spin = mot.spin * Math.exp(-dt / 1.4) + rm * dt;
+  if (mot.spin > 300 && canReact(now, 2500)) {
+    mot.spin = 0; mot.dizzy = 1; mot.lastReact = now;
+    setMood('confuso', { temp: 3800 }); motionBubble('Wooo… mi gira tutto!');
+  }
+
+  // picchi di accelerazione: colpetto o scossone
+  // un nuovo picco conta se si torna sotto soglia o se la direzione si inverte (scuotimento avanti-indietro)
+  const flip = mot.above && m > 12 && (lx * mot.pk[0] + ly * mot.pk[1] + lz * mot.pk[2]) < 0;
+  if (m > 12 && (!mot.above || flip)) {
+    mot.above = true; mot.pk = [lx, ly, lz];
+    mot.peaks = mot.peaks.filter(t => now - t < 1200); mot.peaks.push(now);
+    if (mot.peaks.length >= 4) {
+      mot.peaks = [];
+      if (now - mot.lastShake > 2500) {
+        mot.lastReact = mot.lastShake = now; mot.dizzy = Math.max(mot.dizzy, .7);
+        setMood('spaventato', { temp: 2600 }); navigator.vibrate?.([20, 40, 20]);
+        motionBubble(['Ehi! Piano, piano!', 'Aiuto, terremoto!', 'Mi si scuotono i circuiti!'][Math.floor(Math.random() * 3)]);
+      }
+    } else if (canReact(now, 1800) && !busy && !talking) {
+      mot.lastReact = now; setMood('sorpreso', { temp: 900 });
+    }
+  } else if (m < 8) mot.above = false;
+
+  // caduta libera (quasi zero g)
+  if (raw < 3.5) mot.fallT += dt; else mot.fallT = 0;
+  if (mot.fallT > .12 && canReact(now, 1200)) {
+    mot.lastReact = now; mot.fallT = -1;
+    setMood('spaventato', { temp: 2400 }); spawnFx('exclaim'); motionBubble('Aaah! Prendimi!');
+  }
+
+  // a faccia in giù chiude gli occhi
+  if (mot.g[2] < -8) { mot.downT += dt; if (mot.downT > 1.2) mot.faceDown = true; }
+  else if (mot.g[2] > -5) {
+    mot.downT = 0;
+    if (mot.faceDown) { mot.faceDown = false; activity(); setMood('sorpreso', { temp: 1200 }); }
+  }
+
+  // a testa in giù
+  if (mot.g[1] < -6 && Math.abs(mot.g[2]) < 6) {
+    mot.upT += dt;
+    if (mot.upT > .8 && !mot.upsideDone && canReact(now)) {
+      mot.upsideDone = true; mot.lastReact = now;
+      setMood('divertito', { temp: 2600 }); motionBubble('Wiii! Il mondo è sottosopra!');
+    }
+  } else if (mot.g[1] > 2) { mot.upT = 0; mot.upsideDone = false; }
+}
+
+// fisica del volto, chiamata a ogni fotogramma
+function motionStep(dt, t) {
+  mot.dizzy = Math.max(0, mot.dizzy - dt / 3.5);
+  if (!mot.on || !mot.has) return;
+  if (performance.now() - mot.last > 600) { mot.lin = [0, 0, 0]; mot.rate = [0, 0, 0]; }  // sensori fermi
+  const kp = 1 - Math.exp(-dt / .09);
+  mot.px += (mot.tx - mot.px) * kp; mot.py += (mot.ty - mot.py) * kp;
+  const [ax, ay, az] = mot.lin;
+  // molla poco smorzata: il volto rimane indietro e poi oscilla
+  const K = 95, C = 7.5, G = 210;
+  mot.vx += (-K * mot.bx - C * mot.vx - ax * G) * dt;
+  mot.vy += (-K * mot.by - C * mot.vy + ay * G) * dt;
+  mot.bx = clamp(mot.bx + mot.vx * dt, -30, 30); mot.by = clamp(mot.by + mot.vy * dt, -30, 30);
+  // resta dritto rispetto alla gravità (in parte), con inerzia sulle rotazioni rapide
+  const upright = Math.abs(mot.pitch) < 70 ? 1 : 0;
+  const target = -clamp(mot.roll, -40, 40) * .35 * upright;
+  mot.vrot += (-60 * (mot.rot - target) - 6.5 * mot.vrot + mot.rate[2] * 1.4) * dt;
+  mot.rot = clamp(mot.rot + mot.vrot * dt, -30, 30);
+  // schiacciamento e allungamento su accelerazioni verticali
+  const sqT = clamp(ay * .016, -.14, .14);
+  mot.vsq += (-140 * (mot.sq - sqT) - 9 * mot.vsq) * dt;
+  mot.sq = clamp(mot.sq + mot.vsq * dt, -.2, .2);
+  mot.zoom = lerp(mot.zoom, clamp(-az * .012, -.1, .1), .2);
+}
+
+async function startMotion(gesture) {
+  if (!S.motion || !window.DeviceMotionEvent) return;
+  if (!mot.on) { addEventListener('devicemotion', onMotion); mot.on = true; }
+  // iOS (e alcuni browser recenti): i dati arrivano solo dopo il consenso, chiesto con un tocco
+  const DM = window.DeviceMotionEvent;
+  if (gesture && !mot.has && !mot.asked && typeof DM.requestPermission === 'function') {
+    mot.asked = true;
+    try { if (await DM.requestPermission() !== 'granted') toast('Senza il permesso ai sensori di movimento non posso sentire come mi muovi.'); }
+    catch { mot.asked = false; }
+  }
+}
+function stopMotion() {
+  removeEventListener('devicemotion', onMotion);
+  Object.assign(mot, { on: false, has: false, lin: [0, 0, 0], rate: [0, 0, 0], tx: 0, ty: 0, vorX: 0, vorY: 0, faceDown: false, basePitch: null });
+}
+const motionGesture = () => { if (!mot.has && !mot.asked) startMotion(true); };
+addEventListener('click', motionGesture, true);
+addEventListener('touchend', motionGesture, true);
 
 /* ---------- LLM ---------- */
 const LEN = {
@@ -888,7 +1056,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); i
 let modelCache = null, modelTimer = 0, modelReq = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
-  name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
+  name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
@@ -914,6 +1082,7 @@ for (const k in f) {
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
+    if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
     save();
     if (k === 'key' || k === 'base' || k === 'kind') { modelCache = null; scheduleModels(); }
@@ -1106,6 +1275,31 @@ setTimeout(() => {
   }
 }, 500);
 if (S.startFs) enterFs({ initial: true });
+startMotion(false);
+
+/* ---------- installazione PWA ---------- */
+let installEvt = null;
+const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+function updateInstallUi() {
+  const out = $('installOut'), b1 = $('btnInstall'), b2 = $('btnInstall2');
+  b1.hidden = !installEvt || standalone();
+  if (standalone()) { $('installBox').hidden = true; return; }
+  b2.hidden = false;
+  if (installEvt) out.textContent = 'Installala: si apre a schermo intero, senza barra del browser, e funziona anche offline.';
+  else if (IOS) out.textContent = 'Su iPhone/iPad: in Safari tocca Condividi (il quadrato con la freccia) e poi “Aggiungi alla schermata Home”.';
+  else out.textContent = 'Se il pulsante non funziona, apri il menu del browser (⋮) e scegli “Installa app” o “Aggiungi a schermata Home”.';
+}
+async function doInstall() {
+  if (!installEvt) { updateInstallUi(); openDrawer('settings'); toast($('installOut').textContent); return; }
+  installEvt.prompt();
+  try { const r = await installEvt.userChoice; if (r.outcome === 'accepted') { setMood('felice', { temp: 2500 }); toast('Installato! Mi trovi tra le tue app.'); } } catch {}
+  installEvt = null; updateInstallUi();
+}
+addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; updateInstallUi(); });
+addEventListener('appinstalled', () => { installEvt = null; updateInstallUi(); });
+$('btnInstall').addEventListener('click', doInstall);
+$('btnInstall2').addEventListener('click', doInstall);
+updateInstallUi();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
