@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '18', APP_DATE = '4 dicembre 2026', APP_NEWS = 'chiavi condivise dal server: funziona per tutti senza inserire nulla, e riconosce la musica';
+const APP_VERSION = '19', APP_DATE = '4 dicembre 2026', APP_NEWS = 'chiavi condivise dal server, Claude 5 più rapido, riconosce la musica';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1282,10 +1282,23 @@ async function callLLM(messages, opt = {}) {
   const base = baseUrl();
   if (S.kind === 'anthropic') {
     if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: photo.mime, data: photo.b64 } }, { type: 'text', text: messages[lastIdx].content }] };
-    const body = { model, max_tokens: maxTok(), temperature: Math.min(1, +S.temp), system: sys, messages };
+    const body = { model, max_tokens: maxTok(), system: sys, messages };
+    // Claude 5 (e Opus 4.7/4.8, Fable, Mythos): niente temperature (la rifiutano) e ragionamento al minimo,
+    // perché la risposta va detta subito ad alta voce. Dove il ragionamento non si può spegnere, sforzo "low"
+    // e spazio in più nei token, così non li consuma tutti prima di rispondere
+    const c5 = /claude-(?:(?:opus|sonnet|haiku)-5|opus-4-[78])|fable|mythos/i.test(model);
+    if (!c5) body.temperature = Math.min(1, +S.temp);
+    else {
+      body.output_config = { effort: 'low' };
+      const canOff = !/opus-5-5|sonnet-5-5|fable|mythos/i.test(model);
+      if (canOff) body.thinking = { type: 'disabled' };
+      else body.max_tokens = maxTok() + 2048;
+    }
     if (stream) body.stream = true;
     const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
-      { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } }
+      { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } },
+      { test: (m, b) => /thinking/.test(m) && b.thinking, apply: b => { delete b.thinking; b.max_tokens = maxTok() + 2048; } },
+      { test: (m, b) => /effort|output_config/.test(m) && b.output_config, apply: b => { delete b.output_config; } }
     ], signal);
     const stop = (r) => { if (!r) return; meta.finish = r === 'max_tokens' ? 'length' : r; if (r === 'refusal') meta.blocked = 'refusal'; };
     if (isSSE(res)) {
