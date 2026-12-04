@@ -3,7 +3,7 @@
 'use strict';
 
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '15', APP_DATE = '4 dicembre 2026', APP_NEWS = 'voce Cartesia Sonic, labiale sincronizzato e inizio della voce non più tagliato';
+const APP_VERSION = '16', APP_DATE = '4 dicembre 2026', APP_NEWS = 'riconosce la musica che sente ("che canzone è?")';
 
 /* ---------- storage ---------- */
 const store = {
@@ -38,7 +38,8 @@ const DEFAULTS = {
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 3000,
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
-  camFacing: 'user'   // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
+  camFacing: 'user',  // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
+  auddKey: '', musicSecs: 8   // riconoscimento della musica con AudD: chiave e secondi di ascolto
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
 if (!PRESETS[S.preset]) S.preset = 'openai';
@@ -2451,6 +2452,88 @@ function hideThumb(delay = 0) {
 camThumb.addEventListener('pointerup', (e) => { e.stopPropagation(); hideThumb(); });
 camThumb.addEventListener('pointerdown', (e) => e.stopPropagation());
 
+/* ---------- riconoscimento della musica (AudD) ----------
+   "che canzone è?", "cosa sto ascoltando?", "chi canta?": Kairos ascolta qualche secondo con il microfono
+   (senza filtri per la voce, che rovinerebbero la musica), manda l'audio ad AudD e commenta il risultato nel suo carattere. */
+const MUSIC_RX = new RegExp([
+  String.raw`\b(?:che|quale)\s+(?:canzone|brano|pezzo|song)\s+(?:è|e'|sta|stai|stanno|suona|c'è|passa)`,
+  String.raw`\bche\s+musica\s+(?:è|e'|sta suonando|suona|c'è|senti|stai sentendo|passa|stanno)`,
+  String.raw`\b(?:qual è|qual'è|come si chiama|com'è che si chiama)\s+(?:quest[ao]\s+|la\s+|il\s+)?(?:canzone|musica|brano|pezzo)\b`,
+  String.raw`\bche\s+(?:cantante|band|gruppo|artista)\s+(?:è|e'|canta|suona)`,
+  String.raw`\b(?:cosa|che cosa|che)\s+(?:sto|stiamo|stai)\s+(?:ascoltando|sentendo)\b`,
+  String.raw`\bcosa\s+(?:sta suonando|suona|stanno suonando|passa alla radio)\b`,
+  String.raw`\b(?:riconosc\w*|identific\w*|indovin\w*)\s+(?:quest[ao]\s+|la\s+|il\s+)?(?:canzone|musica|brano|pezzo)\b`,
+  String.raw`\bchi\s+(?:canta|suona|è il cantante|è la cantante)\b`,
+  String.raw`\bdi chi è\s+(?:quest[ao]|la|il)\s+(?:canzone|musica|brano|pezzo)\b`,
+  String.raw`\bshazam`
+].join('|'), 'i');
+function detectMusic(text) {
+  const t = cmdText(text);
+  // "canta una canzone", "metti della musica" non sono richieste di riconoscimento
+  return MUSIC_RX.test(t) && !/\b(?:cantami|suonami|metti|fammi sentire|consigliami|canta\s+(?:una|un|qualcosa|per me))\b/.test(t);
+}
+function musicErr(msg) { return llmErr(msg, 'music'); }
+async function recordMusic(secs) {
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw musicErr('Questo browser non permette di registrare l\'audio.');
+  abortListening(); bargeDisarm('ascolto musica');
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }); }
+  catch (err) {
+    throw musicErr(/NotAllowed|Security/.test(err.name) ? 'Non ho il permesso di usare il microfono: abilitalo nelle impostazioni del browser.'
+      : 'Non riesco ad aprire il microfono (' + (err.name || err.message) + ').');
+  }
+  let lvlTimer = 0, src = null;
+  try {
+    // le "orecchie" pulsano con la musica
+    ensureAudio();
+    if (actx) {
+      const an = actx.createAnalyser(); an.fftSize = 512; src = actx.createMediaStreamSource(stream); src.connect(an);
+      const buf = new Uint8Array(an.fftSize);
+      lvlTimer = setInterval(() => {
+        an.getByteTimeDomainData(buf);
+        let q = 0; for (let k = 0; k < buf.length; k++) { const v = (buf[k] - 128) / 128; q += v * v; }
+        micLvl.v = Math.max(micLvl.v, clamp(Math.sqrt(q / buf.length) * 6, 0, 1));
+      }, 60);
+    }
+    const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'].find(m => MediaRecorder.isTypeSupported?.(m)) || '';
+    const mr = new MediaRecorder(stream, mime ? { mimeType: mime, audioBitsPerSecond: 64000 } : undefined), parts = [];
+    mr.ondataavailable = (e) => { if (e.data?.size) parts.push(e.data); };
+    const stopped = new Promise(r => mr.onstop = r);
+    mr.start();
+    dbg('musica', `ascolto ${secs} s`, mr.mimeType);
+    await new Promise(r => setTimeout(r, secs * 1000));
+    if (mr.state !== 'inactive') mr.stop();
+    await stopped;
+    const type = mr.mimeType || mime || 'audio/webm';
+    const blob = new Blob(parts, { type });
+    dbg('musica', 'registrazione pronta', { kb: Math.round(blob.size / 1024), type });
+    if (blob.size < 2000) throw musicErr('Il microfono non ha registrato niente.');
+    return { blob, ext: /mp4/.test(type) ? 'm4a' : /ogg/.test(type) ? 'ogg' : 'webm' };
+  } finally {
+    clearInterval(lvlTimer); try { src?.disconnect(); } catch {}
+    stream.getTracks().forEach(t => t.stop());   // il microfono si chiude subito
+  }
+}
+async function identifyMusic(rec) {
+  const fd = new FormData();
+  fd.append('api_token', S.auddKey.trim());
+  fd.append('file', rec.blob, 'musica.' + rec.ext);
+  fd.append('return', 'spotify,apple_music');
+  let res;
+  try { res = await fetch('https://api.audd.io/', { method: 'POST', body: fd }); }
+  catch { throw musicErr('Non riesco a contattare il servizio di riconoscimento musicale (rete assente?).'); }
+  const d = parseJ(await res.text().catch(() => '')) || {};
+  if (!res.ok || d.status === 'error') {
+    const m = d.error?.error_message || res.statusText || 'errore ' + res.status;
+    dbg('musica', 'errore AudD', d.error || res.status);
+    throw musicErr(/token|api_token|unauthori|900|901/i.test(m + (d.error?.error_code || '')) ? 'La chiave di AudD non è valida o ha finito le richieste.' : 'Il riconoscimento musicale non ha funzionato: ' + m);
+  }
+  const r = d.result;
+  if (!r) return null;
+  const link = r.song_link || r.spotify?.external_urls?.spotify || r.apple_music?.url || '';
+  return { title: r.title || '', artist: r.artist || '', album: r.album || '', year: String(r.release_date || '').slice(0, 4), link };
+}
+
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
@@ -2507,9 +2590,10 @@ async function send(text, opts = {}) {
   else history.push({ role: 'user', content: text });
   renderLog();
   // comandi fisici ("vai a letto", "urla") e facce richieste ("fai la faccia triste"), riconosciuti già nella frase
-  const wantCam = opts.camera || detectCamera(text);
-  const wantImg = wantCam ? null : detectImage(text), wantAct = wantImg ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
-  if (wantAct || wantEmo || wantImg || wantCam) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam });
+  const wantMusic = !opts.internal && !opts.camera && detectMusic(text);
+  const wantCam = wantMusic ? null : opts.camera || detectCamera(text);
+  const wantImg = wantCam || wantMusic ? null : detectImage(text), wantAct = wantImg ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
+  if (wantAct || wantEmo || wantImg || wantCam || wantMusic) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
   // Se il modello indica un soggetto diverso con [immagine:…], lo proviamo se la prima ricerca non trova nulla
   const imgQs = [];
@@ -2544,6 +2628,31 @@ async function send(text, opts = {}) {
       if (u?.role === 'user') u.content += '\n(Foto appena scattata con la tua fotocamera ' + (photo.facing === 'environment' ? 'posteriore' : '') + ': è ciò che vedi ora.)';
     }
     setMood('curioso', { temp: 1e9, i: .8 });
+  }
+  // "che canzone è?": prima ascolta la musica e la riconosce, poi il modello la commenta nel suo carattere
+  let song = null;
+  if (wantMusic) {
+    const secs = clamp(+S.musicSecs || 8, 4, 15);
+    try {
+      if (!S.auddKey.trim()) throw musicErr('Per riconoscere la musica mi serve la chiave di AudD: inseriscila in Impostazioni → Voce.');
+      thinkingEl.hidden = true; setMood('curioso', { temp: 1e9, i: .9 }); setPhase('listening');
+      youSaid.textContent = '♪ Ascolto la musica…'; toast(`♪ Ascolto la musica per ${secs} secondi…`);
+      const rec = await recordMusic(secs);
+      if (!alive()) return;
+      setMood('pensieroso', { temp: 1e9 }); setPhase('thinking'); thinkingEl.hidden = false; youSaid.textContent = '“' + text + '”';
+      song = await identifyMusic(rec);
+      if (!alive()) return;
+      dbg('musica', song ? 'riconosciuta' : 'non riconosciuta', song);
+      const u = history[history.length - 1];
+      if (u?.role === 'user') u.content += song
+        ? `\n(Hai appena ascoltato la musica intorno a te. Il riconoscimento musicale dice: «${song.title}» di ${song.artist}` + (song.album && song.album !== song.title ? `, dall'album «${song.album}»` : '') + (song.year ? `, uscito nel ${song.year}` : '') + '. Dillo all\'utente con titolo e artista e commentalo brevemente nel tuo carattere.)'
+        : '\n(Hai appena ascoltato la musica intorno a te per qualche secondo, ma il riconoscimento musicale non ha trovato nessuna canzone: forse la musica era troppo bassa, c\'era troppo rumore o non è un brano conosciuto. Dillo all\'utente nel tuo carattere e suggerisci di avvicinare il telefono alla musica.)';
+      if (song) toast(`♪ ${song.title} — ${song.artist}`);
+    } catch (err) {
+      if (!alive()) return;
+      camErr = err; warn('musica', 'riconoscimento non riuscito', err.message);
+    }
+    setPhase('thinking'); thinkingEl.hidden = false;
   }
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
@@ -2620,8 +2729,13 @@ async function send(text, opts = {}) {
     const why = camErr || lastErr;
     if (history[history.length - 1]?.role === 'user') history.pop();
     renderLog(); toast(netMsg(why).slice(0, 160));
-    spk.push({ emo: 'imbarazzato', i: .7, text: camErr ? 'Non riesco ad accendere la fotocamera. ' + netMsg(camErr) : 'Mi dispiace, con questo cervello non riesco a vedere le foto. Scegli un modello con la vista nelle impostazioni.' });
+    spk.push({ emo: 'imbarazzato', i: .7, text: camErr ? (wantMusic ? netMsg(camErr) : 'Non riesco ad accendere la fotocamera. ' + netMsg(camErr)) : 'Mi dispiace, con questo cervello non riesco a vedere le foto. Scegli un modello con la vista nelle impostazioni.' });
     kind = ''; raw = ''; camErr = camErr || true;
+  }
+  if (kind && song) {   // il modello non ha risposto, ma la canzone è stata riconosciuta: la diciamo noi
+    if (!seg?.count) spk.push({ emo: 'entusiasta', i: .7, text: `È «${song.title}» di ${song.artist}!` });
+    raw = raw.trim() || `[emo:entusiasta:0.7] È «${song.title}» di ${song.artist}!`;
+    kind = '';
   }
   if (kind && img) {   // il modello non ha risposto, ma l'immagine c'è: va bene così
     if (kind === 'config') toast(netMsg(lastErr).slice(0, 140));
@@ -2711,7 +2825,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
@@ -2758,7 +2872,7 @@ for (const k in f) {
     const n = f[k];
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
-    if (k === 'caKey' || k === 'caVoice') S[k] = String(S[k]).trim();
+    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey') S[k] = String(S[k]).trim();
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
@@ -2803,6 +2917,7 @@ $('btnElTest').addEventListener('click', async () => {
   S.engine = was; updateElInfo(true);
 });
 
+$('btnShowAuddKey').addEventListener('click', () => { const sh = f.auddKey.type === 'password'; f.auddKey.type = sh ? 'text' : 'password'; $('btnShowAuddKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
 $('btnShowCaKey').addEventListener('click', () => { const sh = f.caKey.type === 'password'; f.caKey.type = sh ? 'text' : 'password'; $('btnShowCaKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
 f.caKey.addEventListener('change', () => { caPlain = false; if (S.caKey && !caVoices.length) loadCaVoices(true); });
 $('sCaPick').addEventListener('change', () => { if ($('sCaPick').value) { S.caVoice = $('sCaPick').value; save(); f.caVoice.value = S.caVoice; } else f.caVoice.focus(); });
