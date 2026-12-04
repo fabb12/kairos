@@ -3,7 +3,7 @@
 'use strict';
 
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '14', APP_DATE = '4 dicembre 2026', APP_NEWS = 'voce Cartesia Sonic';
+const APP_VERSION = '15', APP_DATE = '4 dicembre 2026', APP_NEWS = 'voce Cartesia Sonic, labiale sincronizzato e inizio della voce non più tagliato';
 
 /* ---------- storage ---------- */
 const store = {
@@ -747,7 +747,9 @@ function render(now) {
   let tw = 1;
   if (talking) {
     const v = lipSample(), lvl = curSrc && analyser ? audioLevel() : -1;
-    if (v) { talkTarget = v.o; tw = v.w; if (lvl >= 0) talkTarget *= lvl < .03 ? .15 : .5 + .7 * lvl; }
+    // voce cloud senza audio in riproduzione (non ancora partito o rete in ritardo): bocca chiusa, mai labiale "a vuoto"
+    if (lip.clock === 'audio' && !curSrc) talkTarget = 0;
+    else if (v) { talkTarget = v.o; tw = v.w; if (lvl >= 0) talkTarget *= lvl < .03 ? .15 : .5 + .7 * lvl; }
     else if (lvl >= 0) talkTarget = lvl;
     else if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; }
   } else talkTarget = 0;
@@ -1628,7 +1630,16 @@ function makeSpeaker(opts = {}) {
       const r = await it.job.ready;
       if (!alive()) return;
       if (!r.err) {
-        begin(it); talking = true;
+        begin(it);
+        // aprire il microfono (barge-in) cambia la modalità audio del telefono e taglia l'inizio della voce:
+        // lo apriamo prima e facciamo partire l'audio subito dopo
+        if (bargeOn() && !barge.stream) {
+          bargeWait = true;
+          try { await Promise.race([bargeArm(), new Promise(res => setTimeout(res, 700))]); await new Promise(res => setTimeout(res, 80)); }
+          finally { bargeWait = false; }
+        }
+        if (!alive()) return;
+        talking = true;
         await playStream(r, gen);
         talking = false;
         return;
@@ -1844,11 +1855,17 @@ async function react(emo, line, temp = 3000) {
 const botSaid = { text: '', t: 0 };   // ciò che ha appena detto: serve a scartare l'eco nella trascrizione
 const BARGE_SENS = { alta: { abs: .012, mul: 2.2, ms: 170 }, media: { abs: .02, mul: 3, ms: 240 }, bassa: { abs: .035, mul: 4, ms: 340 } };
 const barge = { stream: null, src: null, an: null, timer: 0, floor: 0, t0: 0, above: 0, last: 0, lastTalk: 0, gen: 0, opening: false, buf: null };
-const speakingNow = () => talking || (phase === 'speaking' && (busy || reacting));
+let bargeWait = false;   // sta aprendo il microfono del barge-in, la voce parte subito dopo
+const speakingNow = () => talking || bargeWait || (phase === 'speaking' && (busy || reacting));
 const bargeOn = () => S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
-async function bargeArm() {
-  if (!bargeOn() || barge.stream || barge.opening) return;
-  barge.opening = true; const g = ++barge.gen;
+function bargeArm() {
+  if (!bargeOn() || barge.stream) return Promise.resolve();
+  if (barge.opening) return barge.p;
+  barge.opening = true;
+  return (barge.p = bargeOpen());
+}
+async function bargeOpen() {
+  const g = ++barge.gen;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
     if (g !== barge.gen || !speakingNow() || !bargeOn()) { stream.getTracks().forEach(t => t.stop()); return; }
@@ -1969,6 +1986,7 @@ const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length);
 /* ElevenLabs in streaming: l'audio (PCM grezzo, niente decodifica) arriva a pezzi insieme ai tempi di ogni carattere
    e la voce parte appena arriva il primo pezzo, invece di aspettare che tutta la frase sia generata e scaricata. */
 const EL_SR = 22050;
+const PREBUF = .25, PREBUF_MAX = 400;   // secondi di audio da avere pronti prima di partire · attesa massima in ms
 function pushPcm(job, bytes) {
   if (job.carry) { const b = new Uint8Array(job.carry.length + bytes.length); b.set(job.carry); b.set(bytes, job.carry.length); bytes = b; job.carry = null; }
   if (bytes.length % 2) { job.carry = bytes.slice(-1); bytes = bytes.slice(0, -1); }
@@ -1999,7 +2017,8 @@ function bytesB64(parts) {
 function elevenJob(text, emo, i, gen) {
   const job = { sr: EL_SR, chunks: [], raw: [], tl: [], al: { c: [], s: [], e: [] }, alignEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
-  const notify = () => { readyRes(job); job.onData?.(); };
+  // la frase è pronta solo quando c'è davvero audio (o è finita): prima la bocca resta chiusa
+  const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now(), vs = voiceSettings(emo, i);
     const key = `https://kairos-tts.local/v3/${S.elVoice}/${S.elModel}/${vs.stability}/${fnv(text)}-${text.length}`;
@@ -2066,9 +2085,10 @@ function playStream(job, gen) {
     ensureAudio();
     if (!actx || gen !== speakGen) { resolve(); return; }
     const lat = actx.outputLatency || actx.baseLatency || 0, srcs = new Set();
-    let idx = 0, nextT = 0, started = false, fin = false;
+    let idx = 0, nextT = 0, started = false, fin = false, waitT = 0;
+    const t0 = performance.now();
     const end = () => {
-      if (fin) return; fin = true; job.onData = null;
+      if (fin) return; fin = true; job.onData = null; clearTimeout(waitT);
       for (const s of srcs) { try { s.onended = null; s.stop(); } catch {} }
       srcs.clear(); curSrc = null;
       if (cancelCur === end) cancelCur = null;
@@ -2079,13 +2099,19 @@ function playStream(job, gen) {
     const feed = () => {
       if (fin) return;
       if (gen !== speakGen) { end(); return; }
+      // piccola riserva prima di partire: se il primo pezzo è cortissimo e il secondo tarda,
+      // l'inizio della frase si spezzerebbe (sembra tagliato)
+      if (!started && !job.done && performance.now() - t0 < PREBUF_MAX) {
+        let buffered = 0; for (let k = idx; k < job.chunks.length; k++) buffered += job.chunks[k].length / (job.sr || EL_SR);
+        if (buffered < PREBUF) { clearTimeout(waitT); waitT = setTimeout(feed, 40); return; }
+      }
       while (idx < job.chunks.length) {
         const f = job.chunks[idx++];
         const b = actx.createBuffer(1, f.length, job.sr || EL_SR);
         if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
         const src = actx.createBufferSource(); src.buffer = b; src.connect(analyser);
         const now = actx.currentTime;
-        if (!started) { started = true; nextT = now + .03; lip = { tl: job.tl, t0: nextT + lat, clock: 'audio', k: 0 }; }
+        if (!started) { started = true; nextT = now + .06; lip = { tl: job.tl, t0: nextT + lat, clock: 'audio', k: 0 }; }
         else if (nextT < now + .01) { const sh = now + .02 - nextT; nextT += sh; lip.t0 += sh; }   // la rete è rimasta indietro: le labbra aspettano
         src.start(nextT); nextT += b.duration;
         srcs.add(src); curSrc = src;
@@ -2170,7 +2196,8 @@ function cartesiaJob(text, emo, i, gen) {
   const vc = caVoiceCfg(emo, i);
   const job = { sr: CA_SR, chunks: [], raw: [], tl: estTimeline(text, vc.speed), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
-  const notify = () => { readyRes(job); job.onData?.(); };
+  // la frase è pronta solo quando c'è davvero audio (o è finita): prima la bocca resta chiusa
+  const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now();
     const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}/${fnv(text)}-${text.length}`;
