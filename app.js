@@ -33,7 +33,8 @@ const DEFAULTS = {
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
-  bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false
+  bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
+  camFacing: 'user'   // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
 if (!PRESETS[S.preset]) S.preset = 'openai';
@@ -1130,6 +1131,9 @@ function systemPrompt() {
     `rispondi a tono con il tuo carattere e metti il tag [azione:NOME] nel punto in cui lo fai. NOME è uno tra: ${Object.keys(ACTIONS).join(', ')}. ` +
     `Esempi: "vai a letto" → [emo:assonnato:0.8] Finalmente, buonanotte! [azione:dormi]; "spegniti" → [azione:spegniti]; "urla" → [azione:urla] [emo:furioso:1] AAAAH!; ` +
     `"vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
+    `VISTA: hai una fotocamera. Quando l'utente ti chiede cosa vedi, l'app scatta una foto e te la allega al messaggio: è ciò che vedi in questo momento. ` +
+    `Descrivi quello che vedi in modo naturale, nel tuo carattere e con poche frasi (persone, oggetti, colori, testo leggibile), rispondendo a ciò che ha chiesto. ` +
+    `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera e ti manda la foto.\n` +
     `IMMAGINI: puoi mostrare immagini cercate online. Se l'utente chiede di vedere qualcosa ("mostrami…", "fammi vedere una foto di…"), metti il tag [immagine:SOGGETTO] ` +
     `con il soggetto preciso in poche parole (es. [immagine:Torre Eiffel]) e di' solo una frase brevissima (es. "Ecco qui!"): l'immagine appare da sola e sparisce quando l'utente dice di averla vista. Non dire mai che non puoi mostrare immagini.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
@@ -1204,11 +1208,14 @@ async function callLLM(messages, opt = {}) {
   const maxTok = () => opt.boost ? Math.max(1500, lenCfg().tokens * 4) : lenCfg().tokens;
   messages = cleanMessages(messages);
   if (!messages.length) throw llmErr('Nessun messaggio da inviare al modello.', 'other');
+  // foto dalla fotocamera: va allegata all'ultimo messaggio dell'utente, nel formato di ogni fornitore
+  const photo = opt.image || null, lastIdx = messages.length - 1;
   const model = (S.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
   needKey();
   const base = baseUrl();
   if (S.kind === 'anthropic') {
+    if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: photo.mime, data: photo.b64 } }, { type: 'text', text: messages[lastIdx].content }] };
     const body = { model, max_tokens: maxTok(), temperature: Math.min(1, +S.temp), system: sys, messages };
     if (stream) body.stream = true;
     const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
@@ -1238,7 +1245,8 @@ async function callLLM(messages, opt = {}) {
     else if (/2\.5|[3-9]\.\d|thinking/.test(model)) gen.maxOutputTokens = maxTok() + 2048;
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
-      contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
+      contents: messages.map((m, k) => ({ role: m.role === 'assistant' ? 'model' : 'user',
+        parts: photo && k === lastIdx ? [{ inlineData: { mimeType: photo.mime, data: photo.b64 } }, { text: m.content }] : [{ text: m.content }] })),
       generationConfig: gen,
       // filtri meno rigidi: le personalità sarcastiche venivano bloccate per "molestie" e la risposta arrivava vuota
       safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
@@ -1271,6 +1279,7 @@ async function callLLM(messages, opt = {}) {
   if (!base) throw new Error('Imposta l\'URL base nelle impostazioni (Avanzate).');
   const official = /api\.openai\.com/.test(base);
   const reasoning = /^(openai\/)?(o\d|gpt-5)/.test(model);
+  if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'text', text: messages[lastIdx].content }, { type: 'image_url', image_url: { url: `data:${photo.mime};base64,${photo.b64}` } }] };
   const body = { model, messages: [{ role: 'system', content: sys }, ...messages] };
   if (official) body.max_completion_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
   else body.max_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
@@ -1491,6 +1500,7 @@ function makeSegmenter(emit) {
         const close = buf.indexOf(']');
         if (close < 0) { if (final || buf.length > 60) { buf = buf.slice(1); continue; } return; }
         const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
+        if (CAM_TAG.test(whole)) { emit({ look: true }); actions++; buf = buf.slice(close + 1); continue; }
         if (im) { const q = cleanImgQuery(im[1]); if (q) { emit({ image: q }); actions++; } buf = buf.slice(close + 1); continue; }
         if (am) {
           const a = normAct(am[1]);
@@ -1511,7 +1521,7 @@ function makeSegmenter(emit) {
       if (cut < 0) {
         if (tagAt >= 0) cut = tagAt;
         else if (final) cut = buf.length;
-        else if (!count && region.length > 70 && region.lastIndexOf(', ') > 25) cut = region.lastIndexOf(', ') + 1;   // la prima frase lunga parte alla virgola
+        else if (!count && region.length > 45 && region.lastIndexOf(', ') > 18) cut = region.lastIndexOf(', ') + 1;   // la prima frase lunga parte alla virgola: la voce comincia prima
         else if (region.length > 180) { const c = region.lastIndexOf(' ', 160); cut = c > 40 ? c + 1 : region.length; }
         else return;
       }
@@ -1601,13 +1611,13 @@ function makeSpeaker(opts = {}) {
   }
   async function play(it) {
     if (it.action) { opts.onFirst?.(); opts.onFirst = null; (opts.onAction || startAction)(it.action); return; }
-    if (it.job) {
-      const r = await it.job;
+    if (it.jobP) {
+      await it.jobP;
+      const r = await it.job.ready;
       if (!alive()) return;
       if (!r.err) {
-        dbg('tts', 'ElevenLabs', it.text.slice(0, 50));
         begin(it); talking = true;
-        await playAudio(r, gen);
+        await playStream(r, gen);
         talking = false;
         return;
       }
@@ -1631,6 +1641,17 @@ function makeSpeaker(opts = {}) {
     else { talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
     if (alive()) await new Promise(r => setTimeout(r, 120));
   }
+  // al massimo 2 richieste a ElevenLabs insieme: la frase che sta per suonare ha la precedenza
+  // (e i piani gratuiti rifiutano troppe richieste in parallelo)
+  const elWait = []; let inflight = 0;
+  function startJobs() {
+    while (inflight < 2 && elWait.length) {
+      const it = elWait.shift(); inflight++;
+      it.job = elevenJob(it.text, it.emo, it.i, gen);
+      it.job.finished.finally(() => { inflight--; startJobs(); });
+      it.jobOk();
+    }
+  }
   async function run() {
     if (running) return; running = true;
     while (q.length && alive()) await play(q.shift());
@@ -1646,7 +1667,7 @@ function makeSpeaker(opts = {}) {
       if (opts.forceEmo) { it.emo = opts.forceEmo; it.i = Math.max(it.i ?? .7, .85); }
       if (useEleven()) {
         if (S.elCap && usedToday() + it.text.length > S.elCap) { if (!elFailed) toast('Limite giornaliero ElevenLabs raggiunto: uso la voce del dispositivo.'); elFailed = true; }
-        else it.job = elevenAudio(it.text, it.emo, it.i).catch(err => ({ err }));
+        else { it.jobP = new Promise(r => it.jobOk = r); elWait.push(it); startJobs(); }
       }
       q.push(it); run();
     },
@@ -1931,47 +1952,134 @@ function voiceSettings(emo, i) {
   return { stability: strong ? Math.min(st, .3) : st, similarity_boost: .75, style: 0, use_speaker_boost: true };
 }
 const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
-// audio + tempi di ogni carattere (per un lip-sync preciso), già decodificato e pronto da suonare
-async function elevenAudio(text, emo, i) {
-  ensureAudio();
-  const vs = voiceSettings(emo, i);
-  const key = `https://kairos-tts.local/v2/${S.elVoice}/${S.elModel}/${vs.stability}/${fnv(text)}-${text.length}`;
-  let cache = null, data = null;
-  if (S.elCache && 'caches' in window) { try { cache = await caches.open('kairos-tts'); const hit = await cache.match(key); if (hit) data = await hit.json(); } catch {} }
-  if (!data) {
-    const body = { text, model_id: S.elModel, voice_settings: vs };
-    if (/v2_5/.test(S.elModel)) body.language_code = (S.lang || 'it').slice(0, 2).toLowerCase();
-    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}/with-timestamps?output_format=mp3_22050_32`, {
-      method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body),
-      signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined
-    });
-    if (!res.ok) {
-      let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : msg); } catch {}
-      throw new Error(`ElevenLabs ${res.status}: ${msg}`);
-    }
-    const d = await res.json();
-    data = { audio: d.audio_base64, align: d.alignment || d.normalized_alignment || null };
-    addUsage(text.length);
-    if (cache) { try { await cache.put(key, new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })); } catch {} }
-  }
-  if (!actx) throw new Error('Audio non disponibile');
-  const audio = await actx.decodeAudioData(b64buf(data.audio));
-  return { audio, align: data.align };
+/* ElevenLabs in streaming: l'audio (PCM grezzo, niente decodifica) arriva a pezzi insieme ai tempi di ogni carattere
+   e la voce parte appena arriva il primo pezzo, invece di aspettare che tutta la frase sia generata e scaricata. */
+const EL_SR = 22050;
+function pushPcm(job, bytes) {
+  if (job.carry) { const b = new Uint8Array(job.carry.length + bytes.length); b.set(job.carry); b.set(bytes, job.carry.length); bytes = b; job.carry = null; }
+  if (bytes.length % 2) { job.carry = bytes.slice(-1); bytes = bytes.slice(0, -1); }
+  if (!bytes.length) return;
+  job.raw.push(bytes);
+  const n = bytes.length / 2, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), f = new Float32Array(n);
+  for (let k = 0; k < n; k++) f[k] = dv.getInt16(k * 2, true) / 32768;
+  job.chunks.push(f); job.dur += n / EL_SR;
 }
-function playAudio(r, gen) {
-  return new Promise((resolve) => {
+// tempi dei caratteri: a seconda dell'endpoint sono relativi al pezzo o all'inizio della frase
+function addAlign(job, al, before) {
+  const ch = al?.characters || [], st = al?.character_start_times_seconds || [], en = al?.character_end_times_seconds || [];
+  if (!ch.length) return;
+  const off = st[0] + .02 < job.alignEnd ? before : 0;
+  for (let k = 0; k < ch.length; k++) {
+    const [o, w] = viseme(ch[k]);
+    job.tl.push({ s: st[k] + off, e: en[k] + off, o, w });
+    job.al.c.push(ch[k]); job.al.s.push(st[k] + off); job.al.e.push(en[k] + off);
+  }
+  job.alignEnd = en[en.length - 1] + off;
+}
+function bytesB64(parts) {
+  let n = 0; for (const p of parts) n += p.length;
+  const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  let str = ''; for (let k = 0; k < all.length; k += 0x8000) str += String.fromCharCode.apply(null, all.subarray(k, k + 0x8000));
+  return btoa(str);
+}
+function elevenJob(text, emo, i, gen) {
+  const job = { chunks: [], raw: [], tl: [], al: { c: [], s: [], e: [] }, alignEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
+  let readyRes; job.ready = new Promise(r => readyRes = r);
+  const notify = () => { readyRes(job); job.onData?.(); };
+  job.finished = (async () => {
+    const t0 = performance.now(), vs = voiceSettings(emo, i);
+    const key = `https://kairos-tts.local/v3/${S.elVoice}/${S.elModel}/${vs.stability}/${fnv(text)}-${text.length}`;
+    let cache = null, timer = 0;
+    const ctrl = new AbortController();
+    const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
     try {
-      ensureAudio();
-      if (gen !== speakGen) { resolve(); return; }
-      const src = actx.createBufferSource(); src.buffer = r.audio; src.connect(analyser);
-      const fin = () => { if (curSrc === src) curSrc = null; if (cancelCur === fin) cancelCur = null; lip.tl = null; resolve(); };
-      src.onended = fin; cancelCur = fin;
-      curSrc = src;
-      const t0 = actx.currentTime;
-      src.start(t0);
-      // le labbra seguono l'audio che senti davvero (compensa la latenza dell'uscita audio)
-      if (r.align) lipFromAlign(r.align, t0 + (actx.outputLatency || actx.baseLatency || 0));
-    } catch { resolve(); }
+      if (S.elCache && 'caches' in window) {
+        try {
+          cache = await caches.open('kairos-tts');
+          const hit = await cache.match(key);
+          if (hit) {
+            const d = await hit.json();
+            pushPcm(job, new Uint8Array(b64buf(d.pcm)));
+            addAlign(job, { characters: d.al.c, character_start_times_seconds: d.al.s, character_end_times_seconds: d.al.e }, 0);
+            dbg('tts', 'ElevenLabs dalla cache (0 crediti)', text.slice(0, 40));
+            return;
+          }
+        } catch {}
+      }
+      const body = { text, model_id: S.elModel, voice_settings: vs };
+      if (/v2_5/.test(S.elModel)) body.language_code = (S.lang || 'it').slice(0, 2).toLowerCase();
+      guard(12000);   // tempo massimo per il primo pezzo di audio
+      const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}/stream/with-timestamps?output_format=pcm_${EL_SR}`, {
+        method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal
+      });
+      if (!res.ok) {
+        let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : msg); } catch {}
+        throw new Error(`ElevenLabs ${res.status}: ${msg}`);
+      }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = '';
+      const handle = (line) => {
+        const j = parseJ(line); if (!j) return;
+        const before = job.dur, had = job.chunks.length;
+        if (j.audio_base64) pushPcm(job, new Uint8Array(b64buf(j.audio_base64)));
+        addAlign(job, j.alignment || j.normalized_alignment, before);
+        if (!had && job.chunks.length) dbg('tts', `ElevenLabs: primo audio dopo ${Math.round(performance.now() - t0)} ms`, text.slice(0, 40));
+        notify();
+      };
+      for (;;) {
+        if (gen !== speakGen) { ctrl.abort(); return; }   // interrotto: niente crediti sprecati
+        const { value, done } = await reader.read();
+        if (done) break;
+        guard(8000);   // se lo stream si ferma a metà, chiudiamo
+        buf += dec.decode(value, { stream: true });
+        let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (line) handle(line); }
+      }
+      if (buf.trim()) handle(buf.trim());
+      if (!job.chunks.length) throw new Error('ElevenLabs non ha mandato audio');
+      addUsage(text.length);
+      dbg('tts', `ElevenLabs: frase completa in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s di audio)`);
+      if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), al: job.al }), { headers: { 'content-type': 'application/json' } })); } catch {} }
+    } catch (err) {
+      if (!job.chunks.length) job.err = err.name === 'AbortError' && gen === speakGen ? new Error('ElevenLabs non risponde') : err;
+      else warn('tts', 'stream ElevenLabs interrotto a metà', err.message);
+    } finally { clearTimeout(timer); job.done = true; notify(); }
+  })();
+  return job;
+}
+// suona i pezzi man mano che arrivano, uno dopo l'altro senza buchi; le labbra seguono l'orologio dell'audio
+function playStream(job, gen) {
+  return new Promise((resolve) => {
+    ensureAudio();
+    if (!actx || gen !== speakGen) { resolve(); return; }
+    const lat = actx.outputLatency || actx.baseLatency || 0, srcs = new Set();
+    let idx = 0, nextT = 0, started = false, fin = false;
+    const end = () => {
+      if (fin) return; fin = true; job.onData = null;
+      for (const s of srcs) { try { s.onended = null; s.stop(); } catch {} }
+      srcs.clear(); curSrc = null;
+      if (cancelCur === end) cancelCur = null;
+      lip.tl = null; resolve();
+    };
+    cancelCur = end;
+    const check = () => { if (!fin && job.done && idx >= job.chunks.length && !srcs.size) end(); };
+    const feed = () => {
+      if (fin) return;
+      if (gen !== speakGen) { end(); return; }
+      while (idx < job.chunks.length) {
+        const f = job.chunks[idx++];
+        const b = actx.createBuffer(1, f.length, EL_SR);
+        if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
+        const src = actx.createBufferSource(); src.buffer = b; src.connect(analyser);
+        const now = actx.currentTime;
+        if (!started) { started = true; nextT = now + .03; lip = { tl: job.tl, t0: nextT + lat, clock: 'audio', k: 0 }; }
+        else if (nextT < now + .01) { const sh = now + .02 - nextT; nextT += sh; lip.t0 += sh; }   // la rete è rimasta indietro: le labbra aspettano
+        src.start(nextT); nextT += b.duration;
+        srcs.add(src); curSrc = src;
+        src.onended = () => { srcs.delete(src); if (curSrc === src) curSrc = srcs.values().next().value || null; check(); };
+      }
+      check();
+    };
+    job.onData = feed; feed();
   });
 }
 async function updateElInfo(remote) {
@@ -2082,6 +2190,61 @@ imgView.addEventListener('pointerup', (e) => { e.stopPropagation(); hideImage();
 imgView.addEventListener('pointerdown', (e) => e.stopPropagation());
 addEventListener('keydown', (e) => { if (e.key === 'Escape') hideImage(); });
 
+/* ---------- fotocamera su richiesta ----------
+   "cosa vedi?", "guardami", "cos'è questo?", "fai una foto": la fotocamera si accende solo in quel momento,
+   lascia un attimo all'esposizione, scatta, si spegne subito e la foto (ridotta) viene allegata alla domanda.
+   Il modello può anche chiedere di guardare con il tag [foto]: allora la foto viene scattata dopo la sua risposta. */
+const camView = $('camView'), camVideo = $('camVideo'), camFlash = $('camFlash'), camThumb = $('camThumb');
+const CAM_RX = /\b(?:(?:cosa|che cosa|che|cos')\s*(?:vedi|stai vedendo|riesci a vedere|vedi adesso|vedi ora|c'è (?:qui|qua|davanti|intorno|dietro di me|sul tavolo)|ho in mano|tengo in mano|sto (?:facendo|mostrando|indicando|tenendo|guardando))|guardami|guardaci|guarda (?:qui|qua|questo|questa|questi|queste|cosa|che|intorno|bene|un po'|me)|mi vedi|ci vedi|riesci a vedermi|vedi (?:questo|questa|me|qualcosa|bene)|come (?:sono vestit[oa]|ti sembro|sto oggi|mi trovi)|descriv\w* (?:cosa vedi|quello che vedi|la stanza|questo|questa|me|l'ambiente|cosa c'è)|(?:fai|fammi|scatta|scattami) (?:una |la )?(?:foto|fotografia)\b|scatta\b|(?:usa|accendi|apri|attiva) la (?:foto|tele|video)?camera|(?:che|cos'è|cosa è|che cos'è) quest[oa]|leggi (?:questo|questa|qui|qua|cosa c'è scritto)|cosa c'è scritto|di che colore (?:è|sono) (?:quest|la mia|il mio|le mie|i miei)|quante dita)/i;
+function detectCamera(text) {
+  const t = cmdText(text);
+  if (!CAM_RX.test(t)) return null;
+  if (/\b(posterior\w*|dietro|retro|principale|davanti al telefono)\b/.test(t)) return 'environment';
+  if (/\b(frontal\w*|selfie|guardami|mi vedi|riesci a vedermi|come sono|come ti sembro|come sto|me)\b/.test(t)) return 'user';
+  return S.camFacing || 'user';
+}
+const CAM_TAG = /^\[\s*(?:foto|guarda|fotocamera|camera|scatta|vedo)\s*\]$/i;
+async function takePhoto(facing) {
+  if (!navigator.mediaDevices?.getUserMedia) throw llmErr('Questo browser non permette di usare la fotocamera.', 'camera');
+  dbg('cam', 'accendo la fotocamera', facing);
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false }); }
+  catch (err) {
+    throw llmErr(/NotAllowed|Security/.test(err.name) ? 'Non ho il permesso di usare la fotocamera: abilitalo nelle impostazioni del browser.'
+      : /NotFound|Overconstrained/.test(err.name) ? 'Non trovo nessuna fotocamera su questo dispositivo.' : 'Non riesco ad accendere la fotocamera (' + (err.name || err.message) + ').', 'camera');
+  }
+  try {
+    const real = stream.getVideoTracks()[0]?.getSettings?.().facingMode;
+    camView.classList.toggle('mirror', (real || facing) === 'user');
+    camVideo.srcObject = stream;
+    camView.hidden = false; void camView.offsetWidth; camView.classList.add('show');
+    await camVideo.play().catch(() => {});
+    for (let k = 0; k < 40 && !camVideo.videoWidth; k++) await new Promise(r => setTimeout(r, 50));
+    if (!camVideo.videoWidth) throw llmErr('La fotocamera non manda immagini.', 'camera');
+    await new Promise(r => setTimeout(r, 900));   // esposizione e messa a fuoco
+    const sc = Math.min(1, 1024 / Math.max(camVideo.videoWidth, camVideo.videoHeight));
+    const cv = document.createElement('canvas'); cv.width = Math.round(camVideo.videoWidth * sc); cv.height = Math.round(camVideo.videoHeight * sc);
+    cv.getContext('2d').drawImage(camVideo, 0, 0, cv.width, cv.height);
+    camFlash.classList.remove('go'); void camFlash.offsetWidth; camFlash.classList.add('go'); navigator.vibrate?.(20);
+    const url = cv.toDataURL('image/jpeg', .8);
+    dbg('cam', 'foto scattata', { w: cv.width, h: cv.height, kb: Math.round(url.length * .75 / 1024) });
+    await new Promise(r => setTimeout(r, 350));
+    return { mime: 'image/jpeg', b64: url.split(',')[1], url, facing: real || facing };
+  } finally {
+    stream.getTracks().forEach(t => t.stop());   // la fotocamera si spegne subito dopo lo scatto
+    camView.classList.remove('show');
+    setTimeout(() => { if (!camView.classList.contains('show')) { camView.hidden = true; camVideo.srcObject = null; } }, 320);
+  }
+}
+let thumbTimer = 0;
+function showThumb(url) { clearTimeout(thumbTimer); camThumb.src = url; camThumb.hidden = false; void camThumb.offsetWidth; camThumb.classList.add('show'); }
+function hideThumb(delay = 0) {
+  clearTimeout(thumbTimer);
+  thumbTimer = setTimeout(() => { camThumb.classList.remove('show'); setTimeout(() => { if (!camThumb.classList.contains('show')) { camThumb.hidden = true; camThumb.removeAttribute('src'); } }, 420); }, delay);
+}
+camThumb.addEventListener('pointerup', (e) => { e.stopPropagation(); hideThumb(); });
+camThumb.addEventListener('pointerdown', (e) => e.stopPropagation());
+
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
@@ -2108,7 +2271,7 @@ const NUDGE = {
 const RETRYABLE = new Set(['empty', 'length', 'safety', 'network', 'timeout', 'server', 'rate', 'other']);
 const FALLBACK_EMO = { roast: 'scettico', pigra: 'assonnato', drammatica: 'spaventato', professionale: 'serio', empatica: 'empatico' };
 
-async function send(text) {
+async function send(text, opts = {}) {
   text = (text || '').trim();
   if (!text) return;
   if (busy || talking) interrupt();
@@ -2131,15 +2294,16 @@ async function send(text) {
   const my = ++turnId, alive = () => my === turnId;
   activity(); busy = true;
   stopSpeech();
-  youSaid.textContent = '“' + text + '”';
-  input.value = '';
+  if (!opts.internal) { youSaid.textContent = '“' + text + '”'; input.value = ''; }
+  hideThumb();
   const last = history[history.length - 1];
   if (last?.role === 'user') last.content += '\n' + text;   // messaggio precedente rimasto senza risposta
   else history.push({ role: 'user', content: text });
   renderLog();
   // comandi fisici ("vai a letto", "urla") e facce richieste ("fai la faccia triste"), riconosciuti già nella frase
-  const wantImg = detectImage(text), wantAct = wantImg ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
-  if (wantAct || wantEmo || wantImg) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg });
+  const wantCam = opts.camera || detectCamera(text);
+  const wantImg = wantCam ? null : detectImage(text), wantAct = wantImg ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
+  if (wantAct || wantEmo || wantImg || wantCam) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
   // Se il modello indica un soggetto diverso con [immagine:…], lo proviamo se la prima ricerca non trova nulla
   const imgQs = [];
@@ -2161,6 +2325,20 @@ async function send(text) {
   };
   if (wantAct && ACTIONS[wantAct].when === 'end') endActs.push(wantAct);
   setMood(wantEmo || 'pensieroso', { temp: 1e9, i: wantEmo ? .9 : 1 }); setPhase('thinking'); thinkingEl.hidden = false; bubble.hidden = true;
+  // "cosa vedi?": prima la foto, poi la domanda al modello con la foto allegata
+  let photo = null, camErr = null, wantLook = false;
+  if (wantCam) {
+    if (hideImage) hideImage();
+    try { photo = await takePhoto(typeof wantCam === 'string' ? wantCam : S.camFacing); }
+    catch (err) { camErr = err; warn('cam', 'foto non riuscita', err.message); }
+    if (!alive()) return;
+    if (photo) {
+      showThumb(photo.url);
+      const u = history[history.length - 1];
+      if (u?.role === 'user') u.content += '\n(Foto appena scattata con la tua fotocamera ' + (photo.facing === 'environment' ? 'posteriore' : '') + ': è ciò che vedi ora.)';
+    }
+    setMood('curioso', { temp: 1e9, i: .8 });
+  }
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
   dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
@@ -2168,7 +2346,7 @@ async function send(text) {
   /* fino a 2 tentativi: se il primo non produce nulla di dicibile (vuoto, bloccato, token finiti, rete, timeout)
      si riprova con un suggerimento mirato; se fallisce anche il secondo, Kairos dice una frase di ripiego */
   let raw = '', seg = null, lastErr = null, kind = '';
-  for (let attempt = 0; attempt < 2 && alive(); attempt++) {
+  for (let attempt = 0; attempt < 2 && alive() && !camErr; attempt++) {
     if (attempt) {
       await new Promise(r => setTimeout(r, kind === 'rate' ? 1800 : 500));
       if (!alive()) break;
@@ -2176,7 +2354,7 @@ async function send(text) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = true) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -2184,7 +2362,7 @@ async function send(text) {
     watch(attempt ? 20000 : 25000);
     try {
       await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), {
-        signal: ctrl.signal, meta, nudge, boost,
+        signal: ctrl.signal, meta, nudge, boost, image: photo,
         onAlive: () => { if (alive()) watch(15000); },
         onDelta: (d) => {
           if (!alive()) return;
@@ -2207,6 +2385,10 @@ async function send(text) {
       if (!alive()) break;
       kind = stalled ? 'timeout' : errKind(err);
       lastErr = stalled ? llmErr('Il modello non risponde: riprova tra poco.', 'timeout') : err;
+      // il modello scelto non accetta immagini: inutile riprovare
+      if (photo && kind === 'config' && /image|vision|multimodal|multi-modal|content must be a string|image_url|picture/i.test(err.message || '')) {
+        kind = 'novision'; lastErr = llmErr(`Il modello ${S.model} non vede le immagini: scegline uno con la vista (es. GPT-4o mini, Claude, Gemini).`, 'novision');
+      }
       warn('llm', 'errore: ' + kind, netMsg(lastErr));
       const tail = think('', true); if (tail) { raw += tail; seg.feed(tail); }
       seg.flush();   // errore a metà risposta: diciamo quello che è arrivato
@@ -2226,6 +2408,14 @@ async function send(text) {
     if (!alive()) return;
     if (img && !imgDone) { imgDone = true; showImage(img); }
     if (!img) spk.push({ emo: 'deluso', i: .6, text: `Non ho trovato nessuna immagine di ${imgQs[0]}, mi dispiace.` });
+  }
+  // fotocamera non disponibile o modello senza vista: lo dice nel personaggio, senza restare muto
+  if (camErr || kind === 'novision') {
+    const why = camErr || lastErr;
+    if (history[history.length - 1]?.role === 'user') history.pop();
+    renderLog(); toast(netMsg(why).slice(0, 160));
+    spk.push({ emo: 'imbarazzato', i: .7, text: camErr ? 'Non riesco ad accendere la fotocamera. ' + netMsg(camErr) : 'Mi dispiace, con questo cervello non riesco a vedere le foto. Scegli un modello con la vista nelle impostazioni.' });
+    kind = ''; raw = ''; camErr = camErr || true;
   }
   if (kind && img) {   // il modello non ha risposto, ma l'immagine c'è: va bene così
     if (kind === 'config') toast(netMsg(lastErr).slice(0, 140));
@@ -2254,7 +2444,7 @@ async function send(text) {
     warn('turno', 'due tentativi falliti: frase di ripiego', { motivo: kind, errore: msg });
     toast(msg.slice(0, 140));
     spk.push({ emo: FALLBACK_EMO[S.personality] || 'imbarazzato', i: .7, text: pickLine('fallback') });
-  } else {
+  } else if (!camErr) {
     history.push({ role: 'assistant', content: raw.trim() });
     saveHistory(); renderLog();
     mic.llmErrs = 0;
@@ -2268,6 +2458,13 @@ async function send(text) {
   settleToRest(wantEmo ? 4500 : 1100);   // la faccia richiesta resta un po' prima di sfumare
   for (const a of endActs) startAction(a);   // dormire, uscire, mangiare… dopo aver finito di parlare
   dbg('turno', `fine turno (${ms()} ms)`);
+  if (photo) hideThumb(5000);
+  // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
+  if (wantLook && !photo && !opts.internal && !camErr) {
+    dbg('cam', 'il modello vuole guardare: scatto');
+    send('Ecco la foto dalla fotocamera: dimmi cosa vedi.', { camera: S.camFacing, internal: true });
+    return;
+  }
   if ((mic.want || S.hands) && convMode() && !sleeping) {
     mic.want = true; mic.lastSpeech = Date.now(); clearTimeout(mic.restart);
     if (mic.llmErrs >= 3) { toast('Il modello non risponde bene: continuo ad ascoltare, riprova a parlare.'); mic.restart = setTimeout(() => scheduleRelisten(), 5000); }
@@ -2308,7 +2505,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
@@ -2537,6 +2734,19 @@ document.addEventListener('pointerup', (e) => {
     lastTapAt = 0;
     toggleListening();
   }, 330);
+});
+// fuori dallo schermo intero: doppio tocco (o doppio clic) sul volto o sullo sfondo → schermo intero
+let fsTap = { t: 0, x: 0, y: 0 };
+document.addEventListener('pointerup', (e) => {
+  if (isFs() || swipeExit || held) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (e.target.closest('.top,.composer,.drawer,.scrim,.img-view,.cam-view,.cam-thumb,button,input,textarea,select,a,label,#bubble')) { fsTap.t = 0; return; }
+  const now = Date.now();
+  if (now - fsTap.t < 350 && Math.hypot(e.clientX - fsTap.x, e.clientY - fsTap.y) < 50) {
+    fsTap.t = 0; navigator.vibrate?.(15); dbg('ui', 'doppio tocco: schermo intero'); enterFs();
+    return;
+  }
+  fsTap = { t: now, x: e.clientX, y: e.clientY };
 });
 addEventListener('keydown', (e) => {
   if (e.target.matches('input,textarea,select')) return;
