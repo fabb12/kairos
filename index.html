@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#0a0620">
+<meta name="description" content="Kairos, il robot con emozioni che sa cogliere il momento giusto">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>Kairos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="ambient"></div>
+<canvas id="stars"></canvas>
+
+<header class="top">
+  <button class="icon-btn" id="btnHistory" aria-label="Cronologia">
+    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+  </button>
+  <div class="title"><span id="botName">Kairos</span><small id="moodLabel">neutro</small></div>
+  <div class="top-right">
+  <button class="icon-btn" id="btnFull" aria-label="Schermo intero">
+    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
+  </button>
+  <button class="icon-btn" id="btnSettings" aria-label="Impostazioni">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
+  </button>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="bot-wrap" id="botWrap">
+    <svg id="bot" viewBox="60 90 280 250" aria-label="Volto del robot">
+      <defs>
+        <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+          <feGaussianBlur stdDeviation="4" result="b1"/>
+          <feGaussianBlur in="SourceGraphic" stdDeviation="12" result="b2"/>
+          <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge>
+        </filter>
+        <mask id="lids" maskUnits="userSpaceOnUse" x="-200" y="-200" width="800" height="800">
+          <rect x="-200" y="-200" width="800" height="800" fill="#fff"/>
+          <path id="lidTL" fill="#000"/><path id="lidTR" fill="#000"/>
+          <path id="lidBL" fill="#000"/><path id="lidBR" fill="#000"/>
+        </mask>
+        <clipPath id="mouthClip"><path id="mouthClipPath"/></clipPath>
+      </defs>
+      <g id="body">
+        <g id="face" filter="url(#glow)">
+          <g id="eyes" mask="url(#lids)">
+            <path id="eyeL" class="neon-fill"/>
+            <path id="eyeR" class="neon-fill"/>
+            <circle id="shineL" r="6" fill="#fff" opacity=".9"/>
+            <circle id="shineR" r="6" fill="#fff" opacity=".9"/>
+            <circle id="shineL2" r="3" fill="#fff" opacity=".45"/>
+            <circle id="shineR2" r="3" fill="#fff" opacity=".45"/>
+          </g>
+          <path id="browL" class="neon-stroke" stroke-width="8" stroke-linecap="round" fill="none"/>
+          <path id="browR" class="neon-stroke" stroke-width="8" stroke-linecap="round" fill="none"/>
+          <path id="mouth" class="neon-stroke neon-fill-soft" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+          <g clip-path="url(#mouthClip)">
+            <ellipse id="tongue" fill="#ff6b9a" opacity="0"/>
+            <path id="teeth" stroke="#fff" fill="none" stroke-linecap="round" opacity="0"/>
+          </g>
+        </g>
+        <ellipse id="blushL" cx="118" cy="240" rx="22" ry="9" fill="#ff5fa2" opacity="0" filter="url(#glow)"/>
+        <ellipse id="blushR" cx="282" cy="240" rx="22" ry="9" fill="#ff5fa2" opacity="0" filter="url(#glow)"/>
+      </g>
+      <g id="fx"></g>
+    </svg>
+    <div id="thinking" class="thinking" hidden><i></i><i></i><i></i></div>
+  </div>
+
+  <div class="bubble-zone">
+    <div id="youSaid" class="you-said"></div>
+    <div id="bubble" class="bubble" hidden></div>
+  </div>
+</main>
+
+<form class="composer" id="composer" autocomplete="off">
+  <button type="button" class="mic" id="btnMic" aria-label="Parla">
+    <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
+    <span class="ring"></span>
+  </button>
+  <input id="input" type="text" placeholder="Scrivi o tocca il microfono…" enterkeyhint="send">
+  <button type="submit" class="send" id="btnSend" aria-label="Invia">
+    <svg viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></svg>
+  </button>
+</form>
+
+<!-- HISTORY -->
+<aside class="drawer left" id="history" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Conversazione</h2>
+    <button class="icon-btn" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="log" id="log"></div>
+  <button class="ghost danger" id="btnClear">Cancella la memoria</button>
+</aside>
+
+<!-- SETTINGS -->
+<aside class="drawer right" id="settings" aria-hidden="true">
+  <div class="drawer-head">
+    <h2>Impostazioni</h2>
+    <button class="icon-btn" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+  <div class="settings-body">
+    <section>
+      <h3>Cervello (API LLM)</h3>
+      <label>Fornitore
+        <select id="sPreset"></select>
+      </label>
+      <label>Tipo di API
+        <select id="sKind">
+          <option value="openai">Compatibile OpenAI (chat/completions)</option>
+          <option value="anthropic">Anthropic (Claude)</option>
+          <option value="gemini">Google Gemini</option>
+        </select>
+      </label>
+      <label>URL base <input id="sBase" type="url" placeholder="https://api.openai.com/v1"></label>
+      <label>Chiave API
+        <span class="row"><input id="sKey" type="password" placeholder="sk-…" autocomplete="off"><button type="button" class="ghost small" id="btnShowKey">Mostra</button></span>
+      </label>
+      <label>Modello <input id="sModel" type="text" placeholder="gpt-4o-mini"></label>
+      <label>Creatività <span class="val" id="vTemp"></span><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
+      <button type="button" class="primary" id="btnTest">Prova connessione</button>
+      <p class="hint" id="testOut">La chiave resta solo in questo browser (localStorage) e va direttamente al fornitore che scegli.</p>
+    </section>
+
+    <section>
+      <h3>Personalità</h3>
+      <label>Nome <input id="sName" type="text" maxlength="24"></label>
+      <label>Carattere e istruzioni <textarea id="sPersona" rows="5"></textarea></label>
+      <label>Lunghezza delle risposte
+        <select id="sReplyLen">
+          <option value="breve">Brevi · 1-2 frasi (risparmia di più)</option>
+          <option value="normale">Normali · 2-3 frasi</option>
+          <option value="lunga">Lunghe · fino a un paragrafo</option>
+        </select>
+      </label>
+      <label>Messaggi ricordati per risposta <span class="val" id="vHist"></span><input id="sHistLen" type="range" min="2" max="30" step="2"></label>
+      <label class="check"><input id="sMemory" type="checkbox"> Ricorda la conversazione tra una visita e l'altra</label>
+    </section>
+
+    <section>
+      <h3>Voce</h3>
+      <label class="check"><input id="sTts" type="checkbox"> Parla ad alta voce</label>
+      <label class="check"><input id="sHands" type="checkbox"> Conversazione a mani libere (riascolta dopo aver parlato)</label>
+      <label>Motore vocale
+        <select id="sEngine">
+          <option value="browser">Voce del dispositivo (gratis)</option>
+          <option value="eleven">ElevenLabs (realistica)</option>
+        </select>
+      </label>
+      <label>Lingua <input id="sLang" type="text" placeholder="it-IT"></label>
+
+      <div id="elBox">
+        <label>Chiave API ElevenLabs
+          <span class="row"><input id="sElKey" type="password" placeholder="sk_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowElKey">Mostra</button></span>
+        </label>
+        <label>Voce
+          <select id="sElPick"></select>
+        </label>
+        <label>ID voce <input id="sElVoice" type="text" placeholder="voice_id"></label>
+        <button type="button" class="ghost" id="btnElVoices">Carica le mie voci</button>
+        <label>Modello
+          <select id="sElModel">
+            <option value="eleven_flash_v2_5">Flash v2.5 · economico (½ credito/car.)</option>
+            <option value="eleven_multilingual_v2">Multilingual v2 · qualità top (1 credito/car.)</option>
+          </select>
+        </label>
+        <label class="check"><input id="sElExpr" type="checkbox"> Voce più espressiva nelle emozioni forti</label>
+        <label class="check"><input id="sElCache" type="checkbox"> Riusa gli audio già generati (zero crediti per le frasi ripetute)</label>
+        <label>Limite caratteri al giorno (0 = nessuno) <input id="sElCap" type="number" min="0" step="100" inputmode="numeric"></label>
+        <button type="button" class="primary" id="btnElTest">Prova la voce</button>
+        <p class="hint" id="elOut">Oltre il limite giornaliero, o se ElevenLabs non risponde, Kairos usa la voce del dispositivo.</p>
+      </div>
+
+      <div id="brBox">
+        <label>Voce del dispositivo <select id="sVoice"></select></label>
+        <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
+        <label>Tono <span class="val" id="vPitch"></span><input id="sPitch" type="range" min="0.5" max="2" step="0.05"></label>
+      </div>
+    </section>
+
+    <section>
+      <h3>Prova le emozioni</h3>
+      <label>Intensità <span class="val" id="vInt">1.00</span><input id="sInt" type="range" min="0.2" max="1" step="0.05" value="1"></label>
+      <div class="emo-grid" id="emoGrid"></div>
+    </section>
+    <p class="hint">Kairos è un personaggio originale. Tocca il volto per giocarci, tienilo premuto per coccolarlo.</p>
+  </div>
+</aside>
+<div class="scrim" id="scrim"></div>
+<div class="fs-hint" id="fsHint">Tocca per parlare · scorri giù per uscire</div>
+<div class="toast" id="toast" role="status"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

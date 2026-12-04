@@ -1,0 +1,24 @@
+# Kairos – robot con emozioni (PWA)
+
+*Kairos*, per gli antichi greci, è il momento giusto: il tempo vissuto, non quello misurato.
+
+Un assistente robot espressivo, ispirato all'atmosfera neon dei film d'animazione: volto animato con 12 emozioni, voce, e il "cervello" che vuoi tu (qualsiasi LLM via API).
+
+## Funzioni
+- **28 emozioni con intensità regolabile**: dal sereno al furioso, passando per divertito, commosso, malizioso, scettico, deluso, preoccupato, disgustato. Il modello le sceglie con un tag `[emo:nome:intensità]` (es. `[emo:curioso:0.6]`), anche a metà frase. Palpebre superiori e inferiori inclinabili, sopracciglia ad arco, bocca asimmetrica con denti e lingua, guance, lacrime, cuori, stelle.
+- **Volto vivo**: movimenti a molla, micro-espressioni, doppi battiti di ciglia, sopracciglia che seguono l'enfasi del parlato, risate, sbadigli, sguardo che vaga quando pensa.
+- **Interazione naturale**: gli occhi seguono il dito/mouse, sbatte le palpebre, tocca il volto per stuzzicarlo, tienilo premuto per coccolarlo, toccalo troppe volte e si arrabbia; se lo ignori si addormenta.
+- **Voce**: riconoscimento vocale e sintesi vocale del browser, con modalità a mani libere.
+- **Voce realistica ElevenLabs** (opzionale), con risparmio crediti: modello Flash v2.5 (½ credito per carattere), cache degli audio già generati, limite giornaliero con ripiego sulla voce del dispositivo, risposte brevi, labbra sincronizzate sull'audio reale.
+- **Impostazioni API**: OpenAI, OpenRouter, Groq, Mistral, Anthropic (Claude), Google Gemini, Ollama / LM Studio locali o qualsiasi endpoint compatibile OpenAI. Modello, creatività, personalità, nome, voce, velocità e tono.
+- **Schermo intero**: solo occhi e bocca, nessun comando. Tocca per parlare, scorri giù (o Esc) per uscire; lo schermo resta acceso.
+- **PWA**: installabile su telefono e desktop, funziona offline (l'interfaccia; per parlare serve la rete).
+
+## Pubblicazione su GitHub Pages
+Settings → Pages → Source: *Deploy from a branch* → `main` / `root`. L'app sarà su `https://<utente>.github.io/<repo>/`.
+
+## Privacy
+La chiave API è salvata solo nel `localStorage` del tuo browser e viene inviata direttamente al fornitore scelto. Non usare chiavi condivise su dispositivi pubblici.
+
+## Server locali
+Per Ollama da GitHub Pages abilita il CORS: `OLLAMA_ORIGINS=* ollama serve`.
