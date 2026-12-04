@@ -2,6 +2,9 @@
 (() => {
 'use strict';
 
+// versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
+const APP_VERSION = '14', APP_DATE = '4 dicembre 2026', APP_NEWS = 'voce Cartesia Sonic';
+
 /* ---------- storage ---------- */
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } },
@@ -2721,6 +2724,7 @@ $('personaGrid').addEventListener('click', (e) => {
   if (S.tts && !busy && !listening) speakSegments([{ emo: P.rest, i: P.restI, text: P.greet }], { raw: true });
   toast('Carattere: ' + P.label);
 });
+$('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();
 for (const k in f) {
   f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', () => {
