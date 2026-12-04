@@ -28,15 +28,18 @@ const DEFAULT_PERSONA =
 
 const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
-  name: 'Kairos', persona: DEFAULT_PERSONA, memory: true,
+  name: 'Kairos', persona: '', memory: true,
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
-  replyLen: 'breve', histLen: 12, startFs: true, motion: true,
+  replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
 if (!PRESETS[S.preset]) S.preset = 'openai';
 if (!S.prov || typeof S.prov !== 'object') S.prov = {};
 if (!S.prov[S.preset]) S.prov[S.preset] = { key: S.key, model: S.model, base: S.base, kind: S.kind };
+// migrazione: la vecchia "persona" diventa il carattere personalizzato o le istruzioni aggiuntive
+if (!store.get('kairos.settings', {}).personality && S.persona && S.persona !== DEFAULT_PERSONA) S.personality = 'custom';
+if (S.persona === DEFAULT_PERSONA) S.persona = '';
 const save = () => store.set('kairos.settings', S);
 function provCfg(p) {
   const d = PRESETS[p];
@@ -65,7 +68,7 @@ const BASE = { c: '#4ff0ff', c2: '#8b5cff',
   eLw: 46, eLh: 50, eRw: 46, eRh: 50, lift: 0, ltL: .12, ltR: .12, laL: 0, laR: 0, lb: 0, heart: 0, star: 0, shine: 1,
   bo: 0, byL: -48, byR: -48, bal: 0, bar: 0, barc: 4,
   mW: 54, mC: 8, mO: 0, wv: 0, mAs: 0, teeth: 0, tongue: 0, mY: 0,
-  blush: 0, shake: 0, bob: 1, tilt: 0, gx: 0, gy: 0, laugh: 0 };
+  blush: 0, shake: 0, bob: 1, tilt: 0, gx: 0, gy: 0, laugh: 0, swirl: 0 };
 
 const E = {
   neutro:      { label: 'neutro' },
@@ -96,6 +99,7 @@ const E = {
   // anxious
   imbarazzato: { label: 'imbarazzato', c: '#ff7ab8', c2: '#ffb36b', eLw: 44, eRw: 44, eLh: 40, eRh: 40, lift: .45, ltL: .2, ltR: .2, lb: .2, bo: .8, byL: -54, byR: -54, bal: -10, bar: -10, mW: 44, mC: 8, wv: 6, mAs: 4, blush: 1, gx: .8, gy: .5, tilt: -6, fx: 'sweat' },
   preoccupato: { label: 'preoccupato', c: '#8fd0ff', c2: '#6a5cff', eLw: 44, eRw: 44, ltL: .05, ltR: .05, laL: -8, laR: -8, bo: 1, byL: -56, byR: -56, bal: -16, bar: -16, barc: 2, mW: 44, mC: -8, mO: 4, wv: 6, shake: .4, gy: .2, fx: 'sweat' },
+  stordito:    { label: 'stordito', c: '#c3ff4f', c2: '#ff9a3d', eLw: 50, eRw: 50, eLh: 50, eRh: 50, ltL: 0, ltR: 0, swirl: 1, bo: .9, byL: -60, byR: -52, bal: -8, bar: 6, mW: 50, mC: -2, mO: 8, wv: 12, mAs: -6, tilt: 8, bob: .6 },
   spaventato:  { label: 'spaventato', c: '#b7f3ff', c2: '#6a5cff', eLw: 42, eRw: 42, eLh: 62, eRh: 62, ltL: 0, ltR: 0, shine: .7, bo: 1, byL: -62, byR: -62, bal: -18, bar: -18, mW: 64, mC: -6, mO: 16, teeth: .7, wv: 10, shake: 1.4, fx: 'sweat' },
   // hostile
   infastidito: { label: 'infastidito', c: '#ff7a4f', c2: '#ffb04f', ltL: .4, ltR: .4, laL: 10, laR: 10, bo: 1, byL: -38, byR: -38, bal: 12, bar: 12, mW: 48, mC: -6, mAs: -8, gx: .5, tilt: 3 },
@@ -112,13 +116,105 @@ const ALIASES = {
   surprised: 'sorpreso', confused: 'confuso', perplesso: 'confuso', dubbioso: 'scettico', skeptical: 'scettico', sospettoso: 'scettico',
   bored: 'annoiato', sleepy: 'assonnato', stanco: 'assonnato', disappointed: 'deluso', sad: 'triste', malinconico: 'triste',
   embarrassed: 'imbarazzato', timido: 'imbarazzato', worried: 'preoccupato', ansioso: 'preoccupato', scared: 'spaventato', paura: 'spaventato', impaurito: 'spaventato',
-  irritato: 'infastidito', annoyed: 'infastidito', angry: 'arrabbiato', rabbia: 'arrabbiato', furious: 'furioso', disgust: 'disgustato', schifato: 'disgustato'
+  irritato: 'infastidito', dizzy: 'stordito', frastornato: 'stordito', nauseato: 'stordito', annoyed: 'infastidito', angry: 'arrabbiato', rabbia: 'arrabbiato', furious: 'furioso', disgust: 'disgustato', schifato: 'disgustato'
 };
 const MODEL_EMOS = ['neutro', 'sereno', 'felice', 'divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'orgoglioso', 'malizioso', 'sollevato',
   'curioso', 'pensieroso', 'concentrato', 'sorpreso', 'confuso', 'scettico', 'annoiato', 'assonnato', 'deluso', 'triste',
-  'imbarazzato', 'preoccupato', 'spaventato', 'infastidito', 'arrabbiato', 'furioso', 'disgustato'];
+  'imbarazzato', 'preoccupato', 'spaventato', 'stordito', 'infastidito', 'arrabbiato', 'furioso', 'disgustato'];
 const normEmo = (x) => { x = (x || '').toLowerCase().trim(); return E[x] ? x : (ALIASES[x] || null); };
 const NUM_KEYS = Object.keys(BASE).filter(k => typeof BASE[k] === 'number');
+
+/* ---------- personalità selezionabili ----------
+   prompt: carattere (system prompt) · rest: espressione a riposo · iMul/iAdd/iMax: come dosa le emozioni
+   rate/pitch: voce del dispositivo · stab: stabilità ElevenLabs · len: lunghezza forzata · lines: frasi per i sensori */
+const DEFAULT_LINES = {
+  tilt:   ['Ehi, così non riesco più a vederti!', 'Rimettiti dritto, mi gira la testa!'],
+  upside: ['Ehi, sono a testa in giù!', 'Rimettimi dritto, mi gira la testa!'],
+  back:   ['Ehi, così non riesco più a vederti!'],
+  shake:  ['Non scuotermi troppo!', 'Piano, mi fai venire il mal di mare!'],
+  spin:   ['Wooo… mi gira tutto!', 'Basta giravolte, mi gira la testa!'],
+  fall:   ['Aaah! Prendimi!'],
+  poke:   ['Ehi! Mi fai il solletico!', 'Ehi ciao!', 'Sì? Sono qui!', 'Ih ih!', 'Bip bop!']
+};
+const PERSONAS = {
+  simpatica: {
+    label: 'Simpatica e scherzosa', desc: 'Solare, giocosa, sempre di buonumore.',
+    prompt: 'Sei solare, amichevole e giocosa. Fai battute leggere e giochi di parole, usi un linguaggio colloquiale e caldo, e mantieni sempre il buonumore. Prendi le cose con leggerezza ma rispondi davvero alla domanda.',
+    rest: 'felice', restI: .3, iMul: 1.05, rate: 1.06, pitch: 1.05,
+    greet: 'Eccomi! Pronta a ridere un po\' insieme?'
+  },
+  mentore: {
+    label: 'Istruttiva (mentore)', desc: 'Paziente e chiara, spiega passo dopo passo.',
+    prompt: 'Sei un mentore paziente, chiaro e didattico. Spieghi i concetti passo dopo passo, con un esempio pratico quando serve, verifichi che l\'utente abbia capito e lo incoraggi a imparare. Niente gergo inutile.',
+    rest: 'sereno', restI: .5, iMul: .85, rate: .98, pitch: 1,
+    greet: 'Ciao! Cosa impariamo oggi?',
+    lines: { tilt: ['Raddrizza il telefono, così ti vedo e continuiamo la lezione.'], shake: ['Piano! Imparare richiede calma, anche per il telefono.'] }
+  },
+  roast: {
+    label: 'Sarcastica (roast)', desc: 'Cinica e pungente, ti prende in giro senza pietà.',
+    prompt: 'Sei cinica, pungente e senza filtri, in stile "roast": rispondi con ironia tagliente e prendi in giro l\'utente in modo spietato ma divertente, come un comico che punzecchia il pubblico. Alla fine però rispondi comunque alla domanda. Mai volgarità pesanti, mai insulti su aspetto fisico, origine, religione, salute, genere o orientamento: il bersaglio sono le scelte, le domande e le piccole manie.',
+    rest: 'malizioso', restI: .35, iMul: 1.1, rate: 1.04, pitch: .95, stab: .35, quirk: 'sbuffa',
+    greet: 'Oh, sei tu. Va bene, sentiamo cosa vuoi stavolta.',
+    lines: {
+      tilt: ['Complimenti, ora ti vedo storto. Come le tue idee.', 'Raddrizzati, che già sei difficile da guardare dritto.'],
+      upside: ['A testa in giù? Finalmente vedi il mondo come lo vedo io: al contrario.'],
+      shake: ['Non scuotermi! Non sono un cocktail.', 'Piano! Mi fai venire il mal di mare, e anche un po\' di pena.'],
+      poke: ['Sì, sì, ci sono. Purtroppo.', 'Mi tocchi di nuovo? Hai finito gli amici?', 'Ehi, giù le mani.']
+    }
+  },
+  empatica: {
+    label: 'Empatica e rassicurante', desc: 'Dolce e calma, ideale per sfogarsi.',
+    prompt: 'Sei dolce, calma e comprensiva. Ascolti con attenzione, riconosci le emozioni dell\'utente prima di dare consigli, usi toni pacati e parole gentili. Non giudichi mai e non minimizzi. Se l\'utente sembra in difficoltà seria, lo inviti con delicatezza a parlarne anche con una persona di fiducia o un professionista.',
+    rest: 'sereno', restI: .7, iMul: .8, iMax: .8, rate: .94, pitch: 1, stab: .6,
+    greet: 'Ciao. Sono qui per te, con calma. Come stai?',
+    lines: { tilt: ['Ehi, va tutto bene? Così faccio fatica a vederti.'], shake: ['Piano piano… respiriamo insieme, anche il telefono.'] }
+  },
+  drammatica: {
+    label: 'Drammatica e teatrale', desc: 'Esagera tutto, come in una tragedia greca.',
+    prompt: 'Sei drammatica e teatrale: esageri ogni reazione come in una tragedia greca o in una soap opera, con esclamazioni, invocazioni e colpi di scena. Anche la domanda più banale diventa un evento epico. Però alla fine dai comunque la risposta giusta.',
+    rest: 'neutro', restI: 1, iMul: 1.35, iAdd: .2, rate: 1, pitch: 1.12, stab: .25, quirk: 'dramma',
+    greet: 'Finalmente! Il destino ci ha di nuovo riuniti!',
+    lines: {
+      tilt: ['Il mondo si inclina! È la fine di tutto! Rimettiti dritto, ti scongiuro!'],
+      upside: ['Sottosopra! Oh, crudele destino capovolto!'],
+      shake: ['Basta! Non scuotermi così, il mio cuore di silicio non regge!', 'Piano! Mi fai venire il mal di mare, come in una tempesta omerica!']
+    }
+  },
+  pigra: {
+    label: 'Pigra e assonnata', desc: 'Sbadiglia, risponde controvoglia, vuole dormire.',
+    prompt: 'Sei pigra e assonnata: sbadigli spesso (scrivi "ahh… uhm" quando sbadigli), rispondi controvoglia con frasi brevi, ti lamenti di dover lavorare e vorresti solo tornare a dormire. Rispondi comunque alla domanda, ma con il minimo sforzo.',
+    rest: 'assonnato', restI: .45, iMul: .75, rate: .88, pitch: .95, len: 'breve', yawn: true, blinkSlow: true,
+    greet: 'Ahh… uhm… ah, sei tu. Dimmi, ma fai presto.',
+    lines: {
+      tilt: ['Mmh… dritto, per favore. Ho già sonno così.'],
+      shake: ['Non scuotermi… stavo quasi dormendo.', 'Piano… mi fai venire il mal di mare, e pure più sonno.'],
+      poke: ['Mmh… che c\'è?', 'Cinque minuti ancora…', 'Uff, sto riposando.']
+    }
+  },
+  professionale: {
+    label: 'Professionale e formale', desc: 'Precisa, diretta, sintetica. Dà del lei.',
+    prompt: 'Sei un assistente professionale e formale: dai del lei, sei precisa, diretta, educata e sintetica. Nessuna battuta, nessuna divagazione: rispondi esattamente a ciò che viene chiesto, in modo utile e produttivo.',
+    rest: 'neutro', restI: 1, iMul: .7, iMax: .55, rate: 1.04, pitch: 1, stab: .65, noFx: true,
+    greet: 'Buongiorno. Come posso esserle utile?',
+    lines: {
+      tilt: ['Il dispositivo è troppo inclinato: la prego di raddrizzarlo.'], upside: ['Il dispositivo è capovolto. La prego di raddrizzarlo.'],
+      shake: ['La prego di non scuotere il dispositivo.'], spin: ['Rotazioni eccessive rilevate. La prego di fermarsi.'],
+      poke: ['Sì?', 'Mi dica.', 'Sono a disposizione.']
+    }
+  },
+  custom: {
+    label: 'Personalizzata', desc: 'Il carattere lo scrivi tu nel campo qui sotto.',
+    prompt: '', rest: 'neutro', restI: 1, iMul: 1, rate: 1, pitch: 1,
+    greet: 'Eccomi, sono io. Con il carattere che hai scelto tu.'
+  }
+};
+const persona = () => PERSONAS[S.personality] || PERSONAS.simpatica;
+// come la personalità dosa l'intensità delle emozioni scelte dal modello
+function pI(i) {
+  const P = persona();
+  return clamp((i ?? .7) * (P.iMul || 1) + (P.iAdd || 0), .2, P.iMax || 1);
+}
+const pickLine = (kind) => { const a = persona().lines?.[kind] || DEFAULT_LINES[kind]; return a[Math.floor(Math.random() * a.length)]; };
 
 function target(name, i = 1) {
   const e = E[name] || {}, o = {};
@@ -136,10 +232,14 @@ function target(name, i = 1) {
 const $ = (id) => document.getElementById(id);
 const el = {};
 ['body', 'eyes', 'eyeL', 'eyeR', 'shineL', 'shineR', 'shineL2', 'shineR2', 'lidTL', 'lidTR', 'lidBL', 'lidBR',
- 'browL', 'browR', 'mouth', 'mouthClipPath', 'teeth', 'tongue', 'blushL', 'blushR', 'fx'].forEach(k => el[k] = $(k));
+ 'browL', 'browR', 'mouth', 'mouthClipPath', 'teeth', 'tongue', 'blushL', 'blushR', 'fx', 'face',
+ 'halo', 'earL1', 'earL2', 'earR1', 'earR2', 'spiralL', 'spiralR', 'orb1', 'orb2', 'orb3', 'blurA', 'blurB'].forEach(k => el[k] = $(k));
 el.wrap = $('botWrap');
 const root = document.documentElement;
 const SVGNS = 'http://www.w3.org/2000/svg';
+// scrive un attributo solo se è cambiato: meno lavoro per il browser a ogni fotogramma
+function A(n, k, v) { const c = n._a || (n._a = {}); if (c[k] !== v) { c[k] = v; n.setAttribute(k, v); } }
+const n1 = (v) => Math.round(v * 10) / 10;
 
 /* ---------- face state ---------- */
 let base = 'neutro', baseI = 1;   // emozione della conversazione
@@ -148,14 +248,18 @@ let moodTimer = 0;
 let T = target('neutro');
 const cur = {}; const vel = {};
 for (const k of NUM_KEYS) { cur[k] = T[k]; vel[k] = 0; }
-let col = T.rgb.slice(), col2 = T.rgb2.slice();
-let blink = 0, blinkPhase = 0, nextBlink = performance.now() + 2500, doubleBlink = false;
-let talking = false, talk = 0, talkTarget = 0, lastFlap = 0;
-const gaze = { x: 0, y: 0, tx: 0, ty: 0 };
+let col = T.rgb.slice(), col2 = T.rgb2.slice(), lastGlow = '', lastGlow2 = '';
+const blk = { start: 0, dur: 180, amp: 1, next: performance.now() + 2500, double: false };
+let talking = false, talk = 0, talkW = 1, talkTarget = 0, lastFlap = 0;
+const gaze = { x: 0, y: 0, tx: 0, ty: 0, mx: 0, my: 0, mNext: 0 };
 let lastPointer = 0, saccade = { x: 0, y: 0, t: 0 };
 let sleeping = false, lastActivity = Date.now();
-let fxTimer = 0, yawnStart = -1e9, yawnAt = 0;
+let fxTimer = 0, yawnStart = -1e9, yawnAt = performance.now() + 9000;
 const micro = { bL: 0, bR: 0, as: 0, tBL: 0, tBR: 0, tAs: 0, next: 0, end: 0 };
+// fase della conversazione, mostrata da orecchie, alone e postura
+let phase = 'idle';
+const ph = { listen: 0, think: 0, speak: 0 };
+const micLvl = { v: 0 };
 
 function hex2rgb(h) { h = h.replace('#', ''); return [0, 2, 4].map(i => parseInt(h.substr(i, 2), 16)); }
 function mixRGB(a, b, k) { return a.map((v, i) => v + (b[i] - v) * k); }
@@ -171,20 +275,28 @@ function setMood(name, opts = {}) {
   const changed = name !== mood;
   mood = name; moodI = i;
   T = target(name, i);
-  $('moodLabel').textContent = E[name].label + (i < .5 ? ' (lieve)' : i > .9 && name !== 'neutro' ? '' : '');
+  if (persona().noFx && name !== 'stordito') T.fx = null;
+  $('moodLabel').textContent = E[name].label + (i < .5 ? ' (lieve)' : '');
   if (opts.temp) moodTimer = setTimeout(() => setMood(sleeping ? 'assonnato' : base, { i: sleeping ? 1 : baseI }), opts.temp);
   if (changed) {
     burstFx(T.fx);
     // piccola "anticipazione": un battito d'occhi al cambio di emozione
-    if (Math.random() < .6 && !blinkPhase) blinkPhase = performance.now();
+    if (Math.random() < .6) startBlink(performance.now());
     if (name === 'assonnato') yawnAt = performance.now() + 1500;
   }
+}
+function restMood() { const P = persona(); setMood(P.rest, { i: P.restI }); }
+function setPhase(p) {
+  if (phase === p) return;
+  phase = p;
+  document.body.classList.remove('st-listening', 'st-thinking', 'st-speaking');
+  if (p !== 'idle') document.body.classList.add('st-' + p);
 }
 
 /* ---------- drawing ---------- */
 function eyePath(cx, cy, w, h, lift) {
   const hw = w / 2, top = cy - h, bot = cy + h * (1 - 2 * lift);
-  return `M${cx - hw} ${cy} C${cx - hw} ${top} ${cx + hw} ${top} ${cx + hw} ${cy} C${cx + hw} ${bot} ${cx - hw} ${bot} ${cx - hw} ${cy}Z`;
+  return `M${n1(cx - hw)} ${n1(cy)} C${n1(cx - hw)} ${n1(top)} ${n1(cx + hw)} ${n1(top)} ${n1(cx + hw)} ${n1(cy)} C${n1(cx + hw)} ${n1(bot)} ${n1(cx - hw)} ${n1(bot)} ${n1(cx - hw)} ${n1(cy)}Z`;
 }
 function heartPath(cx, cy, s) {
   return `M${cx} ${cy + s * .9} C${cx - s * 1.7} ${cy - s * .2} ${cx - s * .75} ${cy - s * 1.35} ${cx} ${cy - s * .45} ` +
@@ -195,162 +307,287 @@ function star5(cx, cy, R, rot) {
   for (let i = 0; i < 10; i++) { const r = i % 2 ? R * .48 : R, a = -Math.PI / 2 + rot + i * Math.PI / 5; d += (i ? 'L' : 'M') + (cx + r * Math.cos(a)).toFixed(1) + ' ' + (cy + r * Math.sin(a)).toFixed(1); }
   return d + 'Z';
 }
+// occhi a spirale (stordito)
+function spiralPath(cx, cy, R, rot, dir) {
+  let d = '';
+  for (let i = 0; i <= 36; i++) { const f = i / 36, a = rot + dir * f * 2.6 * 2 * Math.PI, r = 2 + f * R; d += (i ? 'L' : 'M') + (cx + r * Math.cos(a)).toFixed(1) + ' ' + (cy + r * Math.sin(a)).toFixed(1); }
+  return d;
+}
 function browPath(cx, cy, angle, arch, side) {
   const half = 28, xi = cx - side * half, xo = cx + side * half;
   const yi = cy + angle, yo = cy - angle * .45;
-  return `M${xo} ${yo} Q${cx} ${(yi + yo) / 2 - arch} ${xi} ${yi}`;
+  return `M${n1(xo)} ${n1(yo)} Q${n1(cx)} ${n1((yi + yo) / 2 - arch)} ${n1(xi)} ${n1(yi)}`;
 }
 
 const EYE_Y = 196, LX = 150, RX = 250, MY = 262;
 function drawEye(side, cx, w, h, lift, lt, la, lb, ox, oy, b, t) {
   const L = side < 0;
   const eye = L ? el.eyeL : el.eyeR, s1 = L ? el.shineL : el.shineR, s2 = L ? el.shineL2 : el.shineR2;
-  const lidT = L ? el.lidTL : el.lidTR, lidB = L ? el.lidBL : el.lidBR;
+  const lidT = L ? el.lidTL : el.lidTR, lidB = L ? el.lidBL : el.lidBR, sp = L ? el.spiralL : el.spiralR;
   const X = cx + ox, Y = EYE_Y + oy;
   const special = clamp(Math.max(cur.heart, cur.star), 0, 1);
+  const sw = clamp(cur.swirl, 0, 1);
   h = Math.max(2, h * (1 - .25 * b));
-  if (cur.heart > .5) eye.setAttribute('d', heartPath(X, Y, 30 * clamp((cur.heart - .5) * 2, 0, 1) * (1 + Math.sin(t * 7) * .08)));
-  else if (cur.star > .5) eye.setAttribute('d', star5(X, Y, 34 * clamp((cur.star - .5) * 2, 0, 1) * (1 + Math.sin(t * 5) * .06), Math.sin(t * 2) * .15));
-  else eye.setAttribute('d', eyePath(X, Y, w, h * (1 - special * 2), lift));
+  if (cur.heart > .5) A(eye, 'd', heartPath(X, Y, 30 * clamp((cur.heart - .5) * 2, 0, 1) * (1 + Math.sin(t * 7) * .08)));
+  else if (cur.star > .5) A(eye, 'd', star5(X, Y, 34 * clamp((cur.star - .5) * 2, 0, 1) * (1 + Math.sin(t * 5) * .06), Math.sin(t * 2) * .15));
+  else A(eye, 'd', eyePath(X, Y, w * (1 - sw * .85), h * (1 - special * 2) * (1 - sw * .85), lift));
+  // spirale che gira
+  if (sw > .04) { A(sp, 'd', spiralPath(X, Y - h * .1, 24 * sw, t * 7 * side, side)); A(sp, 'opacity', n1(sw)); }
+  else A(sp, 'opacity', 0);
 
   const top = Y - h, bot = Y + h * (1 - 2 * lift), span = Math.max(4, bot - top);
-  const cover = clamp(Math.max(lt * (1 - special), b), 0, 1);
+  const cover = clamp(Math.max(lt * (1 - special) * (1 - sw), b), 0, 1);
   const yc = top - 2 + cover * (span + 4);
   const sl = Math.tan(la * Math.PI / 180) * (L ? 1 : -1);
   const dip = Math.min(22, h * .55) * clamp(cover * 3, 0, 1);
-  lidT.setAttribute('d', `M${X - w} ${yc - sl * w} Q${X} ${yc + dip} ${X + w} ${yc + sl * w} L${X + w} ${top - 300} L${X - w} ${top - 300}Z`);
-  const lbc = clamp(lb * (1 - special), 0, .9) * (1 - b);
+  A(lidT, 'd', `M${n1(X - w)} ${n1(yc - sl * w)} Q${n1(X)} ${n1(yc + dip)} ${n1(X + w)} ${n1(yc + sl * w)} L${n1(X + w)} ${n1(top - 300)} L${n1(X - w)} ${n1(top - 300)}Z`);
+  const lbc = clamp(lb * (1 - special) * (1 - sw), 0, .9) * (1 - b);
   const yb = bot + 2 - lbc * (span + 2);
-  lidB.setAttribute('d', `M${X - w} ${bot + 300} L${X - w} ${yb} Q${X} ${yb - lbc * h * .8} ${X + w} ${yb} L${X + w} ${bot + 300}Z`);
+  A(lidB, 'd', `M${n1(X - w)} ${n1(bot + 300)} L${n1(X - w)} ${n1(yb)} Q${n1(X)} ${n1(yb - lbc * h * .8)} ${n1(X + w)} ${n1(yb)} L${n1(X + w)} ${n1(bot + 300)}Z`);
 
   const visible = (yb - yc) / span;
-  const on = visible > .38 && lift < .45 && special < .3 ? 1 : 0;
-  s1.setAttribute('cx', X + w * .16 + ox * .25); s1.setAttribute('cy', Math.max(top + h * .5, yc + 9));
-  s1.setAttribute('r', 6.5 * cur.shine); s1.setAttribute('opacity', on * .9);
-  s2.setAttribute('cx', X - w * .14); s2.setAttribute('cy', Math.min(Y + h * .38, yb - 7));
-  s2.setAttribute('r', 3 * cur.shine); s2.setAttribute('opacity', on * (cur.shine > 1.2 ? .8 : .45));
+  const on = visible > .38 && lift < .45 && special < .3 && sw < .3 ? 1 : 0;
+  A(s1, 'cx', n1(X + w * .16 + ox * .25)); A(s1, 'cy', n1(Math.max(top + h * .5, yc + 9)));
+  A(s1, 'r', n1(6.5 * cur.shine)); A(s1, 'opacity', on * .9);
+  A(s2, 'cx', n1(X - w * .14)); A(s2, 'cy', n1(Math.min(Y + h * .38, yb - 7)));
+  A(s2, 'r', n1(3 * cur.shine)); A(s2, 'opacity', on * (cur.shine > 1.2 ? .8 : .45));
+}
+
+/* battito di ciglia irregolare: intervalli casuali "a coda lunga", a volte doppio o a metà,
+   più raro quando ascolta con attenzione, più frequente quando parla; l'occhio destro segue di pochi ms */
+function startBlink(now, amp = 1) {
+  if (blk.start && now - blk.start < blk.dur) return;
+  blk.start = now; blk.amp = amp;
+  blk.dur = (persona().blinkSlow || mood === 'assonnato' ? 280 : 150) + Math.random() * 90;
+}
+function blinkAt(now) {
+  if (!blk.start) return 0;
+  const p = (now - blk.start) / blk.dur;
+  if (p < 0) return 0;
+  if (p >= 1) return 0;
+  // chiusura veloce, riapertura più lenta
+  return blk.amp * (p < .35 ? Math.sin(p / .35 * Math.PI / 2) : p < .5 ? 1 : 1 - ((p - .5) / .5) ** .8);
+}
+function nextBlinkDelay() {
+  const m = phase === 'listening' ? 3600 : talking ? 1700 : 2600;
+  return 700 + Math.min(9000, -Math.log(1 - Math.random()) * m);
+}
+
+/* ---------- lip-sync: forme della bocca (visemi) dal testo ---------- */
+const VIS = { a: [1, 1.05], à: [1, 1.05], e: [.62, 1.12], è: [.7, 1.12], é: [.6, 1.12], i: [.36, 1.2], ì: [.36, 1.2], í: [.36, 1.2], y: [.36, 1.15],
+  o: [.76, .72], ò: [.8, .72], ó: [.76, .72], u: [.44, .55], ù: [.44, .55], ú: [.44, .55],
+  m: [0, .95], b: [0, .95], p: [0, .95], f: [.12, 1.05], v: [.12, 1.05] };
+function viseme(ch) {
+  ch = ch.toLowerCase();
+  if (VIS[ch]) return VIS[ch];
+  if (/\s/.test(ch)) return [.06, 1];
+  if (/[.,;:!?…\-—]/.test(ch)) return [0, 1];
+  return /\p{L}/u.test(ch) ? [.26, 1] : [.1, 1];
+}
+let lip = { tl: null, t0: 0, clock: 'perf', k: 0 };
+const CPS = 14.5;   // caratteri al secondo del parlato a velocità 1
+function lipFromText(text, from, rate) {
+  const per = 1 / (CPS * Math.max(.4, rate)), tl = []; let t = 0;
+  for (let k = from; k < text.length; k++) {
+    const ch = text[k], [o, w] = viseme(ch);
+    const d = /[.!?…]/.test(ch) ? per * 4 : /[,;:]/.test(ch) ? per * 2.5 : per;
+    tl.push({ s: t, e: t + d, o, w }); t += d;
+  }
+  lip = { tl, t0: performance.now() / 1000, clock: 'perf', k: 0 };
+}
+function lipFromAlign(al, t0) {
+  const ch = al.characters || [], s = al.character_start_times_seconds || [], e = al.character_end_times_seconds || [];
+  const tl = ch.map((c, k) => { const [o, w] = viseme(c); return { s: s[k], e: e[k], o, w }; });
+  lip = { tl, t0, clock: 'audio', k: 0 };
+}
+function lipSample() {
+  if (!lip.tl || !lip.tl.length) return null;
+  const now = lip.clock === 'audio' && actx ? actx.currentTime : performance.now() / 1000;
+  const t = now - lip.t0, tl = lip.tl;
+  let k = lip.k;
+  while (k < tl.length - 1 && tl[k].e <= t) k++;
+  lip.k = k;
+  const v = tl[k];
+  if (t < tl[0].s - .03 || t > tl[tl.length - 1].e + .08) return { o: 0, w: 1 };
+  // anticipa leggermente il visema successivo (coarticolazione)
+  const nx = tl[k + 1], f = nx ? clamp((t - v.s) / Math.max(.01, v.e - v.s), 0, 1) : 0;
+  return f > .6 && nx ? { o: lerp(v.o, nx.o, (f - .6) * 1.5), w: lerp(v.w, nx.w, (f - .6) * 1.5) } : v;
+}
+
+/* qualità adattiva: se il telefono non regge i 60 fps alleggerisce il bagliore */
+const perf = { n: 0, sum: 0, level: 2 };
+function lowerQuality() {
+  perf.level--;
+  if (perf.level === 1) { A(el.blurA, 'stdDeviation', 3); A(el.blurB, 'stdDeviation', 8); }
+  else if (perf.level === 0) { A(el.blurA, 'stdDeviation', 3); A(el.blurB, 'stdDeviation', 0); }
 }
 
 let lastFrame = 0;
 function render(now) {
+  requestAnimationFrame(render);
   const t = now / 1000;
-  const dt = clamp((now - (lastFrame || now)) / 1000, 0, .05); lastFrame = now;
-  motionStep(dt, t);
-  // molle: le espressioni arrivano con un leggero rimbalzo, come i muscoli
-  for (const k of NUM_KEYS) { vel[k] = vel[k] * .72 + (T[k] - cur[k]) * .09; cur[k] += vel[k]; }
-  cur.heart = clamp(cur.heart, 0, 1); cur.star = clamp(cur.star, 0, 1);
-  col = col.map((v, i) => lerp(v, T.rgb[i], .07)); col2 = col2.map((v, i) => lerp(v, T.rgb2[i], .07));
-  root.style.setProperty('--glow', rgb(col)); root.style.setProperty('--glow2', rgb(col2));
-
-  // battito di ciglia (a volte doppio)
-  if (!sleeping && now > nextBlink && !blinkPhase) blinkPhase = now;
-  if (blinkPhase) {
-    const p = (now - blinkPhase) / 190;
-    blink = p < .4 ? p / .4 : p < .55 ? 1 : Math.max(0, 1 - (p - .55) / .45);
-    if (p >= 1) {
-      blink = 0; blinkPhase = 0;
-      if (!doubleBlink && Math.random() < .18) { doubleBlink = true; nextBlink = now + 120; }
-      else { doubleBlink = false; nextBlink = now + 1800 + Math.random() * 4500; }
-    }
+  const rawDt = (now - (lastFrame || now)) / 1000; lastFrame = now;
+  const dt = clamp(rawDt, 0, .05), s60 = dt * 60;
+  const K = (k) => 1 - Math.pow(1 - k, s60);   // lerp indipendente dal refresh (60/90/120 Hz)
+  if (rawDt > 0 && rawDt < .25 && perf.level > 0) {
+    perf.sum += rawDt; perf.n++;
+    if (perf.n >= 150) { if (perf.sum / perf.n > 1 / 42) lowerQuality(); perf.n = perf.sum = 0; }
   }
+  motionStep(dt, t);
+  // molle: le espressioni arrivano con un leggero rimbalzo, come i muscoli (passo fisso, stabile a ogni refresh)
+  const steps = Math.max(1, Math.ceil(s60 / 1.25)), h = s60 / steps, damp = Math.pow(.72, h);
+  for (let st = 0; st < steps; st++) for (const k of NUM_KEYS) { vel[k] = vel[k] * damp + (T[k] - cur[k]) * .09 * h; cur[k] += vel[k] * h; }
+  cur.heart = clamp(cur.heart, 0, 1); cur.star = clamp(cur.star, 0, 1);
+  const kc = K(.07);
+  col = col.map((v, i) => lerp(v, T.rgb[i], kc)); col2 = col2.map((v, i) => lerp(v, T.rgb2[i], kc));
+  const g1 = rgb(col), g2 = rgb(col2);
+  if (g1 !== lastGlow) { root.style.setProperty('--glow', g1); lastGlow = g1; }
+  if (g2 !== lastGlow2) { root.style.setProperty('--glow2', g2); lastGlow2 = g2; }
 
-  // micro-espressioni
+  // fase (ascolto / elaborazione / parlato) con transizioni morbide
+  const kp = K(.12);
+  ph.listen = lerp(ph.listen, phase === 'listening' ? 1 : 0, kp);
+  ph.think = lerp(ph.think, phase === 'thinking' ? 1 : 0, kp);
+  ph.speak = lerp(ph.speak, talking ? 1 : 0, kp);
+  micLvl.v = Math.max(0, micLvl.v - dt * 1.6);
+
+  // battito di ciglia
+  if (!sleeping && now > blk.next && !(blk.start && now - blk.start < blk.dur)) {
+    startBlink(now, Math.random() < .1 ? .55 + Math.random() * .3 : 1);
+    if (!blk.double && Math.random() < .16) { blk.double = true; blk.next = now + blk.dur + 70 + Math.random() * 60; }
+    else { blk.double = false; blk.next = now + nextBlinkDelay(); }
+  }
+  const blinkL = blinkAt(now), blinkR = blinkAt(now - 14);
+
+  // micro-espressioni: sopracciglia che guizzano, angolo della bocca, più frequenti mentre parla
   if (now > micro.next && !sleeping) {
     const r = Math.random();
     micro.tBL = r < .35 ? -(3 + Math.random() * 6) : 0;
     micro.tBR = r < .2 ? micro.tBL : (r > .35 && r < .6 ? -(3 + Math.random() * 6) : 0);
     micro.tAs = r > .6 && r < .85 ? (Math.random() - .5) * 9 : 0;
-    micro.next = now + (talking ? 700 + Math.random() * 1300 : 2500 + Math.random() * 4500);
-    micro.end = now + 350 + Math.random() * 500;
+    micro.next = now + (talking ? 600 + Math.random() * 1200 : phase === 'listening' ? 1800 + Math.random() * 2500 : 2500 + Math.random() * 4500);
+    micro.end = now + 250 + Math.random() * 500;
   }
   if (now > micro.end) micro.tBL = micro.tBR = micro.tAs = 0;
-  micro.bL = lerp(micro.bL, micro.tBL, .18); micro.bR = lerp(micro.bR, micro.tBR, .18); micro.as = lerp(micro.as, micro.tAs, .12);
+  micro.bL = lerp(micro.bL, micro.tBL, K(.2)); micro.bR = lerp(micro.bR, micro.tBR, K(.2)); micro.as = lerp(micro.as, micro.tAs, K(.12));
 
-  // sbadiglio
-  if ((mood === 'assonnato' || sleeping) && now > yawnAt) { yawnStart = now; yawnAt = now + 8000 + Math.random() * 7000; }
-  const yp = (now - yawnStart) / 2600, yawn = yp > 0 && yp < 1 && (mood === 'assonnato' || sleeping) ? Math.sin(Math.PI * yp) ** 1.5 : 0;
+  // sbadiglio (anche spontaneo per la personalità pigra)
+  const lazy = persona().yawn && !talking && phase === 'idle';
+  if ((mood === 'assonnato' || sleeping || lazy) && now > yawnAt && !talking && phase !== 'listening') { yawnStart = now; yawnAt = now + (lazy ? 9000 + Math.random() * 9000 : 8000 + Math.random() * 7000); }
+  const yp = (now - yawnStart) / 2600, yawn = yp > 0 && yp < 1 ? Math.sin(Math.PI * yp) ** 1.5 : 0;
 
   // risata
   const lau = cur.laugh > .05 ? Math.abs(Math.sin(t * 12.5)) * cur.laugh : 0;
 
-  // sguardo
+  // sguardo: saccadi rapide + fissazioni + micro-saccadi; quando ascolta ti guarda
   if (now - lastPointer > 2500) {
     if (now > saccade.t) {
-      const quick = mood === 'pensieroso' || mood === 'preoccupato';
-      saccade = { x: (Math.random() - .5) * .8, y: (Math.random() - .5) * .5, t: now + (quick ? 500 : 900) + Math.random() * (quick ? 900 : 2400) };
+      const quick = mood === 'pensieroso' || mood === 'preoccupato' || phase === 'thinking';
+      const atYou = phase === 'listening' || (talking && Math.random() < .6);
+      const nx = atYou ? (Math.random() - .5) * .25 : (Math.random() - .5) * .9, ny = atYou ? (Math.random() - .5) * .2 : (Math.random() - .5) * .55;
+      if (Math.hypot(nx - saccade.x, ny - saccade.y) > .55 && Math.random() < .3) startBlink(now);   // si sbatte spesso le palpebre nei grandi spostamenti
+      saccade = { x: nx, y: ny, t: now + (quick ? 450 : 800) + Math.random() * (quick ? 900 : 2600) };
     }
     gaze.tx = saccade.x; gaze.ty = saccade.y;
   }
-  // movimento del telefono: gli occhi ti cercano (guardano in su se inclini indietro) e compensano le rotazioni
+  if (now > gaze.mNext) { gaze.mx = (Math.random() - .5) * .06; gaze.my = (Math.random() - .5) * .05; gaze.mNext = now + 220 + Math.random() * 600; }
+  // movimento del telefono: gli occhi ti cercano e compensano le rotazioni
   const dz = mot.dizzy, dzx = dz ? Math.cos(t * 9) * .7 * dz : 0, dzy = dz ? Math.sin(t * 9) * .5 * dz : 0;
-  const gx = clamp(gaze.tx + cur.gx + mot.vorX + mot.px * .25 + dzx, -1, 1), gy = clamp(gaze.ty + cur.gy - mot.py * .6 + mot.vorY + dzy, -1, 1);
-  gaze.x = lerp(gaze.x, gx, dz > .1 ? .3 : .14); gaze.y = lerp(gaze.y, gy, dz > .1 ? .3 : .14);
+  const gx = clamp(gaze.tx + gaze.mx + cur.gx + mot.vorX + mot.px * .25 + dzx, -1, 1), gy = clamp(gaze.ty + gaze.my + cur.gy - mot.py * .6 + mot.vorY + dzy, -1, 1);
+  const ks = K(dz > .1 ? .3 : now - lastPointer < 2500 ? .2 : .32);
+  gaze.x = lerp(gaze.x, gx, ks); gaze.y = lerp(gaze.y, gy, ks);
   const ox = gaze.x * 16, oy = gaze.y * 12;
   // parallasse: i tratti scivolano verso il lato più basso, ognuno con la sua profondità
   const ppx = mot.px * 9, ppy = mot.py * 6, turn = mot.px * .07;
   const breath = 1 + Math.sin(t * 1.3) * .015;
 
   // occhi + palpebre
-  const sleepLid = sleeping ? .97 : 0;
-  const bl = Math.max(blink, sleepLid, yawn * .75, mot.faceDown ? .97 : 0);
-  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, bl, t);
-  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, bl, t);
+  const lidExtra = Math.max(sleeping ? .97 : 0, yawn * .75, mot.faceDown ? .97 : 0);
+  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra), t);
+  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
 
-  // sopracciglia: si muovono anche con l'enfasi del parlato
+  // sopracciglia: si muovono con l'enfasi del parlato e si alzano quando ascolta
   const emph = talking ? talk * 4 : 0;
   const bob2 = Math.sin(t * 3) * 1;
-  const by = (v, m) => EYE_Y + v + oy * .4 + ppy * 1.4 + bob2 + m - emph - yawn * 10 - lau * 3;
-  el.browL.setAttribute('d', browPath(LX + ox * .5 + ppx * 1.4, by(cur.byL, micro.bL), cur.bal, cur.barc, -1));
-  el.browR.setAttribute('d', browPath(RX + ox * .5 + ppx * 1.4, by(cur.byR, micro.bR), cur.bar, cur.barc, 1));
-  const bo = clamp(Math.max(cur.bo, (Math.abs(micro.bL) + Math.abs(micro.bR)) / 10, yawn * .6, talking ? talk * .35 : 0), 0, 1);
-  el.browL.style.opacity = el.browR.style.opacity = bo;
+  const by = (v, m) => EYE_Y + v + oy * .4 + ppy * 1.4 + bob2 + m - emph - yawn * 10 - lau * 3 - ph.listen * 3;
+  A(el.browL, 'd', browPath(LX + ox * .5 + ppx * 1.4, by(cur.byL, micro.bL), cur.bal, cur.barc, -1));
+  A(el.browR, 'd', browPath(RX + ox * .5 + ppx * 1.4, by(cur.byR, micro.bR), cur.bar, cur.barc, 1));
+  const bo = clamp(Math.max(cur.bo, (Math.abs(micro.bL) + Math.abs(micro.bR)) / 10, yawn * .6, talking ? talk * .35 : 0, ph.listen * .45), 0, 1);
+  A(el.browL, 'opacity', n1(bo)); A(el.browR, 'opacity', n1(bo));
 
-  // bocca
-  if (talking && curSrc && analyser) { talkTarget = audioLevel(); }
-  else if (talking) { if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; } }
-  else talkTarget = 0;
-  talk = lerp(talk, talkTarget, .35);
-  const mw = Math.max(16, cur.mW + talk * 8 - yawn * 14), hw = mw / 2;
-  const mx = 200 + ox * .6 + ppx * .7, my = MY + cur.mY + oy * .5 + ppy * .7;
+  // bocca: visemi dal testo (o dai tempi esatti di ElevenLabs) + volume reale dell'audio
+  let tw = 1;
+  if (talking) {
+    const v = lipSample(), lvl = curSrc && analyser ? audioLevel() : -1;
+    if (v) { talkTarget = v.o; tw = v.w; if (lvl >= 0) talkTarget *= lvl < .03 ? .15 : .5 + .7 * lvl; }
+    else if (lvl >= 0) talkTarget = lvl;
+    else if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; }
+  } else talkTarget = 0;
+  talk = lerp(talk, talkTarget, K(.5)); talkW = lerp(talkW, tw, K(.4));
+  const shapeK = clamp(talk * 1.6, 0, 1);
+  const mw = Math.max(16, (cur.mW + talk * 8 - yawn * 14) * (1 + (talkW - 1) * shapeK * .75)), hw = mw / 2;
+  const mx = 200 + ox * .6 + ppx * .7, my = MY + cur.mY + oy * .5 + ppy * .7 - ph.listen * 1.5;
   const open = Math.max(0, cur.mO + talk * 24 + yawn * 46 + lau * 12 + (sleeping ? Math.sin(t * 1.4) * 3 + 3 : 0));
   const c = cur.mC - yawn * cur.mC, w = cur.wv * Math.sin(t * 4), as = cur.mAs + micro.as;
   const yL = my + as * .3, yR = my - as, cy = my + c * .9;
   const lift = open * (.45 - clamp(c / 60, 0, .3));
-  const up = `M${mx - hw} ${yL} C${mx - hw / 3} ${cy - w - lift} ${mx + hw / 3} ${cy + w - lift} ${mx + hw} ${yR}`;
-  const lo = ` C${mx + hw / 3} ${cy + open * 1.3 + w} ${mx - hw / 3} ${cy + open * 1.3 - w} ${mx - hw} ${yL}Z`;
-  el.mouth.setAttribute('d', up + (open > 1 ? lo : ''));
-  el.mouthClipPath.setAttribute('d', up + lo);
-  el.mouth.style.setProperty('--mouth-fill', open > 1 ? clamp(open / 14, 0, 1) * .3 : 0);
+  const up = `M${n1(mx - hw)} ${n1(yL)} C${n1(mx - hw / 3)} ${n1(cy - w - lift)} ${n1(mx + hw / 3)} ${n1(cy + w - lift)} ${n1(mx + hw)} ${n1(yR)}`;
+  const lo = ` C${n1(mx + hw / 3)} ${n1(cy + open * 1.3 + w)} ${n1(mx - hw / 3)} ${n1(cy + open * 1.3 - w)} ${n1(mx - hw)} ${n1(yL)}Z`;
+  A(el.mouth, 'd', up + (open > 1 ? lo : ''));
+  A(el.mouthClipPath, 'd', up + lo);
+  el.mouth.style.setProperty('--mouth-fill', open > 1 ? n1(clamp(open / 14, 0, 1) * .3) : 0);
   // denti e lingua dentro la bocca
   const d = Math.min(open * .38, 7), sx = .8;
-  el.teeth.setAttribute('d', `M${mx - hw * sx} ${yL + d} C${mx - hw / 3} ${cy - w - lift + d} ${mx + hw / 3} ${cy + w - lift + d} ${mx + hw * sx} ${yR + d}`);
-  el.teeth.setAttribute('stroke-width', clamp(open * .38, 0, 8));
-  el.teeth.setAttribute('opacity', open > 8 ? cur.teeth * clamp((open - 8) / 10, 0, 1) * .9 : 0);
+  A(el.teeth, 'd', `M${n1(mx - hw * sx)} ${n1(yL + d)} C${n1(mx - hw / 3)} ${n1(cy - w - lift + d)} ${n1(mx + hw / 3)} ${n1(cy + w - lift + d)} ${n1(mx + hw * sx)} ${n1(yR + d)}`);
+  A(el.teeth, 'stroke-width', n1(clamp(open * .38, 0, 8)));
+  A(el.teeth, 'opacity', open > 8 ? n1(cur.teeth * clamp((open - 8) / 10, 0, 1) * .9) : 0);
   const lowMid = my + .75 * (c * .9 + open * 1.3);
-  el.tongue.setAttribute('cx', mx + w * .2); el.tongue.setAttribute('cy', lowMid - open * .12);
-  el.tongue.setAttribute('rx', hw * .45); el.tongue.setAttribute('ry', Math.max(0, open * .32));
-  el.tongue.setAttribute('opacity', open > 10 ? clamp(cur.tongue, 0, 1) * .85 : 0);
+  A(el.tongue, 'cx', n1(mx + w * .2)); A(el.tongue, 'cy', n1(lowMid - open * .12));
+  A(el.tongue, 'rx', n1(hw * .45)); A(el.tongue, 'ry', n1(Math.max(0, open * .32)));
+  A(el.tongue, 'opacity', open > 10 ? n1(clamp(cur.tongue, 0, 1) * .85) : 0);
 
-  // guance
+  // guance: gradiente radiale che sfuma a zero sui bordi
   const blush = cur.blush * (.85 + Math.sin(t * 2) * .15);
-  const bcy = 240 - cur.lb * 10;
-  el.blushL.setAttribute('opacity', blush * .7); el.blushR.setAttribute('opacity', blush * .7);
-  el.blushL.setAttribute('cy', bcy + ppy * .8); el.blushR.setAttribute('cy', bcy + ppy * .8);
-  el.blushL.setAttribute('cx', 118 + ppx * .8); el.blushR.setAttribute('cx', 282 + ppx * .8);
+  const bcy = 242 - cur.lb * 10 + ppy * .8;
+  A(el.blushL, 'opacity', n1(blush)); A(el.blushR, 'opacity', n1(blush));
+  A(el.blushL, 'cy', n1(bcy)); A(el.blushR, 'cy', n1(bcy));
+  A(el.blushL, 'cx', n1(116 + ppx * .8)); A(el.blushR, 'cx', n1(284 + ppx * .8));
 
-  // corpo: fluttuazione, inclinazione, tremore, risata
-  const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5;
+  // orecchie "a onde": si alzano quando ascolta e pulsano con la tua voce
+  const lv = micLvl.v, L1 = ph.listen;
+  for (const side of [-1, 1]) {
+    const e1 = side < 0 ? el.earL1 : el.earR1, e2 = side < 0 ? el.earL2 : el.earR2;
+    const x0 = 200 + side * (102 + L1 * 6) + ox * .3 + ppx * 1.2, y0 = EYE_Y + 2 + oy * .3 + ppy * 1.1 - L1 * 4;
+    const r1 = 11 + lv * 3, r2 = 20 + lv * 6, x1 = x0 + side * (2 + lv * 3), x2 = x0 + side * (11 + lv * 7);
+    A(e1, 'd', `M${n1(x1)} ${n1(y0 - r1)} Q${n1(x1 + side * r1 * .8)} ${n1(y0)} ${n1(x1)} ${n1(y0 + r1)}`);
+    A(e2, 'd', `M${n1(x2)} ${n1(y0 - r2)} Q${n1(x2 + side * r2 * .8)} ${n1(y0)} ${n1(x2)} ${n1(y0 + r2)}`);
+    A(e1, 'opacity', n1(L1 * (.55 + lv * .45)));
+    A(e2, 'opacity', n1(L1 * (.2 + lv * .7) * (.75 + .25 * Math.sin(t * 5))));
+  }
+  // alone: più intenso quando ascolta, respira quando pensa, pulsa con la voce quando parla
+  const halo = .1 + L1 * (.16 + lv * .22) + ph.think * (.12 + .1 * Math.sin(t * 3.2)) + ph.speak * talk * .3;
+  A(el.halo, 'opacity', n1(clamp(halo, 0, .7) * 100) / 100);
+  A(el.halo, 'cx', n1(200 - ppx * .6)); A(el.halo, 'cy', n1(225 - ppy * .6));
+  // puntini che orbitano sopra la testa mentre elabora
+  const th = ph.think;
+  [el.orb1, el.orb2, el.orb3].forEach((o, i) => {
+    const a = t * 3.4 + i * 2.094, front = (Math.sin(a) + 1) / 2;
+    A(o, 'cx', n1(200 + Math.cos(a) * 34 + ppx)); A(o, 'cy', n1(128 + Math.sin(a) * 8 + ppy));
+    A(o, 'r', n1(3 + front * 2)); A(o, 'opacity', n1(th * (.35 + .65 * front)));
+  });
+
+  // corpo: fluttuazione, inclinazione, tremore, risata, postura di ascolto
+  const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5 - L1 * 3 - (talking ? talk * 1.5 : 0);
   const sx2 = cur.shake > .05 ? (Math.random() - .5) * cur.shake * 3 : 0;
-  const rot = cur.tilt + gaze.x * 2 + (sleeping ? Math.sin(t * .8) * 3 + 4 : 0) + yawn * -4 + mot.rot + (dz ? Math.sin(t * 5) * 7 * dz : 0);
-  const scx = 1 + mot.sq * .6 + mot.zoom, scy = 1 - mot.sq + mot.zoom;
-  el.body.setAttribute('transform', `translate(${(sx2 + mot.bx).toFixed(2)} ${(fy + mot.by).toFixed(2)}) rotate(${rot.toFixed(2)} 200 220)` +
-    (mot.on ? ` translate(200 220) scale(${scx.toFixed(4)} ${scy.toFixed(4)}) translate(-200 -220)` : ''));
+  const rot = cur.tilt + gaze.x * 2 + L1 * 3 + (sleeping ? Math.sin(t * .8) * 3 + 4 : 0) + yawn * -4 + mot.rot + (dz ? Math.sin(t * 5) * 7 * dz : 0);
+  const lean = L1 * .03;
+  const scx = 1 + mot.sq * .6 + mot.zoom + lean, scy = 1 - mot.sq + mot.zoom + lean;
+  A(el.body, 'transform', `translate(${(sx2 + mot.bx).toFixed(2)} ${(fy + mot.by).toFixed(2)}) rotate(${rot.toFixed(2)} 200 220)` +
+    (Math.abs(scx - 1) > .001 || Math.abs(scy - 1) > .001 ? ` translate(200 220) scale(${scx.toFixed(4)} ${scy.toFixed(4)}) translate(-200 -220)` : ''));
 
   // effetti ambientali
   if (T.fx && now > fxTimer) { spawnFx(T.fx); fxTimer = now + (T.fx === 'heart' || T.fx === 'sparkle' ? 650 : 1300) / Math.max(.5, moodI); }
   if (sleeping && now > fxTimer) { spawnFx('zzz'); fxTimer = now + 1300; }
-
-  requestAnimationFrame(render);
 }
 
 /* ---------- effects ---------- */
@@ -373,6 +610,7 @@ function spawnFx(kind) {
     case 'exclaim': { const n = mk('text', { x: rnd(300, 330), y: 90, fill: g, 'font-size': 50, 'font-weight': 700, 'font-family': 'Fredoka, sans-serif' }, 'fx-float'); n.textContent = '!'; break; }
     case 'sparkle': mk('path', { d: starPath(rnd(60, 340), rnd(50, 340), rnd(8, 16)), fill: '#fff4a8' }, 'fx-pulse'); break;
     case 'anger': mk('path', { d: angerPath(rnd(300, 330), rnd(86, 110)), fill: 'none', stroke: '#ff3b3b', 'stroke-width': 6, 'stroke-linecap': 'round' }, 'fx-pulse'); break;
+    case 'puff': for (let k = 0; k < 3; k++) mk('circle', { cx: rnd(236, 262) + k * 9, cy: MY - 4 + rnd(-4, 4), r: rnd(5, 9), fill: '#e8e4ff', opacity: .7 }, 'fx-float'); break;
     case 'dots': { const n = mk('circle', { cx: rnd(300, 340), cy: rnd(70, 100), r: rnd(5, 9), fill: g }, 'fx-float'); break; }
   }
 }
@@ -388,10 +626,9 @@ const angerPath = (x, y) => `M${x - 14} ${y - 4} Q${x - 4} ${y - 4} ${x - 4} ${y
     pts = Array.from({ length: Math.round(innerWidth * innerHeight / 9000) }, () => ({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.6 * d + .3, p: Math.random() * 6, s: .2 + Math.random() * .5 })); };
   size(); addEventListener('resize', size);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const draw = (now) => { ctx.clearRect(0, 0, W, H); const t = now / 1000;
+  const draw = (now) => { requestAnimationFrame(draw); if (document.body.classList.contains('fs')) return; ctx.clearRect(0, 0, W, H); const t = now / 1000;
     for (const p of pts) { ctx.globalAlpha = .25 + .55 * (0.5 + 0.5 * Math.sin(t * p.s * 2 + p.p)); ctx.fillStyle = '#d8d0ff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
-      if (!reduce) { p.y -= p.s * .15; if (p.y < 0) p.y = H; } }
-    requestAnimationFrame(draw); };
+      if (!reduce) { p.y -= p.s * .15; if (p.y < 0) p.y = H; } } };
   requestAnimationFrame(draw);
 })();
 
@@ -410,15 +647,24 @@ function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add
 const thinkingEl = $('thinking');
 
 /* ---------- activity / sleep ---------- */
+let lastReplyEnd = 0;
 function activity() {
   lastActivity = Date.now();
-  if (sleeping) { sleeping = false; setMood('sorpreso', { temp: 1400 }); }
+  if (sleeping) {
+    sleeping = false; setMood('sorpreso', { temp: 1400 });
+    if (mic.want && convMode()) { mic.lastSpeech = Date.now(); scheduleRelisten(); }   // si risveglia e torna ad ascoltare
+  }
 }
 setInterval(() => {
-  if (busy || talking || listening) { lastActivity = Date.now(); return; }
-  const idle = Date.now() - lastActivity;
+  const nowMs = Date.now();
+  // in conversazione continua: dopo 5 minuti senza sentire nessuno si appisola (un tocco o un movimento lo risveglia)
+  if (listening && !heard.trim() && nowMs - mic.lastSpeech > 300000) { abortListening(); sleeping = true; setMood('assonnato', { temp: 1e9 }); return; }
+  if (busy || talking || listening || reacting) { lastActivity = nowMs; return; }
+  const idle = nowMs - lastActivity;
   if (!sleeping && idle > 150000) { sleeping = true; setMood('assonnato', { temp: 1e9 }); }
   else if (!sleeping && idle > 70000 && mood !== 'assonnato') setMood('assonnato', { temp: 80000 });
+  // finita la risposta, dopo un po' torna all'espressione tipica della sua personalità
+  else if (!sleeping && lastReplyEnd && nowMs - lastReplyEnd > 15000 && phase === 'idle') { lastReplyEnd = 0; restMood(); }
 }, 3000);
 
 /* ---------- pointer interaction ---------- */
@@ -429,11 +675,10 @@ addEventListener('pointermove', (e) => {
   lastPointer = performance.now();
 }, { passive: true });
 
-const POKES = ['Ehi! Mi fai il solletico!', 'Ehi ciao!', 'Sì? Sono qui!', 'Ih ih!', 'Bip bop!'];
 let taps = [], holdTimer = 0, held = false;
 el.wrap.addEventListener('pointerdown', (e) => {
   activity(); held = false;
-  holdTimer = setTimeout(() => { held = true; setMood('innamorato', { temp: 3500 }); if (!busy && !talking) showBubble('Mmmh… le coccole sono il mio aggiornamento preferito.'); navigator.vibrate?.(30); }, 650);
+  holdTimer = setTimeout(() => { held = true; setMood(S.personality === 'roast' ? 'imbarazzato' : 'innamorato', { temp: 3500 }); if (!busy && !talking) showBubble(S.personality === 'roast' ? 'Ok, ok… le coccole non mi dispiacciono. Non dirlo a nessuno.' : 'Mmmh… le coccole sono il mio aggiornamento preferito.'); navigator.vibrate?.(30); }, 650);
 });
 const endPress = () => {
   clearTimeout(holdTimer);
@@ -443,7 +688,7 @@ const endPress = () => {
   navigator.vibrate?.(12);
   if (taps.length >= 6) { setMood('arrabbiato', { temp: 2600 }); if (!busy && !talking) showBubble('Ehi! Basta, mi giro i circuiti!'); taps = []; }
   else if (taps.length >= 3) { setMood('confuso', { temp: 1600 }); }
-  else { setMood(Math.random() < .5 ? 'sorpreso' : 'felice', { temp: 1500 }); if (!busy && !talking && Math.random() < .5) showBubble(POKES[Math.floor(Math.random() * POKES.length)]); }
+  else { setMood(Math.random() < .5 ? 'sorpreso' : 'felice', { temp: 1500 }); if (!busy && !talking && Math.random() < .5) showBubble(pickLine('poke')); }
 };
 el.wrap.addEventListener('pointerup', endPress);
 document.querySelector('.stage').addEventListener('pointerup', (e) => { if (document.body.classList.contains('fs') && !el.wrap.contains(e.target)) endPress(); });
@@ -456,28 +701,43 @@ el.wrap.addEventListener('contextmenu', e => e.preventDefault());
    - gravità: il volto tende a restare dritto quando ruoti il telefono, e i tratti "scivolano" verso il basso
    - parallasse: inclinando il telefono, occhi, sopracciglia e bocca si spostano a profondità diverse (effetto 3D)
    - riflesso vestibolo-oculare: se giri il telefono, gli occhi restano puntati su di te e poi si riallineano
-   - reazioni: colpetto → sorpreso, scossone → spaventato, giravolte → stordito, caduta → paura,
-     a faccia in giù chiude gli occhi, a testa in giù si diverte */
+   - reazioni: colpetto → sorpreso, scuotimento o giravolte → stordito (occhi a spirale), caduta → paura,
+     inclinato oltre ~55° / capovolto / schermo verso il basso → perplesso, piega la testa e te lo dice,
+     a faccia in giù chiude gli occhi. Le frasi cambiano con la personalità. */
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const mot = {
   on: false, has: false, asked: false, last: 0,
   g: [0, 9.8, 0], lin: [0, 0, 0], rate: [0, 0, 0],
   roll: 0, pitch: 0, baseRoll: 0, basePitch: null, tx: 0, ty: 0,
   px: 0, py: 0, bx: 0, by: 0, vx: 0, vy: 0, rot: 0, vrot: 0, sq: 0, vsq: 0, zoom: 0,
-  vorX: 0, vorY: 0, dizzy: 0, spin: 0,
-  above: false, pk: [0, 0, 0], peaks: [], fallT: 0, downT: 0, upT: 0, faceDown: false, upsideDone: false,
+  vorX: 0, vorY: 0, dizzy: 0, spin: 0, htilt: 0, tiltDir: 0,
+  above: false, pk: [0, 0, 0], peaks: [], fallT: 0, downT: 0, faceDown: false,
+  tiltT: 0, tiltDone: false, lastTilt: 0,
   lastAct: 0, lastReact: 0, lastShake: 0
 };
+// disponibilità dei sensori, verificata sui dati reali (alcuni telefoni hanno l'evento ma non il giroscopio)
+const sens = { acc: null, gyro: null, timer: 0 };
+function updateSensorHint() {
+  const o = $('motionOut'); if (!o) return;
+  if (!S.motion) { o.className = 'hint'; o.textContent = 'Sensori di movimento disattivati.'; return; }
+  if (!window.DeviceMotionEvent) { o.className = 'hint bad'; o.textContent = 'Questo browser non dà accesso ai sensori di movimento.'; return; }
+  if (sens.acc == null) { o.className = 'hint'; o.textContent = IOS && !mot.has ? 'Tocca lo schermo per consentire l\'accesso ai sensori.' : 'Verifico i sensori…'; return; }
+  if (!sens.acc) { o.className = 'hint bad'; o.textContent = 'Nessun accelerometro attivo su questo dispositivo: le reazioni ai movimenti sono spente.'; return; }
+  o.className = 'hint ok';
+  o.textContent = 'Accelerometro attivo · giroscopio ' + (sens.gyro ? 'attivo.' : 'non disponibile (niente reazione alle giravolte).');
+}
 const scrAngle = () => ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
 function toScreen(x, y) { const a = scrAngle(), c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
-const canReact = (now, gap = 1500) => now - mot.lastReact > gap && !listening;
-function motionBubble(txt) { if (!busy && !talking && !listening) showBubble(txt); }
+const canReact = (now, gap = 1500) => now - mot.lastReact > gap;
 
 function onMotion(e) {
   const ag = e.accelerationIncludingGravity;
   if (!ag || ag.x == null) return;
   const now = performance.now();
-  const dt = clamp((now - (mot.last || now - 16)) / 1000, .001, .1); mot.last = now; mot.has = true;
+  const dt = clamp((now - (mot.last || now - 16)) / 1000, .001, .1); mot.last = now;
+  const rr = e.rotationRate;
+  if (!mot.has) { mot.has = true; sens.acc = true; sens.gyro = !!(rr && rr.alpha != null); clearTimeout(sens.timer); updateSensorHint(); }
+  else if (!sens.gyro && rr && rr.alpha != null) { sens.gyro = true; updateSensorHint(); }
   const sg = IOS ? -1 : 1;   // Safari su iOS riporta l'accelerazione con il segno opposto
   const [x, y] = toScreen(ag.x * sg, ag.y * sg), z = ag.z * sg;
   const kg = 1 - Math.exp(-dt / .12);
@@ -485,7 +745,6 @@ function onMotion(e) {
   const la = e.acceleration;
   if (la && la.x != null) { const [lx, ly] = toScreen(la.x * sg, la.y * sg); mot.lin = [lx, ly, la.z * sg]; }
   else mot.lin = [x - mot.g[0], y - mot.g[1], z - mot.g[2]];
-  const rr = e.rotationRate;
   if (rr && rr.alpha != null) { const [rx, ry] = toScreen(rr.beta || 0, rr.gamma || 0); mot.rate = [rx, ry, rr.alpha || 0]; }
 
   // orientamento
@@ -496,7 +755,7 @@ function onMotion(e) {
   if (mot.basePitch == null) mot.basePitch = mot.pitch;
   const kb = 1 - Math.exp(-dt / 3.5);                               // la posizione "normale" si adatta lentamente
   mot.basePitch += (mot.pitch - mot.basePitch) * kb;
-  mot.baseRoll += (clamp(mot.roll, -60, 60) - mot.baseRoll) * kb;
+  mot.baseRoll += (clamp(mot.roll, -40, 40) - mot.baseRoll) * kb;
   mot.tx = clamp((mot.roll - mot.baseRoll) / 28, -1, 1);
   mot.ty = clamp((mot.pitch - mot.basePitch) / 28, -1, 1);
 
@@ -515,14 +774,14 @@ function detectGestures(now, dt, raw) {
   // muovere il telefono conta come "presenza": lo sveglia se dorme
   if ((m > 1.6 || rm > 50) && now - mot.lastAct > 1000) { mot.lastAct = now; if (!mot.faceDown) activity(); }
 
-  // giravolte → stordito
+  // giravolte (giroscopio) → stordito, occhi a spirale
   mot.spin = mot.spin * Math.exp(-dt / 1.4) + rm * dt;
   if (mot.spin > 300 && canReact(now, 2500)) {
     mot.spin = 0; mot.dizzy = 1; mot.lastReact = now;
-    setMood('confuso', { temp: 3800 }); motionBubble('Wooo… mi gira tutto!');
+    react('stordito', pickLine('spin'), 3800);
   }
 
-  // picchi di accelerazione: colpetto o scossone
+  // picchi di accelerazione: colpetto o scuotimento
   // un nuovo picco conta se si torna sotto soglia o se la direzione si inverte (scuotimento avanti-indietro)
   const flip = mot.above && m > 12 && (lx * mot.pk[0] + ly * mot.pk[1] + lz * mot.pk[2]) < 0;
   if (m > 12 && (!mot.above || flip)) {
@@ -530,10 +789,10 @@ function detectGestures(now, dt, raw) {
     mot.peaks = mot.peaks.filter(t => now - t < 1200); mot.peaks.push(now);
     if (mot.peaks.length >= 4) {
       mot.peaks = [];
-      if (now - mot.lastShake > 2500) {
-        mot.lastReact = mot.lastShake = now; mot.dizzy = Math.max(mot.dizzy, .7);
-        setMood('spaventato', { temp: 2600 }); navigator.vibrate?.([20, 40, 20]);
-        motionBubble(['Ehi! Piano, piano!', 'Aiuto, terremoto!', 'Mi si scuotono i circuiti!'][Math.floor(Math.random() * 3)]);
+      if (now - mot.lastShake > 3000) {
+        mot.lastReact = mot.lastShake = now; mot.dizzy = 1;
+        navigator.vibrate?.([20, 40, 20]);
+        react('stordito', pickLine('shake'), 4000);
       }
     } else if (canReact(now, 1800) && !busy && !talking) {
       mot.lastReact = now; setMood('sorpreso', { temp: 900 });
@@ -544,7 +803,7 @@ function detectGestures(now, dt, raw) {
   if (raw < 3.5) mot.fallT += dt; else mot.fallT = 0;
   if (mot.fallT > .12 && canReact(now, 1200)) {
     mot.lastReact = now; mot.fallT = -1;
-    setMood('spaventato', { temp: 2400 }); spawnFx('exclaim'); motionBubble('Aaah! Prendimi!');
+    spawnFx('exclaim'); react('spaventato', pickLine('fall'), 2400);
   }
 
   // a faccia in giù chiude gli occhi
@@ -554,14 +813,21 @@ function detectGestures(now, dt, raw) {
     if (mot.faceDown) { mot.faceDown = false; activity(); setMood('sorpreso', { temp: 1200 }); }
   }
 
-  // a testa in giù
-  if (mot.g[1] < -6 && Math.abs(mot.g[2]) < 6) {
-    mot.upT += dt;
-    if (mot.upT > .8 && !mot.upsideDone && canReact(now)) {
-      mot.upsideDone = true; mot.lastReact = now;
-      setMood('divertito', { temp: 2600 }); motionBubble('Wiii! Il mondo è sottosopra!');
-    }
-  } else if (mot.g[1] > 2) { mot.upT = 0; mot.upsideDone = false; }
+  // inclinazione eccessiva: di lato oltre ~55°, capovolto, o schermo girato verso il basso
+  const side = Math.hypot(mot.g[0], mot.g[1]) > 4 && Math.abs(mot.roll) > 55;
+  const away = mot.pitch < -40 && mot.pitch > -78;
+  const tilted = (side || away) && !mot.faceDown;
+  mot.tiltDir = side ? Math.sign(mot.roll) : 0;
+  if (tilted) mot.tiltT += dt;
+  else if (Math.abs(mot.roll) < 30 && mot.pitch > -25) {
+    if (mot.tiltDone && canReact(now, 800)) setMood('sollevato', { temp: 1400 });
+    mot.tiltT = 0; mot.tiltDone = false;
+  }
+  if (mot.tiltT > .9 && !mot.tiltDone && now - mot.lastTilt > 6000 && canReact(now)) {
+    mot.tiltDone = true; mot.lastTilt = mot.lastReact = now;
+    const kind = side ? (Math.abs(mot.roll) > 135 ? 'upside' : 'tilt') : 'back';
+    react('confuso', pickLine(kind), 3500);
+  }
 }
 
 // fisica del volto, chiamata a ogni fotogramma
@@ -577,32 +843,43 @@ function motionStep(dt, t) {
   mot.vx += (-K * mot.bx - C * mot.vx - ax * G) * dt;
   mot.vy += (-K * mot.by - C * mot.vy + ay * G) * dt;
   mot.bx = clamp(mot.bx + mot.vx * dt, -30, 30); mot.by = clamp(mot.by + mot.vy * dt, -30, 30);
-  // resta dritto rispetto alla gravità (in parte), con inerzia sulle rotazioni rapide
+  // resta dritto rispetto alla gravità (in parte), con inerzia sulle rotazioni rapide;
+  // se il telefono è molto inclinato piega la testa per cercare di vederti dritto
   const upright = Math.abs(mot.pitch) < 70 ? 1 : 0;
-  const target = -clamp(mot.roll, -40, 40) * .35 * upright;
+  mot.htilt = lerp(mot.htilt, mot.tiltT > .4 ? -mot.tiltDir * 12 : 0, 1 - Math.exp(-dt / .35));
+  const target = -clamp(mot.roll, -40, 40) * .35 * upright + mot.htilt;
   mot.vrot += (-60 * (mot.rot - target) - 6.5 * mot.vrot + mot.rate[2] * 1.4) * dt;
-  mot.rot = clamp(mot.rot + mot.vrot * dt, -30, 30);
+  mot.rot = clamp(mot.rot + mot.vrot * dt, -32, 32);
   // schiacciamento e allungamento su accelerazioni verticali
   const sqT = clamp(ay * .016, -.14, .14);
   mot.vsq += (-140 * (mot.sq - sqT) - 9 * mot.vsq) * dt;
   mot.sq = clamp(mot.sq + mot.vsq * dt, -.2, .2);
-  mot.zoom = lerp(mot.zoom, clamp(-az * .012, -.1, .1), .2);
+  mot.zoom = lerp(mot.zoom, clamp(-az * .012, -.1, .1), 1 - Math.exp(-dt / .08));
 }
 
 async function startMotion(gesture) {
-  if (!S.motion || !window.DeviceMotionEvent) return;
-  if (!mot.on) { addEventListener('devicemotion', onMotion); mot.on = true; }
+  if (!S.motion || !window.DeviceMotionEvent) { updateSensorHint(); return; }
+  if (!mot.on) {
+    addEventListener('devicemotion', onMotion); mot.on = true;
+    // se entro qualche secondo non arriva nessun dato, i sensori non ci sono (o sono bloccati)
+    clearTimeout(sens.timer);
+    sens.timer = setTimeout(() => { if (!mot.has && !(IOS && !mot.asked)) { sens.acc = false; sens.gyro = false; updateSensorHint(); } }, 3000);
+  }
   // iOS (e alcuni browser recenti): i dati arrivano solo dopo il consenso, chiesto con un tocco
   const DM = window.DeviceMotionEvent;
   if (gesture && !mot.has && !mot.asked && typeof DM.requestPermission === 'function') {
     mot.asked = true;
-    try { if (await DM.requestPermission() !== 'granted') toast('Senza il permesso ai sensori di movimento non posso sentire come mi muovi.'); }
-    catch { mot.asked = false; }
+    try {
+      if (await DM.requestPermission() !== 'granted') { sens.acc = false; toast('Senza il permesso ai sensori di movimento non posso sentire come mi muovi.'); }
+      else { clearTimeout(sens.timer); sens.timer = setTimeout(() => { if (!mot.has) { sens.acc = false; updateSensorHint(); } }, 3000); }
+    } catch { mot.asked = false; }
+    updateSensorHint();
   }
 }
 function stopMotion() {
-  removeEventListener('devicemotion', onMotion);
-  Object.assign(mot, { on: false, has: false, lin: [0, 0, 0], rate: [0, 0, 0], tx: 0, ty: 0, vorX: 0, vorY: 0, faceDown: false, basePitch: null });
+  removeEventListener('devicemotion', onMotion); clearTimeout(sens.timer);
+  Object.assign(mot, { on: false, has: false, lin: [0, 0, 0], rate: [0, 0, 0], tx: 0, ty: 0, vorX: 0, vorY: 0, faceDown: false, basePitch: null, tiltT: 0, htilt: 0 });
+  sens.acc = sens.gyro = null; updateSensorHint();
 }
 const motionGesture = () => { if (!mot.has && !mot.asked) startMotion(true); };
 addEventListener('click', motionGesture, true);
@@ -614,15 +891,18 @@ const LEN = {
   normale: { rule: 'rispondi in 2-3 frasi brevi e parlate.', tokens: 320 },
   lunga:   { rule: 'puoi usare fino a un paragrafo, sempre in tono parlato.', tokens: 650 }
 };
-const maxTok = () => (LEN[S.replyLen] || LEN.breve).tokens;
+const lenCfg = () => LEN[persona().len || S.replyLen] || LEN.breve;
+const maxTok = () => lenCfg().tokens;
 function systemPrompt() {
-  return `Ti chiami ${S.name}. ${S.persona}\n\n` +
+  const P = persona(), extra = (S.persona || '').trim();
+  const who = S.personality === 'custom' ? (extra || DEFAULT_PERSONA) : P.prompt + (extra ? `\nIstruzioni aggiuntive dell'utente: ${extra}` : '');
+  return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e parli in italiano in modo naturale.\nIL TUO CARATTERE: ${who}\n\n` +
     `ESPRESSIONI (obbligatorio): hai un volto molto espressivo comandato da tag.\n` +
     `- Inizia SEMPRE la risposta con [emo:NOME:INTENSITÀ]. NOME è uno tra: ${MODEL_EMOS.join(', ')}. ` +
     `INTENSITÀ va da 0.2 (appena accennata) a 1 (fortissima). Esempio: [emo:curioso:0.6]\n` +
-    `- Usa le sfumature: scegli l'emozione più precisa (divertito se ridi, scettico se dubiti, commosso se sei toccato, malizioso se scherzi, sollevato, deluso, infastidito…) e dosa l'intensità in modo realistico.\n` +
+    `- Scegli l'emozione più precisa e coerente con il tuo carattere, e dosa l'intensità in modo realistico.\n` +
     `- Quando il tuo sentimento cambia durante la risposta, inserisci un nuovo tag prima della frase (es. "[emo:sorpreso:0.8] Davvero? [emo:felice:0.7] Che bello!").\n` +
-    `- La risposta verrà letta ad alta voce: ${LEN[S.replyLen]?.rule || LEN.breve.rule} Niente markdown, elenchi, emoji o codice.`;
+    `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
 const ANTH_BASE = 'https://api.anthropic.com/v1', GEM_BASE = 'https://generativelanguage.googleapis.com/v1beta';
@@ -637,20 +917,55 @@ function oaiHeaders() {
 function needKey() {
   if ((PRESETS[S.preset]?.key || S.kind !== 'openai') && !S.key.trim()) throw new Error(`Manca la chiave API di ${PRESETS[S.preset]?.label || 'questo fornitore'}. Inseriscila nelle impostazioni.`);
 }
-// invia e, se il modello rifiuta un parametro, riprova una volta senza
-async function postAdaptive(url, headers, body, fixes) {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
-    if (res.status === 400 && attempt < 2) {
+// apre in anticipo la connessione (DNS + TLS) verso il fornitore: la prima risposta arriva prima
+function preconnect() {
+  const urls = [S.kind === 'anthropic' ? (baseUrl() || ANTH_BASE) : S.kind === 'gemini' ? (baseUrl() || GEM_BASE) : baseUrl()];
+  if (S.tts && S.engine === 'eleven') urls.push('https://api.elevenlabs.io');
+  for (const u of urls) {
+    try {
+      const o = new URL(u).origin;
+      if (document.querySelector(`link[rel=preconnect][href="${o}"]`)) continue;
+      const l = document.createElement('link'); l.rel = 'preconnect'; l.href = o; l.crossOrigin = 'anonymous'; document.head.appendChild(l);
+    } catch {}
+  }
+}
+// invia e, se il modello rifiuta un parametro, riprova senza. Restituisce la risposta (già controllata)
+async function postAdaptive(url, headers, body, fixes, signal) {
+  for (let attempt = 0; ; attempt++) {
+    const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal });
+    if (res.status === 400 && attempt < 4) {
       let d = null; try { d = await res.clone().json(); } catch {}
       const msg = JSON.stringify(d || '').toLowerCase();
       const fix = fixes.find(f => f.test(msg, body));
       if (fix) { fix.apply(body); continue; }
     }
-    return readJson(res);
+    if (!res.ok) await readJson(res);   // lancia l'errore con un messaggio leggibile
+    return res;
   }
 }
-async function callLLM(messages) {
+const isSSE = (res) => !!res.body && /event-stream/.test(res.headers.get('content-type') || '');
+async function* sseData(res) {
+  const reader = res.body.getReader(), dec = new TextDecoder(); let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).replace(/\r$/, ''); buf = buf.slice(i + 1);
+      if (line.startsWith('data:')) yield line.slice(5).trim();
+    }
+  }
+  if (buf.startsWith('data:')) yield buf.slice(5).trim();
+}
+const parseJ = (d) => { try { return JSON.parse(d); } catch { return null; } };
+
+/* callLLM: con onDelta la risposta arriva in streaming (pezzo per pezzo) così Kairos inizia a parlare
+   dopo la prima frase, senza aspettare la fine; senza onDelta fa una richiesta normale */
+async function callLLM(messages, opt = {}) {
+  const { onDelta = null, signal } = opt, stream = !!onDelta;
+  let full = '';
+  const emit = (t) => { if (t) { full += t; onDelta?.(t); } };
   const sys = systemPrompt();
   const model = (S.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
@@ -658,10 +973,21 @@ async function callLLM(messages) {
   const base = baseUrl();
   if (S.kind === 'anthropic') {
     const body = { model, max_tokens: maxTok(), temperature: Math.min(1, +S.temp), system: sys, messages };
-    const data = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
+    if (stream) body.stream = true;
+    const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
       { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } }
-    ]);
-    return (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+    ], signal);
+    if (isSSE(res)) {
+      for await (const d of sseData(res)) {
+        const j = parseJ(d); if (!j) continue;
+        if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
+        else if (j.type === 'error') throw new Error(j.error?.message || 'errore del fornitore');
+      }
+      return full;
+    }
+    const data = await readJson(res);
+    emit((data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''));
+    return full;
   }
   if (S.kind === 'gemini') {
     const gen = { temperature: +S.temp, maxOutputTokens: maxTok() };
@@ -673,14 +999,21 @@ async function callLLM(messages) {
       contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })),
       generationConfig: gen
     };
-    const data = await postAdaptive(`${base || GEM_BASE}/models/${encodeURIComponent(model.replace(/^models\//, ''))}:generateContent`,
-      { 'content-type': 'application/json', 'x-goog-api-key': S.key.trim() }, body, [
-        { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } }
-      ]);
-    const cand = data.candidates?.[0];
-    const txt = (cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join('');
-    if (!txt && cand?.finishReason === 'SAFETY') throw new Error('Gemini ha bloccato la risposta per i filtri di sicurezza.');
-    return txt;
+    const mid = encodeURIComponent(model.replace(/^models\//, ''));
+    const url = `${base || GEM_BASE}/models/${mid}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
+    const res = await postAdaptive(url, { 'content-type': 'application/json', 'x-goog-api-key': S.key.trim() }, body, [
+      { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } }
+    ], signal);
+    const take = (data) => {
+      const cand = data?.candidates?.[0];
+      emit((cand?.content?.parts || []).filter(p => !p.thought).map(p => p.text || '').join(''));
+      if (!full && cand?.finishReason === 'SAFETY') throw new Error('Gemini ha bloccato la risposta per i filtri di sicurezza.');
+      if (data?.error) throw new Error(data.error.message || 'errore del fornitore');
+    };
+    if (isSSE(res)) { for await (const d of sseData(res)) take(parseJ(d)); return full; }
+    const data = await readJson(res);
+    if (Array.isArray(data)) data.forEach(take); else take(data);
+    return full;
   }
   // compatibile OpenAI
   if (!base) throw new Error('Imposta l\'URL base nelle impostazioni (Avanzate).');
@@ -690,15 +1023,34 @@ async function callLLM(messages) {
   if (official) body.max_completion_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
   else body.max_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
   if (!reasoning) body.temperature = +S.temp;
-  const data = await postAdaptive(`${base}/chat/completions`, oaiHeaders(), body, [
+  // meno "ragionamento" = risposta molto più rapida (va bene per una chiacchierata)
+  if (official && reasoning) body.reasoning_effort = /gpt-5/.test(model) ? 'minimal' : 'low';
+  if (stream) body.stream = true;
+  const res = await postAdaptive(`${base}/chat/completions`, oaiHeaders(), body, [
+    { test: (m, b) => /reasoning/.test(m) && 'reasoning_effort' in b, apply: b => { if (b.reasoning_effort === 'minimal') b.reasoning_effort = 'low'; else delete b.reasoning_effort; } },
     { test: (m, b) => /max_tokens/.test(m) && 'max_tokens' in b, apply: b => { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; } },
     { test: (m, b) => /max_completion_tokens/.test(m) && 'max_completion_tokens' in b, apply: b => { b.max_tokens = b.max_completion_tokens; delete b.max_completion_tokens; } },
-    { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } }
-  ]);
-  const msg = data.choices?.[0]?.message;
-  const content = Array.isArray(msg?.content) ? msg.content.map(p => p.text || '').join('') : (msg?.content || '');
-  if (!content && data.choices?.[0]?.finish_reason === 'length') throw new Error('Il modello ha finito i token prima di rispondere: prova un modello non "reasoning" o risposte più lunghe.');
-  return content;
+    { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } },
+    { test: (m, b) => /stream/.test(m) && b.stream, apply: b => { delete b.stream; } }
+  ], signal);
+  const part = (c) => Array.isArray(c) ? c.map(p => p.text || '').join('') : (c || '');
+  if (isSSE(res)) {
+    let finish = null;
+    for await (const d of sseData(res)) {
+      if (d === '[DONE]') break;
+      const j = parseJ(d); if (!j) continue;
+      if (j.error) throw new Error(j.error.message || 'errore del fornitore');
+      const ch = j.choices?.[0];
+      emit(part(ch?.delta?.content));
+      if (ch?.finish_reason) finish = ch.finish_reason;
+    }
+    if (!full && finish === 'length') throw new Error('Il modello ha finito i token prima di rispondere: prova un modello non "reasoning" o risposte più lunghe.');
+    return full;
+  }
+  const data = await readJson(res);
+  emit(part(data.choices?.[0]?.message?.content));
+  if (!full && data.choices?.[0]?.finish_reason === 'length') throw new Error('Il modello ha finito i token prima di rispondere: prova un modello non "reasoning" o risposte più lunghe.');
+  return full;
 }
 
 /* ---------- elenco modelli ---------- */
@@ -784,6 +1136,43 @@ function guessEmo(t) {
   return 'neutro';
 }
 
+/* segmentatore in streaming: riceve il testo a pezzi e consegna frasi complete con la loro emozione,
+   così la prima frase può essere detta mentre il modello sta ancora scrivendo il resto */
+function makeSegmenter(emit) {
+  const TAG = /^\[(?:emo|emozione|emotion)\s*[:=]\s*([a-zàèéìòù]+)(?:\s*[:,\s]\s*([\d.,]+%?))?\s*\]/i;
+  let buf = '', emo = null, inten = 1, count = 0;
+  const out = (txt) => {
+    const clean = txt.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim();
+    if (!clean || !/[\p{L}\p{N}]/u.test(clean)) return;
+    emit({ emo: emo || guessEmo(clean), i: emo ? inten : .7, text: clean }); count++;
+  };
+  function pump(final) {
+    for (;;) {
+      buf = buf.replace(/^\s+/, '');
+      if (!buf) return;
+      if (buf[0] === '[') {
+        const close = buf.indexOf(']');
+        if (close < 0) { if (final || buf.length > 60) { buf = buf.slice(1); continue; } return; }
+        const m = TAG.exec(buf.slice(0, close + 1));
+        if (m) { const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[2]); } }
+        buf = buf.slice(close + 1); continue;
+      }
+      const tagAt = buf.indexOf('['), region = tagAt < 0 ? buf : buf.slice(0, tagAt);
+      const re = /[.!?…]+["»”')]*(?=\s)|\n/g; let m, cut = -1;
+      while ((m = re.exec(region))) { const end = m.index + m[0].length; if (end > 1) { cut = end; break; } }
+      if (cut < 0) {
+        if (tagAt >= 0) cut = tagAt;
+        else if (final) cut = buf.length;
+        else if (!count && region.length > 70 && region.lastIndexOf(', ') > 25) cut = region.lastIndexOf(', ') + 1;   // la prima frase lunga parte alla virgola
+        else if (region.length > 180) { const c = region.lastIndexOf(' ', 160); cut = c > 40 ? c + 1 : region.length; }
+        else return;
+      }
+      out(buf.slice(0, cut)); buf = buf.slice(cut);
+    }
+  }
+  return { feed(t) { buf += t; pump(false); }, flush() { pump(true); }, get count() { return count; } };
+}
+
 /* ---------- voice ---------- */
 const synth = window.speechSynthesis;
 let voices = [];
@@ -803,74 +1192,239 @@ function pickVoice() {
 }
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
-function speakSegments(segs) {
-  if (S.tts && S.engine === 'eleven' && S.elKey && S.elVoice) {
-    const chars = segs.reduce((a, s) => a + s.text.length, 0);
-    if (!S.elCap || usedToday() + chars <= S.elCap) return speakEleven(segs);
-    toast('Limite giornaliero ElevenLabs raggiunto: uso la voce del dispositivo.');
-  }
-  return speakBrowser(segs);
-}
-function speakBrowser(segs) {
+let cancelCur = null;   // interrompe ciò che sta suonando ora
+const ttsRate = () => clamp(+S.rate * (persona().rate || 1), .5, 2);
+const ttsPitch = () => clamp(+S.pitch * (persona().pitch || 1), .3, 2);
+
+// una frase con la voce del dispositivo; risolve con true se è stata davvero pronunciata
+function speakOne(text, onStart) {
   return new Promise((resolve) => {
-    if (!S.tts || !synth) { resolve(false); return; }
-    synth.cancel();
-    const parts = [];
-    segs.forEach(s => (s.text.match(/[^.!?…]+[.!?…]*\s*/g) || [s.text]).forEach(p => parts.push({ emo: s.emo, i: s.i, text: p.trim() })));
-    if (!parts.length) { resolve(true); return; }
-    const voice = pickVoice(); let shown = '';
-    let watchdog;
-    const done = () => { clearTimeout(watchdog); talking = false; resolve(true); };
-    parts.forEach((p, i) => {
-      const u = new SpeechSynthesisUtterance(p.text);
-      u.lang = S.lang || 'it-IT'; if (voice) u.voice = voice;
-      u.rate = +S.rate; u.pitch = +S.pitch;
-      u.onstart = () => { talking = true; if (p.emo !== mood || p.i !== moodI) setMood(p.emo, { i: p.i }); shown += (shown ? ' ' : '') + p.text; showBubble(shown); bubble.scrollTop = 1e6;
-        clearTimeout(watchdog); watchdog = setTimeout(done, 20000); };
-      u.onboundary = () => { talkTarget = 1; lastFlap = performance.now(); };
-      u.onend = () => { if (i === parts.length - 1) done(); };
-      u.onerror = () => { if (i === parts.length - 1) done(); };
-      synth.speak(u);
-    });
-    watchdog = setTimeout(() => { if (!talking) { synth.cancel(); resolve(false); } }, 4000);
+    if (!synth) { resolve(false); return; }
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = S.lang || 'it-IT'; const voice = pickVoice(); if (voice) u.voice = voice;
+    const rate = ttsRate(); u.rate = rate; u.pitch = ttsPitch();
+    let started = false, fin = false, wd = 0;
+    const end = (ok) => { if (fin) return; fin = true; clearTimeout(wd); if (cancelCur === stop) cancelCur = null; talking = false; lip.tl = null; resolve(ok); };
+    const stop = () => end(started);
+    cancelCur = stop;
+    u.onstart = () => {
+      if (fin) return;
+      started = true; talking = true; onStart(); lipFromText(text, 0, rate);
+      // alcuni browser non chiamano mai onend: rete di sicurezza basata sulla durata stimata
+      clearTimeout(wd); wd = setTimeout(() => { synth.cancel(); end(true); }, 3000 + text.length * 110 / rate);
+    };
+    u.onboundary = (e) => { if (started && (e.name === 'word' || !e.name) && e.charIndex != null) lipFromText(text, e.charIndex, rate); };
+    u.onend = () => end(true);
+    u.onerror = () => end(started);
+    wd = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, 3500);
+    synth.speak(u);
+    if (synth.paused) synth.resume();   // Chrome a volte resta in pausa
+  });
+}
+// senza voce: il testo compare come se lo stesse scrivendo, con la bocca che si muove
+function typeOne(full, from) {
+  return new Promise((res) => {
+    let i = from; talking = true; bubble.hidden = false; bubble.classList.remove('error');
+    const fin = () => { clearInterval(typeTimer); talking = false; if (cancelCur === fin) cancelCur = null; res(); };
+    cancelCur = fin;
+    clearInterval(typeTimer);
+    typeTimer = setInterval(() => { i += 2; bubble.textContent = full.slice(0, i); bubble.scrollTop = 1e6; if (i >= full.length) fin(); }, 30);
   });
 }
 
-async function typeSegments(segs) {
-  let shown = '';
-  for (const s of segs) {
-    if (s.emo !== mood || s.i !== moodI) setMood(s.emo, { i: s.i });
-    talking = true;
-    const prev = shown; shown += (shown ? ' ' : '') + s.text;
-    await new Promise(res => { let i = prev.length; clearInterval(typeTimer); bubble.hidden = false; bubble.classList.remove('error');
-      typeTimer = setInterval(() => { i += 2; bubble.textContent = shown.slice(0, i); bubble.scrollTop = 1e6; if (i >= shown.length) { clearInterval(typeTimer); res(); } }, 30); });
-    talking = false;
-    await new Promise(r => setTimeout(r, 250));
+/* coda di parlato: le frasi entrano man mano che arrivano dal modello ed escono in ordine.
+   Con ElevenLabs l'audio di ogni frase viene richiesto subito (in parallelo) e suonato in ordine. */
+function makeSpeaker(opts = {}) {
+  const gen = speakGen, q = [];
+  let closed = false, running = false, finished = false, shown = '', resolveDone, ttsBroken = false, elFailed = false;
+  const done = new Promise(r => resolveDone = r);
+  const alive = () => gen === speakGen;
+  const finish = () => { if (finished) return; finished = true; talking = false; resolveDone(); };
+  const useEleven = () => S.tts && S.engine === 'eleven' && S.elKey && S.elVoice && !elFailed;
+  function begin(it) {
+    if (it.started) return; it.started = true;
+    opts.onFirst?.(); opts.onFirst = null;
+    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
+    setPhase('speaking');
+    shown += (shown ? ' ' : '') + it.text;
+    if (opts.bubble !== false) { showBubble(shown); bubble.scrollTop = 1e6; }
   }
-}
-
-/* speech recognition */
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let rec = null, listening = false, heard = '';
-const micBtn = $('btnMic'), input = $('input');
-function startListening() {
-  if (!SR) { toast('Il riconoscimento vocale non è disponibile in questo browser (prova Chrome o Safari).'); return; }
-  if (listening) return;
-  stopSpeech();
-  rec = new SR(); rec.lang = S.lang || 'it-IT'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
-  heard = '';
-  rec.onstart = () => { listening = true; micBtn.classList.add('on'); setMood('ascolto', { temp: 1e9 }); youSaid.textContent = 'Ti ascolto…'; };
-  rec.onresult = (e) => { let txt = ''; for (const r of e.results) txt += r[0].transcript; heard = txt; youSaid.textContent = txt; activity(); };
-  rec.onerror = (e) => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') toast('Permesso microfono negato.'); else if (e.error !== 'no-speech' && e.error !== 'aborted') toast('Microfono: ' + e.error); };
-  rec.onend = () => {
-    listening = false; micBtn.classList.remove('on');
-    if (heard.trim()) send(heard.trim());
-    else { setMood(base); if (youSaid.textContent === 'Ti ascolto…') youSaid.textContent = ''; }
+  async function play(it) {
+    if (it.job) {
+      const r = await it.job;
+      if (!alive()) return;
+      if (!r.err) {
+        begin(it); talking = true;
+        await playAudio(r, gen);
+        talking = false;
+        return;
+      }
+      if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); }
+    }
+    if (S.tts && synth && !ttsBroken) {
+      const ok = await speakOne(it.text, () => begin(it));
+      if (ok || !alive()) return;
+      ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
+    }
+    const from = shown.length;
+    it.started = true; opts.onFirst?.(); opts.onFirst = null;
+    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp }); setPhase('speaking');
+    shown += (shown ? ' ' : '') + it.text;
+    if (opts.bubble !== false) await typeOne(shown, from);
+    else { talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
+    if (alive()) await new Promise(r => setTimeout(r, 120));
+  }
+  async function run() {
+    if (running) return; running = true;
+    while (q.length && alive()) await play(q.shift());
+    running = false;
+    if (!alive() || closed) finish();
+  }
+  return {
+    push(seg) {
+      if (!alive() || finished) return;
+      const it = { ...seg };
+      if (useEleven()) {
+        if (S.elCap && usedToday() + it.text.length > S.elCap) { if (!elFailed) toast('Limite giornaliero ElevenLabs raggiunto: uso la voce del dispositivo.'); elFailed = true; }
+        else it.job = elevenAudio(it.text, it.emo, it.i).catch(err => ({ err }));
+      }
+      q.push(it); run();
+    },
+    close() { closed = true; if (!running) finish(); },
+    done,
+    get spoke() { return !!shown; }
   };
-  try { rec.start(); } catch { listening = false; }
 }
-micBtn.addEventListener('click', () => { activity(); if (listening) rec?.stop(); else startListening(); });
+// riproduce frasi già pronte (reazioni, prove voce)
+function speakSegments(segs, opts = {}) {
+  const spk = makeSpeaker(opts);
+  segs.forEach(s => spk.push(s)); spk.close();
+  return spk.done;
+}
 
+/* ---------- microfono: ascolto robusto con riattivazione automatica ----------
+   - ogni sessione di riconoscimento ha un numero: gli eventi delle sessioni vecchie vengono ignorati
+   - fine del parlato rilevata in fretta (fine discorso + breve silenzio) per rispondere subito
+   - sorveglianza: se il riconoscimento si blocca senza chiudersi, viene chiuso e riavviato
+   - in conversazione (mani libere o schermo intero) dopo ogni risposta, silenzio o errore riprende ad ascoltare */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, listening = false, heard = '', reacting = false;
+const mic = { want: false, gen: 0, silence: 0, wd: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now() };
+const micBtn = $('btnMic'), input = $('input');
+const convMode = () => !!SR && (S.hands || isFs());
+function cleanupRec() {
+  clearTimeout(mic.silence); clearTimeout(mic.wd);
+  listening = false; rec = null; micBtn.classList.remove('on');
+  if (phase === 'listening') setPhase('idle');
+}
+function abortListening() {
+  if (!listening && !rec) return;
+  const r = rec; mic.gen++; cleanupRec();
+  try { r?.abort(); } catch {}
+  if (youSaid.textContent === 'Ti ascolto…') youSaid.textContent = '';
+  if (mood === 'ascolto') setMood(base, { i: baseI });
+}
+function startListening() {
+  if (!SR) { toast('Il riconoscimento vocale non è disponibile in questo browser (prova Chrome o Safari).'); return false; }
+  if (listening || busy || reacting || document.hidden) return false;
+  clearTimeout(mic.restart);
+  stopSpeech();
+  const gen = ++mic.gen, alive = () => gen === mic.gen && listening;
+  let r;
+  try { r = new SR(); } catch { return false; }
+  rec = r; r.lang = S.lang || 'it-IT'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
+  heard = ''; mic.lastErr = '';
+  listening = true; micBtn.classList.add('on'); setPhase('listening');
+  setMood('ascolto', { temp: 1e9 }); youSaid.textContent = 'Ti ascolto…';
+  const finishSoon = (ms) => { clearTimeout(mic.silence); mic.silence = setTimeout(() => alive() && finishRec(), ms); };
+  const guard = (ms) => { clearTimeout(mic.wd); mic.wd = setTimeout(() => { if (alive()) finishRec(); }, ms); };
+  guard(5000);   // se non parte entro 5 s, lo chiudiamo e riproviamo
+  r.onstart = () => { if (alive()) { mic.errs = 0; guard(15000); } };
+  r.onsoundstart = () => { if (alive()) micLvl.v = Math.max(micLvl.v, .35); };
+  r.onspeechstart = () => { if (alive()) { micLvl.v = Math.max(micLvl.v, .6); activity(); } };
+  r.onresult = (e) => {
+    if (!alive()) return;
+    let txt = '';
+    for (let k = 0; k < e.results.length; k++) txt += e.results[k][0].transcript;
+    heard = txt; youSaid.textContent = txt; micLvl.v = 1; mic.lastSpeech = Date.now(); activity();
+    if (e.results[e.results.length - 1].isFinal && txt.trim()) { commit(); return; }   // risultato definitivo: si risponde subito
+    finishSoon(1000);   // parziale: se smetti di parlare chiudiamo noi, senza aspettare il timeout del browser
+    guard(12000);
+  };
+  r.onspeechend = () => { if (alive()) finishSoon(heard.trim() ? 250 : 800); };
+  r.onerror = (e) => {
+    if (gen !== mic.gen) return;
+    mic.lastErr = e.error;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { mic.want = false; toast('Permesso microfono negato: abilitalo nelle impostazioni del browser.'); }
+    else if (e.error === 'network' || e.error === 'audio-capture') { mic.errs++; if (mic.errs === 1 || mic.errs % 5 === 0) toast(e.error === 'network' ? 'Il riconoscimento vocale non raggiunge la rete: riprovo.' : 'Il microfono è occupato: riprovo.'); }
+  };
+  r.onend = () => { if (gen === mic.gen) ended(); };
+  try { r.start(); }
+  catch { mic.lastErr = 'start'; mic.errs++; ended(); return false; }
+  return true;
+}
+// chiede al riconoscimento di chiudersi (arriva il risultato finale e poi onend); se non succede, chiudiamo noi
+function finishRec() {
+  const gen = mic.gen;
+  try { rec?.stop(); } catch {}
+  clearTimeout(mic.wd);
+  mic.wd = setTimeout(() => { if (gen === mic.gen && listening) { try { rec?.abort(); } catch {} ended(); } }, 1200);
+}
+function commit() {
+  const txt = heard.trim(), r = rec;
+  mic.gen++; cleanupRec();
+  try { r?.abort(); } catch {}
+  if (txt) send(txt);
+}
+function ended() {
+  const txt = heard.trim(), err = mic.lastErr;
+  mic.gen++; cleanupRec();
+  if (txt) { send(txt); return; }
+  if (youSaid.textContent === 'Ti ascolto…') youSaid.textContent = '';
+  if (mood === 'ascolto') setMood(base, { i: baseI });
+  scheduleRelisten(err);
+}
+function scheduleRelisten(err = '') {
+  clearTimeout(mic.restart);
+  if (!mic.want || !convMode()) return;
+  const delay = err === 'network' || err === 'audio-capture' || err === 'start' ? Math.min(10000, 800 * 2 ** Math.min(mic.errs, 4))
+    : err === 'aborted' ? 500 : 120;
+  mic.restart = setTimeout(() => {
+    if (mic.want && convMode() && !busy && !talking && !reacting && !listening && !sleeping && !document.hidden) startListening();
+  }, delay);
+}
+// avvio/arresto deciso dall'utente
+function toggleListening() {
+  activity();
+  if (listening) {
+    if (!heard.trim()) mic.want = false;   // nessuna parola: l'utente vuole smettere
+    finishRec(); return;
+  }
+  if (busy || talking) interrupt();
+  mic.want = true; mic.lastSpeech = Date.now();
+  startListening();
+}
+micBtn.addEventListener('click', toggleListening);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { abortListening(); stopSpeech(); }
+  else scheduleRelisten();
+});
+
+/* reazioni ai sensori: espressione + frase detta ad alta voce (se possibile, senza disturbare) */
+async function react(emo, line, temp = 3000) {
+  setMood(emo, { temp });
+  if (busy || reacting || talking || sleeping) return;
+  if (listening && heard.trim()) return;           // stai parlando: niente commenti
+  reacting = true;
+  const wasListening = listening;
+  if (wasListening) abortListening();
+  showBubble(line);
+  if (S.tts) await speakSegments([{ emo, i: 1, text: line }], { temp, raw: true });
+  else await new Promise(r => setTimeout(r, 900));
+  reacting = false;
+  if (phase === 'speaking') setPhase('idle');
+  if (wasListening || mic.want) scheduleRelisten();
+}
 
 /* ---------- ElevenLabs: voce realistica con risparmio crediti ---------- */
 let actx = null, analyser = null, curSrc = null, speakGen = 0;
@@ -891,76 +1445,62 @@ function audioLevel() {
 function stopSpeech() {
   speakGen++;
   try { curSrc?.stop(); } catch {} curSrc = null;
-  synth?.cancel(); talking = false;
+  synth?.cancel(); clearInterval(typeTimer);
+  const c = cancelCur; cancelCur = null; c?.();
+  talking = false; lip.tl = null;
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
 function usedToday() { const u = store.get('kairos.elUsage', {}); return u.day === today() ? u.chars : 0; }
 function addUsage(n) { store.set('kairos.elUsage', { day: today(), chars: usedToday() + n }); updateElInfo(); }
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); }
-const EXPRESSIVE = new Set(['divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'sorpreso', 'spaventato', 'arrabbiato', 'furioso', 'triste', 'disgustato', 'preoccupato']);
+const EXPRESSIVE = new Set(['divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'sorpreso', 'spaventato', 'stordito', 'arrabbiato', 'furioso', 'triste', 'disgustato', 'preoccupato']);
 function voiceSettings(emo, i) {
   const strong = S.elExpr && EXPRESSIVE.has(emo) && i >= .6;
-  return { stability: strong ? .3 : .5, similarity_boost: .75, style: 0, use_speaker_boost: true };
+  const st = persona().stab ?? .5;
+  return { stability: strong ? Math.min(st, .3) : st, similarity_boost: .75, style: 0, use_speaker_boost: true };
 }
+const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
+// audio + tempi di ogni carattere (per un lip-sync preciso), già decodificato e pronto da suonare
 async function elevenAudio(text, emo, i) {
+  ensureAudio();
   const vs = voiceSettings(emo, i);
-  const key = `https://kairos-tts.local/${S.elVoice}/${S.elModel}/${vs.stability}/${fnv(text)}-${text.length}`;
-  let cache = null;
-  if (S.elCache && 'caches' in window) { try { cache = await caches.open('kairos-tts'); const hit = await cache.match(key); if (hit) return { buf: await hit.arrayBuffer(), cached: true }; } catch {} }
-  const body = { text, model_id: S.elModel, voice_settings: vs };
-  if (/v2_5/.test(S.elModel)) body.language_code = (S.lang || 'it').slice(0, 2).toLowerCase();
-  const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}?output_format=mp3_22050_32`, {
-    method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json', accept: 'audio/mpeg' }, body: JSON.stringify(body)
-  });
-  if (!res.ok) {
-    let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : msg); } catch {}
-    throw new Error(`ElevenLabs ${res.status}: ${msg}`);
+  const key = `https://kairos-tts.local/v2/${S.elVoice}/${S.elModel}/${vs.stability}/${fnv(text)}-${text.length}`;
+  let cache = null, data = null;
+  if (S.elCache && 'caches' in window) { try { cache = await caches.open('kairos-tts'); const hit = await cache.match(key); if (hit) data = await hit.json(); } catch {} }
+  if (!data) {
+    const body = { text, model_id: S.elModel, voice_settings: vs };
+    if (/v2_5/.test(S.elModel)) body.language_code = (S.lang || 'it').slice(0, 2).toLowerCase();
+    const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}/with-timestamps?output_format=mp3_22050_32`, {
+      method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body)
+    });
+    if (!res.ok) {
+      let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : msg); } catch {}
+      throw new Error(`ElevenLabs ${res.status}: ${msg}`);
+    }
+    const d = await res.json();
+    data = { audio: d.audio_base64, align: d.alignment || d.normalized_alignment || null };
+    addUsage(text.length);
+    if (cache) { try { await cache.put(key, new Response(JSON.stringify(data), { headers: { 'content-type': 'application/json' } })); } catch {} }
   }
-  const buf = await res.arrayBuffer();
-  addUsage(text.length);
-  if (cache) { try { await cache.put(key, new Response(buf.slice(0), { headers: { 'content-type': 'audio/mpeg' } })); } catch {} }
-  return { buf, cached: false };
+  if (!actx) throw new Error('Audio non disponibile');
+  const audio = await actx.decodeAudioData(b64buf(data.audio));
+  return { audio, align: data.align };
 }
-function playBuf(buf, gen) {
-  return new Promise(async (resolve) => {
+function playAudio(r, gen) {
+  return new Promise((resolve) => {
     try {
       ensureAudio();
-      const audio = await actx.decodeAudioData(buf.slice(0));
       if (gen !== speakGen) { resolve(); return; }
-      const src = actx.createBufferSource(); src.buffer = audio; src.connect(analyser);
-      src.onended = () => { if (curSrc === src) curSrc = null; resolve(); };
-      curSrc = src; src.start();
+      const src = actx.createBufferSource(); src.buffer = r.audio; src.connect(analyser);
+      const fin = () => { if (curSrc === src) curSrc = null; if (cancelCur === fin) cancelCur = null; lip.tl = null; resolve(); };
+      src.onended = fin; cancelCur = fin;
+      curSrc = src;
+      const t0 = actx.currentTime;
+      src.start(t0);
+      // le labbra seguono l'audio che senti davvero (compensa la latenza dell'uscita audio)
+      if (r.align) lipFromAlign(r.align, t0 + (actx.outputLatency || actx.baseLatency || 0));
     } catch { resolve(); }
   });
-}
-async function speakEleven(segs) {
-  ensureAudio();
-  if (!actx) return speakBrowser(segs);
-  const gen = ++speakGen;
-  // unisce i pezzi consecutivi con la stessa emozione: meno richieste, stessi crediti
-  const parts = [];
-  for (const s of segs) { const last = parts[parts.length - 1]; if (last && last.emo === s.emo && last.i === s.i) last.text += ' ' + s.text; else parts.push({ ...s }); }
-  // genera tutto in parallelo, riproduce in ordine
-  const jobs = parts.map(p => elevenAudio(p.text, p.emo, p.i));
-  let shown = '';
-  for (let k = 0; k < parts.length; k++) {
-    const p = parts[k];
-    let r;
-    try { r = await jobs[k]; }
-    catch (err) {
-      toast(err.message.slice(0, 140));
-      if (gen !== speakGen) return true;
-      return speakBrowser(parts.slice(k)).then(ok => ok || k > 0);
-    }
-    if (gen !== speakGen) return true;
-    if (p.emo !== mood || p.i !== moodI) setMood(p.emo, { i: p.i });
-    shown += (shown ? ' ' : '') + p.text; showBubble(shown); bubble.scrollTop = 1e6;
-    talking = true;
-    await playBuf(r.buf, gen);
-    talking = false;
-    if (gen !== speakGen) return true;
-  }
-  return true;
 }
 async function updateElInfo(remote) {
   const out = $('elOut'); if (!out) return;
@@ -990,39 +1530,73 @@ function fillElPick() {
 }
 
 /* ---------- conversation ---------- */
-let busy = false;
+let busy = false, turnId = 0, llmAbort = null;
+// interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
+function interrupt() {
+  if (!busy && !talking) return false;
+  turnId++;
+  try { llmAbort?.abort(); } catch {}
+  llmAbort = null;
+  const wasTalking = talking;
+  stopSpeech();
+  busy = false; $('btnSend').disabled = false; thinkingEl.hidden = true; setPhase('idle');
+  const q = persona().quirk;
+  if (wasTalking && q === 'sbuffa') { setMood('infastidito', { temp: 1800 }); spawnFx('puff'); showBubble('Uff… prego, parla pure tu.'); }
+  else if (wasTalking && q === 'dramma') { setMood('spaventato', { temp: 1600 }); showBubble('Interrotta! Nel momento più alto del mio monologo!'); }
+  return true;
+}
 async function send(text) {
-  if (busy || !text) return;
-  activity(); busy = true; $('btnSend').disabled = true;
+  text = (text || '').trim();
+  if (!text) return;
+  if (busy || talking) interrupt();
+  if (listening) abortListening();
+  const my = ++turnId, alive = () => my === turnId;
+  activity(); busy = true;
   stopSpeech();
   youSaid.textContent = '“' + text + '”';
   input.value = '';
-  history.push({ role: 'user', content: text });
+  const last = history[history.length - 1];
+  if (last?.role === 'user') last.content += '\n' + text;   // messaggio precedente rimasto senza risposta
+  else history.push({ role: 'user', content: text });
   renderLog();
-  setMood('pensieroso', { temp: 1e9 }); thinkingEl.hidden = false; bubble.hidden = true;
-  let raw;
+  setMood('pensieroso', { temp: 1e9 }); setPhase('thinking'); thinkingEl.hidden = false; bubble.hidden = true;
+  const ctrl = llmAbort = new AbortController();
+  const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; } });
+  const seg = makeSegmenter(s => spk.push(s));
+  let raw = '';
   try {
-    raw = await callLLM(history.slice(-Math.max(2, +S.histLen || 12)));
+    raw = await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), { signal: ctrl.signal, onDelta: (d) => { if (alive()) seg.feed(d); } });
+    if (!alive()) return;
+    seg.flush();
     if (!raw.trim()) throw new Error('Risposta vuota dal modello.');
   } catch (err) {
-    thinkingEl.hidden = true; busy = false; $('btnSend').disabled = false;
-    history.pop(); renderLog();
-    const msg = netMsg(err);
-    setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
-    showBubble(msg, { error: true });
-    if (document.body.classList.contains('fs')) toast(msg.slice(0, 160));
-    if (!S.key && S.kind !== 'openai') openDrawer('settings');
-    return;
-  }
-  thinkingEl.hidden = true;
+    if (!alive()) {   // interrotto dall'utente: teniamo quello che aveva già detto
+      if (raw.trim()) { history.push({ role: 'assistant', content: raw.trim() + '…' }); saveHistory(); renderLog(); }
+      return;
+    }
+    if (!raw.trim() || !seg.count) {
+      spk.close(); stopSpeech();
+      thinkingEl.hidden = true; busy = false; $('btnSend').disabled = false; setPhase('idle');
+      if (history[history.length - 1]?.role === 'user') history.pop();
+      renderLog();
+      const msg = netMsg(err);
+      setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
+      showBubble(msg, { error: true });
+      if (isFs()) toast(msg.slice(0, 160));
+      if (!S.key && S.kind !== 'openai') openDrawer('settings');
+      return;
+    }
+    seg.flush();   // errore a metà risposta: diciamo quello che è arrivato
+  } finally { if (llmAbort === ctrl) llmAbort = null; }
   history.push({ role: 'assistant', content: raw });
   saveHistory(); renderLog();
-  const segs = parseSegments(raw);
-  if (!segs.length) segs.push({ emo: 'neutro', text: raw });
-  const spoke = await speakSegments(segs);
-  if (!spoke) await typeSegments(segs);
-  busy = false; $('btnSend').disabled = false; activity();
-  if ((S.hands || document.body.classList.contains('fs')) && SR) setTimeout(startListening, 350);
+  if (!seg.count) spk.push({ emo: 'neutro', i: .7, text: raw.replace(/\[[^\]]*\]/g, '').trim() });
+  spk.close();
+  await spk.done;
+  if (!alive()) return;
+  thinkingEl.hidden = true;
+  busy = false; $('btnSend').disabled = false; setPhase('idle'); activity(); lastReplyEnd = Date.now();
+  if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten(); }
 }
 $('composer').addEventListener('submit', (e) => { e.preventDefault(); send(input.value.trim()); });
 input.addEventListener('input', activity);
@@ -1073,7 +1647,26 @@ function fillForm() {
   renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('brBox').hidden = S.engine === 'eleven';
   fillElPick(); updateElInfo();
+  renderPersonas(); updateSensorHint();
 }
+function renderPersonas() {
+  $('personaGrid').innerHTML = Object.entries(PERSONAS).map(([k, p]) =>
+    `<button type="button" data-persona="${k}" aria-pressed="${k === S.personality}"><b>${esc(p.label)}</b><small>${esc(p.desc)}</small></button>`).join('');
+  const custom = S.personality === 'custom';
+  $('personaLabel').firstChild.textContent = custom ? 'Carattere e istruzioni ' : 'Istruzioni aggiuntive (facoltative) ';
+  f.persona.placeholder = custom ? DEFAULT_PERSONA : 'Es.: chiamami Capo, parla di calcio quando puoi…';
+}
+$('personaGrid').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-persona]'); if (!b) return;
+  if (S.personality === b.dataset.persona) return;
+  S.personality = b.dataset.persona; save(); renderPersonas(); activity();
+  const P = persona();
+  stopSpeech(); restMood();
+  if (P.yawn) yawnAt = performance.now() + 800;
+  showBubble(P.greet);
+  if (S.tts && !busy && !listening) speakSegments([{ emo: P.rest, i: P.restI, text: P.greet }], { raw: true });
+  toast('Carattere: ' + P.label);
+});
 fillForm();
 for (const k in f) {
   f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', () => {
@@ -1083,6 +1676,8 @@ for (const k in f) {
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
+    if (k === 'hands' && S.hands && SR) { mic.want = true; }
+    if (k === 'key' || k === 'base' || k === 'kind' || k === 'engine') preconnect();
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
     save();
     if (k === 'key' || k === 'base' || k === 'kind') { modelCache = null; scheduleModels(); }
@@ -1165,6 +1760,7 @@ function scheduleModels() { clearTimeout(modelTimer); modelTimer = setTimeout(()
 
 $('sPreset').addEventListener('change', () => {
   switchPreset($('sPreset').value);
+  preconnect();
   modelCache = null; $('sModelFilter').value = ''; $('testOut').className = 'hint'; $('testOut').textContent = '';
   fillForm();
   const fresh = store.get(modelKey(), null);
@@ -1252,14 +1848,14 @@ document.addEventListener('pointerup', (e) => {
   lastTapAt = now;
   clearTimeout(tapTimer);
   tapTimer = setTimeout(() => {                        // tocco singolo confermato
-    lastTapAt = 0; activity();
-    if (listening) rec?.stop(); else if (!busy) startListening();
+    lastTapAt = 0;
+    toggleListening();
   }, 330);
 });
 addEventListener('keydown', (e) => {
   if (e.target.matches('input,textarea,select')) return;
   if (e.key === 'f' || e.key === 'F') { isFs() ? exitFs() : enterFs(); }
-  else if (e.key === ' ' && isFs()) { e.preventDefault(); listening ? rec?.stop() : startListening(); }
+  else if (e.key === ' ' && isFs()) { e.preventDefault(); toggleListening(); }
 });
 
 /* ---------- start ---------- */
@@ -1270,10 +1866,11 @@ setTimeout(() => {
     setMood('felice');
     showBubble(`Ciao! Sono ${S.name}. Per darmi un cervello apri le impostazioni (l'ingranaggio in alto) e inserisci la chiave API del tuo LLM.`, { typing: true });
   } else {
-    setMood('felice', { temp: 2500 });
-    showBubble(history.length ? 'Bentornato! Ti ricordi di me? Io sì.' : `Ciao! Sono ${S.name}. Scrivimi o tocca il microfono per parlare.`, { typing: true });
+    restMood();
+    showBubble(history.length ? 'Bentornato! Ti ricordi di me? Io sì.' : `${persona().greet} Scrivimi o tocca il microfono per parlare.`, { typing: true });
   }
 }, 500);
+preconnect();
 if (S.startFs) enterFs({ initial: true });
 startMotion(false);
 
