@@ -30,7 +30,7 @@ const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
   name: 'Kairos', persona: DEFAULT_PERSONA, memory: true,
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
-  replyLen: 'breve', histLen: 12,
+  replyLen: 'breve', histLen: 12, startFs: true,
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
@@ -428,7 +428,7 @@ el.wrap.addEventListener('pointerdown', (e) => {
 const endPress = () => {
   clearTimeout(holdTimer);
   if (held || swipeExit) return;
-  if (document.body.classList.contains('fs')) { if (listening) rec?.stop(); else if (!busy) startListening(); return; }
+  if (document.body.classList.contains('fs')) return; // a schermo intero i tocchi li gestisce fsTap
   const now = Date.now(); taps = taps.filter(t => now - t < 1800); taps.push(now);
   navigator.vibrate?.(12);
   if (taps.length >= 6) { setMood('arrabbiato', { temp: 2600 }); if (!busy && !talking) showBubble('Ehi! Basta, mi giro i circuiti!'); taps = []; }
@@ -842,6 +842,7 @@ async function send(text) {
     const msg = netMsg(err);
     setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
     showBubble(msg, { error: true });
+    if (document.body.classList.contains('fs')) toast(msg.slice(0, 160));
     if (!S.key && S.kind !== 'openai') openDrawer('settings');
     return;
   }
@@ -887,7 +888,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); i
 let modelCache = null, modelTimer = 0, modelReq = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
-  name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
+  name: $('sName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
@@ -1030,34 +1031,62 @@ $('emoGrid').innerHTML = MODEL_EMOS.map(k => `<button type="button" data-emo="${
 $('emoGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-emo]'); if (b) { activity(); setMood(b.dataset.emo, { i: +$('sInt').value }); } });
 $('sInt').addEventListener('input', () => { $('vInt').textContent = (+$('sInt').value).toFixed(2); if (mood !== 'neutro') setMood(mood, { i: +$('sInt').value }); });
 
-/* ---------- full screen (solo volto, nessun comando) ---------- */
-let wakeLock = null, nativeFs = false;
+/* ---------- schermo intero (solo volto) ----------
+   Tocco singolo: ascolta / smetti di ascoltare
+   Doppio tocco: mostra i comandi (esce dallo schermo intero)
+   Tieni premuto: coccole */
+let wakeLock = null, nativeFs = false, triedNative = false;
+let lastTapAt = 0, tapTimer = 0, swipe = null, swipeExit = false;
 const isFs = () => document.body.classList.contains('fs');
-async function enterFs() {
+async function goNative() {
+  if (document.fullscreenElement || !document.documentElement.requestFullscreen) return;
+  try { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); nativeFs = true; } catch { nativeFs = false; }
+}
+async function enterFs(opts = {}) {
   closeDrawers(); document.body.classList.add('fs');
-  const hint = $('fsHint'); hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), 2500);
-  try { if (document.documentElement.requestFullscreen) { await document.documentElement.requestFullscreen({ navigationUI: 'hide' }); nativeFs = true; } } catch { nativeFs = false; }
+  triedNative = false;
+  const hint = $('fsHint');
+  hint.textContent = (S.key || !PRESETS[S.preset]?.key) ? 'Tocca per parlare · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
+  hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), opts.initial ? 4000 : 2500);
+  if (!opts.initial) { triedNative = true; await goNative(); }   // senza un gesto il browser non lo permette
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
 }
 function exitFs() {
   if (!isFs()) return;
+  clearTimeout(tapTimer); lastTapAt = 0;
   document.body.classList.remove('fs');
   if (document.fullscreenElement) document.exitFullscreen?.().catch(() => {});
   nativeFs = false; try { wakeLock?.release(); } catch {} wakeLock = null;
 }
-$('btnFull').addEventListener('click', enterFs);
+$('btnFull').addEventListener('click', () => enterFs());
 document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && nativeFs) exitFs(); });
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && isFs() && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
 });
-// scorri verso il basso per uscire
-let swipe = null;
 addEventListener('pointerdown', (e) => { if (isFs()) swipe = { y: e.clientY, x: e.clientX }; }, true);
 addEventListener('pointerup', (e) => {
   if (isFs() && swipe && e.clientY - swipe.y > 120 && Math.abs(e.clientX - swipe.x) < 100) { exitFs(); swipeExit = true; setTimeout(() => swipeExit = false, 50); }
   swipe = null;
 }, true);
-let swipeExit = false;
+// gestione tocchi a schermo intero (dopo gli handler del volto)
+document.addEventListener('pointerup', (e) => {
+  if (!isFs() || swipeExit) return;
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (held) { held = false; return; }                 // era una coccola
+  if (!triedNative) { triedNative = true; goNative(); }
+  const now = Date.now();
+  if (now - lastTapAt < 330) {                         // doppio tocco
+    clearTimeout(tapTimer); lastTapAt = 0;
+    exitFs(); navigator.vibrate?.(15);
+    return;
+  }
+  lastTapAt = now;
+  clearTimeout(tapTimer);
+  tapTimer = setTimeout(() => {                        // tocco singolo confermato
+    lastTapAt = 0; activity();
+    if (listening) rec?.stop(); else if (!busy) startListening();
+  }, 330);
+});
 addEventListener('keydown', (e) => {
   if (e.target.matches('input,textarea,select')) return;
   if (e.key === 'f' || e.key === 'F') { isFs() ? exitFs() : enterFs(); }
@@ -1076,6 +1105,7 @@ setTimeout(() => {
     showBubble(history.length ? 'Bentornato! Ti ricordi di me? Io sì.' : `Ciao! Sono ${S.name}. Scrivimi o tocca il microfono per parlare.`, { typing: true });
   }
 }, 500);
+if (S.startFs) enterFs({ initial: true });
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));

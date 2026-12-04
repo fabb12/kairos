@@ -12,7 +12,7 @@ Un assistente robot espressivo, ispirato all'atmosfera neon dei film d'animazion
 - **Voce realistica ElevenLabs** (opzionale), con risparmio crediti: modello Flash v2.5 (½ credito per carattere), cache degli audio già generati, limite giornaliero con ripiego sulla voce del dispositivo, risposte brevi, labbra sincronizzate sull'audio reale.
 - **Impostazioni API**: scegli il fornitore e l'app scarica l'elenco reale dei modelli (con ricerca per elenchi lunghi come OpenRouter); ogni fornitore ricorda la sua chiave e il suo modello; i parametri si adattano ai modelli "reasoning" (GPT-5, o-series, Gemini 2.5).
   Fornitori: OpenAI, OpenRouter, Groq, Mistral, Anthropic (Claude), Google Gemini, Ollama / LM Studio locali o qualsiasi endpoint compatibile OpenAI. Modello, creatività, personalità, nome, voce, velocità e tono.
-- **Schermo intero**: solo occhi e bocca, nessun comando. Tocca per parlare, scorri giù (o Esc) per uscire; lo schermo resta acceso.
+- **Schermo intero di default**: all'avvio si vedono solo occhi e bocca. Tocco singolo per parlare, **doppio tocco per mostrare i comandi**, tieni premuto per le coccole; il pulsante in alto lo riattiva. Lo schermo resta acceso. Si può disattivare in Impostazioni → Personalità.
 - **PWA**: installabile su telefono e desktop, funziona offline (l'interfaccia; per parlare serve la rete).
 
 ## Pubblicazione su GitHub Pages
