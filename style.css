@@ -97,6 +97,7 @@ body{
 .settings-body{overflow-y:auto;flex:1;padding-right:4px;user-select:text}
 section{border:1px solid var(--line);border-radius:18px;padding:14px;margin:12px 0;background:rgba(255,255,255,.03)}
 h3{margin:0 0 10px;font-size:15px;color:var(--glow);font-weight:600}
+h4{margin:14px 0 6px;font-size:14px;color:var(--ink);font-weight:600}
 label{display:block;font-size:14px;color:var(--muted);margin:10px 0}
 label.check{display:flex;gap:10px;align-items:center;color:var(--ink)}
 label.check input{width:20px;height:20px;accent-color:var(--glow)}
@@ -209,7 +210,8 @@ body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
 /* pulsante per aprire un'app quando il browser blocca l'apertura automatica */
 .launch-card{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translate(-50%,20px);opacity:0;z-index:31;pointer-events:none;
   display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:92vw;padding:12px 14px;border-radius:16px;
-  background:var(--panel);border:1px solid var(--line);box-shadow:0 0 24px rgba(79,240,255,.25);transition:.3s}
+  background:var(--panel);border:1px solid var(--line);box-shadow:0 0 24px rgba(79,240,255,.25);transition:.3s;
+  min-width:min(340px,92vw);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px)}
 .launch-card.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
 .launch-card p{margin:0 4px;flex-basis:100%;text-align:center;font-size:14px;color:var(--ink)}
 .launch-card button{font:inherit;font-size:15px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
@@ -218,3 +220,6 @@ body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
 body.fs .launch-card{bottom:calc(24px + var(--safe-b))}
 
 #caOut{white-space:pre-line}
+.clock-chip{position:fixed;top:calc(68px + var(--safe-t, 0px));left:50%;transform:translateX(-50%);z-index:30;font:inherit;font-size:14px;font-variant-numeric:tabular-nums;
+  padding:6px 12px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;box-shadow:0 0 14px rgba(79,240,255,.2)}
+.clock-chip[hidden]{display:none}

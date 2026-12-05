@@ -1,4 +1,4 @@
-const CACHE = 'kairos-v31';   // aggiornala insieme ad APP_VERSION in app.js
+const CACHE = 'kairos-v36';   // aggiornala insieme ad APP_VERSION in app.js
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
@@ -23,4 +23,10 @@ self.addEventListener('fetch', (e) => {
       return res;
     }).catch(() => caches.match(req).then((r) => r || caches.match('index.html')))
   );
+});
+
+// notifiche di sveglie e promemoria: toccandole si torna su Kairos
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(cs => cs.length ? cs[0].focus() : self.clients.openWindow('./')));
 });
