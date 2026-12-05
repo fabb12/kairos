@@ -216,3 +216,5 @@ body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
 .launch-card button.primary{background:var(--glow);color:#06121a;border-color:transparent;font-weight:600}
 .launch-card button.close{padding:10px 12px;color:var(--muted)}
 body.fs .launch-card{bottom:calc(24px + var(--safe-b))}
+
+#caOut{white-space:pre-line}

@@ -1,4 +1,4 @@
-const CACHE = 'kairos-v30';   // aggiornala insieme ad APP_VERSION in app.js
+const CACHE = 'kairos-v31';   // aggiornala insieme ad APP_VERSION in app.js
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
