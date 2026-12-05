@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '27', APP_DATE = '5 dicembre 2026', APP_NEWS = 'apre le app ("apri WhatsApp") e mette la musica ("metti Vasco su Spotify"); ascolto più naturale anche con rumore di fondo';
+const APP_VERSION = '29', APP_DATE = '5 dicembre 2026', APP_NEWS = 'agente di ricerca online con qualsiasi modello ("cerca online…"); "cancella la memoria" a voce; labbra sincronizzate; conosce il dispositivo';
 
 /* ---------- storage ---------- */
 const store = {
@@ -35,7 +35,7 @@ const DEFAULT_PERSONA =
 const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
   name: 'Kairos', userName: '', persona: '', memory: true,   // userName: il nome dell'utente, chiesto al primo avvio
-  tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
+  tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
@@ -649,7 +649,7 @@ function viseme(ch) {
   if (/[.,;:!?…\-—]/.test(ch)) return [0, 1];
   return /\p{L}/u.test(ch) ? [.26, 1] : [.1, 1];
 }
-let lip = { tl: null, t0: 0, clock: 'perf', k: 0 };
+let lip = { tl: null, t0: 0, clock: 'perf', k: 0 }, lipTok = 0;
 const CPS = 14.5;   // caratteri al secondo del parlato a velocità 1
 function lipFromText(text, from, rate) {
   const per = 1 / (CPS * Math.max(.4, rate)), tl = []; let t = 0;
@@ -665,9 +665,26 @@ function lipFromAlign(al, t0) {
   const tl = ch.map((c, k) => { const [o, w] = viseme(c); return { s: s[k], e: e[k], o, w }; });
   lip = { tl, t0, clock: 'audio', k: 0 };
 }
+/* sincronia labbra-voce: le labbra devono seguire ciò che SENTI, non ciò che il browser sta preparando.
+   - voci cloud: l'orologio dell'audio è avanti rispetto alle casse (latenza di uscita, molta di più con il
+     Bluetooth): usiamo il momento che sta davvero uscendo dal dispositivo (getOutputTimestamp)
+   - voce del dispositivo: l'inizio e le parole vengono segnalati prima che l'audio esca: le labbra aspettano
+   - in più una regolazione manuale (Impostazioni → Voce → Sincronia labbra) */
+const lipUser = () => clamp(+S.lipDelay || 0, -400, 600) / 1000;
+// tempo (nell'orologio dell'audio) del suono che esce adesso dalle casse
+function audibleTime() {
+  try {
+    const ts = actx.getOutputTimestamp?.();
+    if (ts && ts.contextTime > 0 && ts.performanceTime > 0) return ts.contextTime + (performance.now() - ts.performanceTime) / 1000;
+  } catch {}
+  return actx.currentTime - (actx.outputLatency || actx.baseLatency || 0);
+}
+const lipNow = () => audibleTime() - lipUser();
+// anticipo con cui la voce del dispositivo segnala inizio e parole rispetto all'audio vero
+const ttsLead = () => Math.max(0, (/Android/i.test(navigator.userAgent) ? .25 : .1) + lipUser());
 function lipSample() {
   if (!lip.tl || !lip.tl.length) return null;
-  const now = lip.clock === 'audio' && actx ? actx.currentTime : performance.now() / 1000;
+  const now = lip.clock === 'audio' && actx ? lipNow() : performance.now() / 1000;
   const t = now - lip.t0, tl = lip.tl;
   let k = lip.k < tl.length ? lip.k : 0;
   while (k < tl.length - 1 && tl[k].e <= t) k++;
@@ -834,12 +851,13 @@ function render(now) {
   // bocca: visemi dal testo (o dai tempi esatti di ElevenLabs) + volume reale dell'audio
   let tw = 1;
   if (talking) {
-    const v = lipSample(), lvl = curSrc && analyser ? audioLevel() : -1;
+    const v = lipSample(), lvl = curSrc && analyser ? audioLevelSynced() : -1;
     // voce cloud senza audio in riproduzione (non ancora partito o rete in ritardo): bocca chiusa, mai labiale "a vuoto"
     if (lip.clock === 'audio' && !curSrc) talkTarget = 0;
     else if (v) { talkTarget = v.o; tw = v.w; if (lvl >= 0) talkTarget *= lvl < .03 ? .15 : .5 + .7 * lvl; }
     else if (lvl >= 0) talkTarget = lvl;
-    else if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; }
+    else if (lip.clock === 'type') { if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; } }   // solo testo scritto, senza voce
+    else talkTarget = 0;   // voce non ancora uscita: bocca ferma
   } else talkTarget = 0;
   talk = lerp(talk, talkTarget, K(.5)); talkW = lerp(talkW, tw, K(.4));
   const shapeK = clamp(talk * 1.6, 0, 1);
@@ -1219,6 +1237,7 @@ function systemPrompt() {
   const who = S.personality === 'custom' ? (extra || DEFAULT_PERSONA) : P.prompt + (extra ? `\nIstruzioni aggiuntive dell'utente: ${extra}` : '');
   const user = (S.userName || '').trim();
   return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e parli in italiano in modo naturale.\nIL TUO CARATTERE: ${who}\n` +
+    selfCard() +
     (user ? `La persona con cui parli si chiama ${user}: ogni tanto chiamala per nome, in modo naturale.\n`
       : `Non sai ancora come si chiama la persona con cui parli: rispondi normalmente e alla fine chiedile con gentilezza come si chiama, nel tuo carattere.\n`) + '\n' +
     `ESPRESSIONI (obbligatorio): il tuo volto è comandato da tag invisibili all'utente, che descrivono l'intento emotivo REALE di ogni frase.\n` +
@@ -1246,6 +1265,9 @@ function systemPrompt() {
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
     `Non dire mai che non puoi aprire app o mettere musica.\n` +
+    `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
+    `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
+    `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1681,6 +1703,9 @@ function makeSegmenter(emit) {
         const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
         const cm = CAM_TAG.exec(whole);
         if (cm) { emit({ look: camOfTag(cm[1]) }); actions++; buf = buf.slice(close + 1); continue; }
+        const sm = SEARCH_TAG.exec(whole);
+        if (sm) { emit({ search: sm[1].trim().slice(0, 120) }); actions++; buf = buf.slice(close + 1); continue; }
+        if (SYS_TAG.test(whole)) { emit({ sys: true }); actions++; buf = buf.slice(close + 1); continue; }
         const om = OPEN_TAG.exec(whole), pm = PLAY_TAG.exec(whole);
         if (pm) { emit({ open: { music: pm[1].replace(/[?!.…]+$/, '').replace(/^(?:il|lo|la|i|gli|le|un|uno|una)\s+/i, '').trim().slice(0, 80), svc: svcOfName(pm[2]) } }); actions++; buf = buf.slice(close + 1); continue; }
         if (om) { emit({ open: { app: om[1].trim(), pkg: (om[2] || '').trim() } }); actions++; buf = buf.slice(close + 1); continue; }
@@ -1745,18 +1770,26 @@ function speakOne(text, onStart) {
     u.lang = S.lang || 'it-IT'; const voice = pickVoice(); if (voice) u.voice = voice;
     const rate = ttsRate(); u.rate = rate; u.pitch = ttsPitch();
     let started = false, fin = false, wd = 0;
-    const end = (ok) => { if (fin) return; fin = true; clearTimeout(wd); if (cancelCur === stop) cancelCur = null; talking = false; lip.tl = null; resolve(ok); };
-    const stop = () => end(started);
+    const lead = ttsLead(), tok = ++lipTok, later = (fn) => setTimeout(() => { if (!fin && tok === lipTok) fn(); }, lead * 1000);
+    const end = (ok, now) => {
+      if (fin) return; fin = true; clearTimeout(wd); if (cancelCur === stop) cancelCur = null;
+      // anche la fine viene segnalata in anticipo: la bocca si chiude quando l'audio è finito davvero
+      const close = () => { if (tok === lipTok) { talking = false; lip.tl = null; } resolve(ok); };
+      if (ok && !now && lead > 0) setTimeout(close, lead * 1000); else close();
+    };
+    const stop = () => end(started, true);
     cancelCur = stop;
     u.onstart = () => {
       if (fin) return;
-      started = true; talking = true; onStart(); lipFromText(text, 0, rate);
+      started = true; onStart();
+      lip = { tl: null, t0: 0, clock: 'tts', k: 0 }; talking = true;   // bocca ferma finché la voce non esce
+      later(() => lipFromText(text, 0, rate));
       // alcuni browser non chiamano mai onend: rete di sicurezza basata sulla durata stimata
       clearTimeout(wd); wd = setTimeout(() => { synth.cancel(); end(true); }, 3000 + text.length * 110 / rate);
     };
-    u.onboundary = (e) => { if (started && (e.name === 'word' || !e.name) && e.charIndex != null) lipFromText(text, e.charIndex, rate); };
+    u.onboundary = (e) => { if (started && (e.name === 'word' || !e.name) && e.charIndex != null) { const ci = e.charIndex; later(() => lipFromText(text, ci, rate)); } };
     u.onend = () => end(true);
-    u.onerror = () => end(started);
+    u.onerror = () => end(started, true);
     wd = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, 3500);
     synth.speak(u);
     if (synth.paused) synth.resume();   // Chrome a volte resta in pausa
@@ -1765,7 +1798,7 @@ function speakOne(text, onStart) {
 // senza voce: il testo compare come se lo stesse scrivendo, con la bocca che si muove
 function typeOne(full, from) {
   return new Promise((res) => {
-    let i = from; talking = true; bubble.hidden = false; bubble.classList.remove('error');
+    let i = from; lip = { tl: null, t0: 0, clock: 'type', k: 0 }; talking = true; bubble.hidden = false; bubble.classList.remove('error');
     const fin = () => { clearInterval(typeTimer); talking = false; if (cancelCur === fin) cancelCur = null; res(); };
     cancelCur = fin;
     clearInterval(typeTimer);
@@ -1808,6 +1841,7 @@ function makeSpeaker(opts = {}) {
           finally { bargeWait = false; }
         }
         if (!alive()) return;
+        lip = { tl: null, t0: 0, clock: 'audio', k: 0 };   // bocca chiusa finché l'audio non esce davvero
         talking = true;
         await playStream(r, gen);
         talking = false;
@@ -1830,7 +1864,7 @@ function makeSpeaker(opts = {}) {
     setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp }); setPhase('speaking');
     shown += (shown ? ' ' : '') + it.text;
     if (opts.bubble !== false) await typeOne(shown, from);
-    else { talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
+    else { lip = { tl: null, t0: 0, clock: 'type', k: 0 }; talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
     if (alive()) await new Promise(r => setTimeout(r, 120));
   }
   // al massimo 2 richieste alla voce cloud insieme: la frase che sta per suonare ha la precedenza
@@ -2234,6 +2268,16 @@ function audioLevel() {
   let s = 0; for (let i = 0; i < levelBuf.length; i++) { const v = (levelBuf[i] - 128) / 128; s += v * v; }
   return clamp(Math.sqrt(s / levelBuf.length) * 5.5, 0, 1);
 }
+// volume dell'audio "come lo senti": l'analizzatore misura in anticipo, quindi teniamo una breve storia
+// e usiamo il valore che corrisponde al suono che sta uscendo ora dalle casse
+const lvlHist = [];
+function audioLevelSynced() {
+  const v = audioLevel(), now = actx.currentTime, target = lipNow();
+  lvlHist.push([now, v]);
+  while (lvlHist.length > 2 && lvlHist[1][0] <= target) lvlHist.shift();
+  if (lvlHist.length > 120) lvlHist.splice(0, lvlHist.length - 120);
+  return lvlHist[0][0] <= target ? lvlHist[0][1] : 0;
+}
 function stopSpeech() {
   speakGen++;
   try { curSrc?.stop(); } catch {} curSrc = null;
@@ -2355,7 +2399,7 @@ function playStream(job, gen) {
   return new Promise((resolve) => {
     ensureAudio();
     if (!actx || gen !== speakGen) { resolve(); return; }
-    const lat = actx.outputLatency || actx.baseLatency || 0, srcs = new Set();
+    const srcs = new Set();
     let idx = 0, nextT = 0, started = false, fin = false, waitT = 0;
     const t0 = performance.now();
     const end = () => {
@@ -2382,7 +2426,7 @@ function playStream(job, gen) {
         if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
         const src = actx.createBufferSource(); src.buffer = b; src.connect(analyser);
         const now = actx.currentTime;
-        if (!started) { started = true; nextT = now + .06; lip = { tl: job.tl, t0: nextT + lat, clock: 'audio', k: 0 }; }
+        if (!started) { started = true; nextT = now + .06; lip = { tl: job.tl, t0: nextT, clock: 'audio', k: 0 }; lvlHist.length = 0; }
         else if (nextT < now + .01) { const sh = now + .02 - nextT; nextT += sh; lip.t0 += sh; }   // la rete è rimasta indietro: le labbra aspettano
         src.start(nextT); nextT += b.duration;
         srcs.add(src); curSrc = src;
@@ -2750,6 +2794,180 @@ const MUSIC_RX = new RegExp([
    "che tempo fa?", "nevica?", "devo prendere l'ombrello?": posizione dal GPS del telefono (chiesta solo la prima volta),
    città da BigDataCloud e meteo attuale + oggi + domani da Open-Meteo (nessuna chiave). Il modello riceve i dati veri,
    neve compresa, invece di indovinare o cercare un meteo generico. */
+/* ---------- conosce se stesso e il dispositivo su cui gira ----------
+   "che cellulare ho?", "quanta batteria ho?", "che connessione ho?", "su cosa giri?", "che modello usi?":
+   Kairos legge davvero le informazioni disponibili (modello del telefono e versione del sistema dai client
+   hints del browser, batteria, rete, memoria, processore, scheda grafica, schermo, archiviazione, permessi,
+   microfoni e fotocamere) e le passa al modello insieme alla domanda, come per il meteo.
+   Il modello può anche chiederle da solo con il tag [sistema]. Una pagina web non può eseguire comandi del
+   sistema operativo: quello che il browser non dice viene dichiarato come non disponibile, mai inventato. */
+const SYS_RX = /\b(?:(?:che|quale|qual è il|qual è la|com'è il|com'è la|dimmi (?:il|la|che))\s+(?:cellulare|telefono|telefonino|smartphone|iphone|android|computer|pc|portatile|tablet|ipad|dispositivo|device|modello di (?:telefono|cellulare)|marca|sistema operativo|versione di (?:android|ios|windows|macos)|browser|processore|cpu|scheda (?:video|grafica)|gpu|schermo|risoluzione)|batteria|quanto (?:sono|sei) carico|in carica|(?:che|com'è la|quanto è veloce la) (?:connessione|rete|linea)|sono (?:connesso|online|offline|in wi-?fi)|wi-?fi|(?:quanta|che) (?:memoria|ram|spazio)|quanti (?:core|giga)|su (?:cosa|che cosa|quale dispositivo|che dispositivo) (?:giri|funzioni|stai)|dove (?:giri|sei installato)|(?:chi|cosa|che cosa) sei|come sei fatto|come funzioni|che versione (?:sei|hai)|(?:che|quale) (?:modello|cervello|intelligenza|ia|ai|llm|voce|personalità) (?:usi|hai|sei)|conosci te stess|parlami di te|i tuoi (?:sensori|permessi)|(?:che|quali) (?:sensori|permessi|microfoni|fotocamere|telecamere)|(?:che|quali) (?:app|funzioni) (?:hai|sai)|cosa sai fare|quanti token|quanto (?:hai|ho) (?:speso|consumato)|sei installat)/i;
+const detectSystem = (text) => SYS_RX.test(cmdText(text));
+const SYS_TAG = /^\[\s*(?:sistema|system|dispositivo|device|info(?:rmazioni)?(?:\s+(?:sistema|dispositivo))?)\s*\]$/i;
+// iPhone: Safari non dice il modello, ma lo schermo lo restringe a pochi candidati
+const IPHONES = { '375x667@2': 'iPhone SE (2ª o 3ª gen.) oppure 6/6s/7/8', '414x736@3': 'iPhone 6 Plus/7 Plus/8 Plus', '375x812@3': 'iPhone X/XS/11 Pro oppure 12 mini/13 mini',
+  '414x896@2': 'iPhone XR o 11', '414x896@3': 'iPhone XS Max o 11 Pro Max', '390x844@3': 'iPhone 12/12 Pro/13/13 Pro/14 o 16e', '428x926@3': 'iPhone 12 Pro Max/13 Pro Max o 14 Plus',
+  '393x852@3': 'iPhone 14 Pro/15/15 Pro o 16', '430x932@3': 'iPhone 14 Pro Max/15 Plus/15 Pro Max o 16 Plus', '402x874@3': 'iPhone 16 Pro, 17 o 17 Pro', '440x956@3': 'iPhone 16 Pro Max o 17 Pro Max', '420x912@3': 'iPhone Air' };
+function uaBrowser(ua) {
+  for (const [re, n] of [[/EdgA?\/([\d.]+)/, 'Microsoft Edge'], [/OPR\/([\d.]+)/, 'Opera'], [/SamsungBrowser\/([\d.]+)/, 'Samsung Internet'], [/CriOS\/([\d.]+)/, 'Chrome per iOS'],
+    [/FxiOS\/([\d.]+)/, 'Firefox per iOS'], [/Firefox\/([\d.]+)/, 'Firefox'], [/Chrome\/([\d.]+)/, 'Chrome'], [/Version\/([\d.]+).*Safari/, 'Safari']]) {
+    const m = re.exec(ua); if (m) return `${n} ${m[1].split('.')[0]}`;
+  }
+  return 'browser sconosciuto';
+}
+const fmtBytes = (b) => b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : Math.round(b / 1e6) + ' MB';
+const withTimeout = (p, ms) => Promise.race([p, new Promise(r => setTimeout(() => r(null), ms))]);
+async function sysInfo() {
+  const L = [], nav = navigator, ua = nav.userAgent, safe = async (f) => { try { return await f(); } catch { return null; } };
+  // dispositivo e sistema operativo
+  const ch = await safe(() => withTimeout(nav.userAgentData?.getHighEntropyValues?.(['model', 'platform', 'platformVersion', 'architecture', 'bitness', 'formFactors']), 1500));
+  const mobile = nav.userAgentData?.mobile ?? /Mobi|Android|iPhone/i.test(ua);
+  let os = '', dev = '';
+  if (/Android/i.test(ua)) {
+    os = 'Android ' + (ch?.platformVersion ? ch.platformVersion.split('.')[0] : (/Android ([\d.]+)/.exec(ua)?.[1] || ''));
+    dev = ch?.model ? `codice modello "${ch.model}" (traducilo nel nome commerciale, es. SM-S918B = Samsung Galaxy S23 Ultra)` : 'modello non comunicato dal browser';
+  } else if (IOS) {
+    const v = /OS (\d+)[_.](\d+)/.exec(ua);
+    os = (/iPad/.test(ua) || (nav.maxTouchPoints > 1 && /Mac/.test(ua)) ? 'iPadOS ' : 'iOS ') + (v ? `${v[1]}.${v[2]} (Safari può riportare una versione più vecchia di quella vera)` : '');
+    const key = `${Math.min(screen.width, screen.height)}x${Math.max(screen.width, screen.height)}@${Math.round(devicePixelRatio)}`;
+    dev = IPHONES[key] ? `probabilmente ${IPHONES[key]} (Apple non comunica il modello esatto: dedotto dallo schermo)` : (/iPad/.test(ua) || nav.maxTouchPoints > 1 && /Mac/.test(ua) ? 'un iPad' : 'un iPhone') + ' (modello esatto non comunicato da Apple)';
+  } else if (/Windows/i.test(ua)) {
+    const maj = ch?.platformVersion ? +ch.platformVersion.split('.')[0] : 0;
+    os = maj >= 13 ? 'Windows 11' : maj > 0 ? 'Windows 10' : 'Windows'; dev = 'computer Windows';
+  } else if (/Mac/i.test(ua)) {
+    os = 'macOS' + (ch?.platformVersion ? ' ' + ch.platformVersion.split('.').slice(0, 2).join('.') : ''); dev = 'Mac';
+  } else if (/CrOS/.test(ua)) { os = 'ChromeOS'; dev = 'Chromebook'; }
+  else if (/Linux/i.test(ua)) { os = 'Linux'; dev = 'computer Linux'; }
+  L.push(`Dispositivo: ${dev || 'sconosciuto'}${mobile ? ' (dispositivo mobile)' : ''}${nav.maxTouchPoints > 0 ? ', schermo touch' : ''}.`);
+  L.push(`Sistema operativo: ${os || nav.platform || 'sconosciuto'}${ch?.architecture ? `, architettura ${ch.architecture}${ch.bitness ? ' a ' + ch.bitness + ' bit' : ''}` : ''}.`);
+  L.push(`Browser: ${uaBrowser(ua)}; Kairos ${matchMedia('(display-mode: standalone)').matches || nav.standalone ? 'è installato come app (PWA)' : 'è aperto in una scheda del browser'}.`);
+  // hardware
+  const hw = [];
+  if (nav.hardwareConcurrency) hw.push(`${nav.hardwareConcurrency} core del processore`);
+  if (nav.deviceMemory) hw.push(`circa ${nav.deviceMemory} GB di RAM (valore arrotondato dal browser, che non indica quantità più alte)`);
+  const gpu = await safe(() => { const gl = document.createElement('canvas').getContext('webgl'); const e = gl?.getExtension('WEBGL_debug_renderer_info'); return e ? gl.getParameter(e.UNMASKED_RENDERER_WEBGL) : null; });
+  if (gpu) hw.push(`grafica: ${String(gpu).replace(/^ANGLE \((.+)\)$/, '$1').slice(0, 90)}`);
+  if (hw.length) L.push('Hardware: ' + hw.join('; ') + '.');
+  L.push(`Schermo: ${screen.width}×${screen.height} punti, densità ${+devicePixelRatio.toFixed(2)}× (${Math.round(screen.width * devicePixelRatio)}×${Math.round(screen.height * devicePixelRatio)} pixel reali), ${screen.orientation?.type?.startsWith('landscape') || innerWidth > innerHeight ? 'orizzontale' : 'verticale'}; finestra ${innerWidth}×${innerHeight}.`);
+  // batteria
+  const bat = await safe(() => withTimeout(nav.getBattery?.(), 1500));
+  if (bat) {
+    const mins = (s) => isFinite(s) && s > 0 ? `${Math.floor(s / 3600)} h ${Math.round(s % 3600 / 60)} min` : '';
+    L.push(`Batteria: ${Math.round(bat.level * 100)}%, ${bat.charging ? 'in carica' + (mins(bat.chargingTime) ? `, piena tra circa ${mins(bat.chargingTime)}` : '') : 'non in carica' + (mins(bat.dischargingTime) ? `, autonomia stimata ${mins(bat.dischargingTime)}` : '')}.`);
+  } else L.push('Batteria: questo browser non permette di leggerla (Safari e Firefox la nascondono).');
+  // rete
+  const cn = nav.connection;
+  L.push(`Rete: ${nav.onLine ? 'online' : 'offline'}` + (cn ? `${cn.type && cn.type !== 'unknown' ? ', tipo ' + ({ wifi: 'Wi-Fi', cellular: 'rete mobile', ethernet: 'cavo', bluetooth: 'Bluetooth' }[cn.type] || cn.type) : ''}${cn.effectiveType ? ', qualità ' + cn.effectiveType : ''}${cn.downlink ? `, circa ${cn.downlink} Mbit/s` : ''}${cn.rtt ? `, latenza ${cn.rtt} ms` : ''}${cn.saveData ? ', risparmio dati attivo' : ''}` : ' (il browser non dice il tipo di connessione)') + '.');
+  // archiviazione
+  const st = await safe(() => withTimeout(nav.storage?.estimate?.(), 1500));
+  if (st?.quota) L.push(`Spazio per Kairos nel browser: usati ${fmtBytes(st.usage || 0)} su ${fmtBytes(st.quota)} disponibili (non è lo spazio totale del disco).`);
+  // permessi e periferiche
+  const perms = [];
+  for (const [n, it] of [['microphone', 'microfono'], ['camera', 'fotocamera'], ['geolocation', 'posizione'], ['notifications', 'notifiche']]) {
+    const r = await safe(() => withTimeout(nav.permissions?.query({ name: n }), 800));
+    if (r) perms.push(`${it} ${{ granted: 'concesso', denied: 'negato', prompt: 'da chiedere' }[r.state] || r.state}`);
+  }
+  if (perms.length) L.push('Permessi: ' + perms.join(', ') + '.');
+  const devs = await safe(() => withTimeout(nav.mediaDevices?.enumerateDevices?.(), 1500));
+  if (devs) {
+    const ls = (k) => devs.filter(d => d.kind === k), names = (a) => a.map(d => d.label).filter(Boolean).slice(0, 4).join(', ');
+    const mics = ls('audioinput'), cams = ls('videoinput'), outs = ls('audiooutput');
+    L.push(`Periferiche: ${mics.length} microfoni${names(mics) ? ' (' + names(mics) + ')' : ''}, ${cams.length} fotocamere${names(cams) ? ' (' + names(cams) + ')' : ''}${outs.length ? `, ${outs.length} uscite audio` + (names(outs) ? ' (' + names(outs) + ')' : '') : ''}.`);
+  }
+  L.push(`Sensori di movimento: ${sens.acc ? 'accelerometro attivo' : 'accelerometro non attivo'}${sens.gyro ? ', giroscopio attivo' : ''}. Riconoscimento vocale ${SR ? 'disponibile' : 'non disponibile'}; ${voices.length} voci del dispositivo.`);
+  L.push(`Lingua del dispositivo: ${(nav.languages || [nav.language]).slice(0, 3).join(', ')}; fuso orario ${Intl.DateTimeFormat().resolvedOptions().timeZone}.`);
+  // consumi di oggi
+  const tk = usage.today[S.preset];
+  if (tk) L.push(`Consumi di oggi del modello: ${Object.entries(tk).filter(([k]) => typeof tk[k] === 'number').map(([k, v]) => `${k} ${v}`).slice(0, 6).join(', ')}.`);
+  return L.join('\n');
+}
+// chi è Kairos: versione, cervello, voce, carattere e cosa sa fare (sta nel prompt di sistema, sempre)
+function selfCard() {
+  const P = persona(), eng = S.tts ? (CLOUD[S.engine] ? CLOUD[S.engine].name + (cloudEngine() ? '' : ' (ora non disponibile: uso la voce del dispositivo)') : 'voce del dispositivo') : 'voce spenta (solo testo)';
+  const feats = ['emozioni sul volto', 'azioni del corpo virtuale', 'immagini cercate online', 'fotocamera su richiesta', 'riconoscimento della musica (AudD)', 'meteo dalla posizione',
+    'aprire app e mettere musica', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
+    S.bargeIn ? 'interruzione vocale (barge-in)' : '', S.hands ? 'conversazione a mani libere' : ''].filter(Boolean);
+  return `CHI SEI: sei Kairos (versione ${APP_VERSION} del ${APP_DATE}), un'app web (PWA) che gira nel browser di chi ti usa; il tuo volto è disegnato sullo schermo. ` +
+    `Il tuo cervello è il modello ${S.model || 'non impostato'} di ${PRESETS[S.preset]?.label || S.preset}; la tua voce: ${eng}; il tuo carattere: ${P.label}. ` +
+    `Sai fare: ${feats.join(', ')}. Ultime novità: ${APP_NEWS}. ` +
+    `SISTEMA: puoi conoscere il dispositivo su cui giri (modello, sistema, batteria, rete, memoria, schermo, permessi). Quando l'utente chiede del suo telefono o computer o di te, ` +
+    `riceverai le informazioni lette in quel momento: usale e non inventare mai quello che non c'è. Se servono e non le hai, scrivi solo [sistema] e una frase brevissima ("Controllo subito!"): l'app te le manda. ` +
+    `Non puoi eseguire comandi del sistema operativo né leggere i file: lo fai solo tramite il browser.\n`;
+}
+
+/* ---------- agente di ricerca online ----------
+   Funziona con qualsiasi cervello (anche quelli senza ricerca web propria, come OpenAI o Groq):
+   1. il modello, quando gli serve un'informazione aggiornata o che non sa, scrive [cerca:DOMANDA] e una frase breve;
+      oppure l'utente lo chiede direttamente ("cerca online…", "ultime notizie su…")
+   2. l'app cerca sul web (server delle chiavi: Brave o Tavily se hanno la chiave, altrimenti DuckDuckGo;
+      senza server: Wikipedia), legge le pagine migliori e ne estrae i passaggi utili
+   3. i risultati tornano al modello in un turno automatico; se non bastano può cercare ancora (fino a 3 passi),
+      poi risponde citando le fonti. Nello storico resta solo un riassunto, per non consumare token. */
+const AGENT_MAX = 3;
+const proxyHeaders = () => S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {};
+const SEARCH_TAG = /^\[\s*(?:cerca|search|ricerca|web|google)\s*[:=]\s*([^\]]+?)\s*\]$/i;
+const SEARCH_RX = /(?:^|\b)(?:cerca(?:mi|re)?|ricerca|trova(?:mi)?|guarda|controlla|verifica)\s+(?:su\s+(?:internet|google|web|la rete)|online|in rete|sul web)\s+(.+)|(?:^|\b)(?:cerca(?:mi)?|trova(?:mi)?)\s+(.+?)\s+(?:su\s+(?:internet|google|web)|online|in rete|sul web)\b|(?:^|\b)(?:ultime notizie|novità|news)\s+(?:su|di|del|della|dello|sul|sulla|riguardo)\s+(.+)|(?:^|\b)(?:che notizie ci sono|cosa è successo oggi|ultime notizie|notizie di oggi)\b/i;
+function detectSearch(text) {
+  const t = cmdText(text), m = SEARCH_RX.exec(t);
+  if (!m) return null;
+  const q = (m[1] || m[2] || (m[3] ? 'ultime notizie ' + m[3] : '') || '').replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|subito)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return q || (/notizie|successo|news/.test(t) ? 'notizie di oggi Italia' : null);
+}
+const agentFetch = (u, opt = {}) => fetch(u, { ...opt, signal: AbortSignal.timeout ? AbortSignal.timeout(opt.ms || 9000) : undefined });
+let searchSrv = null;   // il server delle chiavi sa cercare? (serve la versione aggiornata del Worker)
+async function srvSearch(q) {
+  if (!proxyBase() || searchSrv === false) return null;
+  try {
+    const r = await agentFetch(proxyBase() + '/search?q=' + enc(q) + '&n=6', { headers: proxyHeaders() });
+    if (r.status === 404) { searchSrv = false; warn('agente', 'il server delle chiavi non sa ancora cercare: aggiorna il Worker'); return null; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json(); searchSrv = true;
+    return { engine: d.engine || 'web', results: (d.results || []).filter(x => x.url) };
+  } catch (err) { warn('agente', 'ricerca dal server non riuscita', err.message); return null; }
+}
+async function srvRead(url) {
+  if (!searchSrv) return null;
+  try {
+    const r = await agentFetch(proxyBase() + '/read?url=' + enc(url), { headers: proxyHeaders(), ms: 8000 });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+async function wikiSearch(q) {
+  const lang = (S.lang || 'it').slice(0, 2);
+  const d = await agentFetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${enc(q)}&gsrlimit=4&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exchars=1200`).then(r => r.json());
+  return { engine: 'Wikipedia', results: Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).map(p => ({ title: p.title, url: p.fullurl, snippet: p.extract || '', text: p.extract || '' })) };
+}
+// i passaggi della pagina che parlano della domanda (le pagine intere sono troppo lunghe)
+function bestPassages(text, q, max = 1400) {
+  const words = normName(q).split(' ').filter(w => w.length > 3);
+  const paras = String(text || '').split(/\n+|(?<=[.!?])\s{2,}/).map(p => p.trim()).filter(p => p.length > 60);
+  const score = (p) => { const n = normName(p); return words.reduce((s, w) => s + (n.includes(w) ? 1 : 0), 0) + (/\d/.test(p) ? .3 : 0); };
+  const top = paras.map((p, i) => ({ p, i, s: score(p) })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 4).sort((a, b) => a.i - b.i);
+  let out = ''; for (const x of top) { if (out.length + x.p.length > max) break; out += (out ? ' … ' : '') + x.p; }
+  return out || String(text || '').slice(0, max);
+}
+// cerca, legge le pagine migliori e prepara il riassunto per il modello: non lancia mai errori
+async function research(q) {
+  const t0 = performance.now();
+  let res = await srvSearch(q);
+  if (!res || !res.results.length) { try { res = await wikiSearch(q); } catch (err) { warn('agente', 'Wikipedia non raggiungibile', err.message); } }
+  if (!res || !res.results.length) return { q, text: `Nessun risultato trovato per «${q}» (ricerca non disponibile o senza risultati).`, sources: [] };
+  const top = res.results.slice(0, 5);
+  // legge le prime pagine in parallelo (solo con il server: il browser non può leggere gli altri siti)
+  const pages = await Promise.all(top.slice(0, 3).map(r => r.text ? null : srvRead(r.url)));
+  const lines = top.map((r, i) => {
+    const body = pages[i]?.text ? bestPassages(pages[i].text, q) : (r.text || r.snippet || '');
+    return `[${i + 1}] ${r.title}${r.date ? ' (' + r.date + ')' : ''} — ${new URL(r.url).hostname.replace(/^www\./, '')}\n${body.slice(0, i < 3 ? 1400 : 300)}`;
+  });
+  bump('ricerca web', 'ricerche');
+  dbg('agente', `ricerca «${q}» con ${res.engine}: ${top.length} risultati, ${pages.filter(Boolean).length} pagine lette (${Math.round(performance.now() - t0)} ms)`);
+  return { q, engine: res.engine, text: lines.join('\n\n'), sources: top.map(r => new URL(r.url).hostname.replace(/^www\./, '')) };
+}
+const searchNote = (r, step) => `\n(Risultati della ricerca online per «${r.q}», fatta adesso${r.engine ? ' con ' + r.engine : ''}:\n${r.text}\n` +
+  `Rispondi alla domanda dell'utente usando questi risultati: dai i fatti precisi (numeri, date, nomi) e cita a voce la fonte principale in modo naturale (es. "secondo l'ANSA"). ` +
+  (step < AGENT_MAX ? 'Se i risultati non bastano puoi cercare ancora scrivendo solo [cerca:ALTRA DOMANDA] e una frase brevissima.' : 'Non puoi più cercare: rispondi con quello che hai, e se non basta dillo onestamente.') + ')';
+
 const WEATHER_RX = /\b(meteo|(?<!quanto )tempo fa|che tempo (?:c.è|ci sar)|previsioni|piov|pioggia|nevic|neve|nevica|grandin|temporal|temperatura|quanti gradi|fa freddo|fa caldo|ombrello|vento|nebbia|sole oggi|giacca)/i;
 const detectWeather = (text) => WEATHER_RX.test(cmdText(text));
 const WMO = { 0: 'sereno', 1: 'quasi sereno', 2: 'parzialmente nuvoloso', 3: 'coperto', 45: 'nebbia', 48: 'nebbia con brina', 51: 'pioviggine leggera', 53: 'pioviggine', 55: 'pioviggine fitta',
@@ -3089,6 +3307,31 @@ function greetUser(said, n) {
   if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
 }
 
+/* ---------- "cancella la memoria" ----------
+   Cancella davvero tutto lo storico della conversazione (anche quello salvato nel browser), subito e senza
+   chiedere al modello. "Dimenticati di me" / "anche il mio nome" cancella anche il nome. */
+const FORGET_RX = /(?:^|\b)(?:cancell\w*|svuot\w*|azzer\w*|resett\w*|reset|elimin\w*|pulisc\w*|pulir\w*|cancellare|dimentic\w*|scord\w*)\s+(?:pure\s+|anche\s+|subito\s+)?(?:tutt[ao]\s+|tutte\s+|tutti\s+)?(?:la\s+|le\s+|lo\s+|il\s+|i\s+|quello che\s+|quel che\s+|ci[oò] che\s+)?(?:tua\s+|mia\s+|nostra\s+|tue\s+|nostre\s+)?(?:memoria|memorie|cronologia|storico|storia|conversazion\w*|chat|messaggi|discorsi|tutto|ti ho detto|abbiamo detto|ci siamo detti)\b|(?:^|\b)dimenticati (?:tutto|di me|ogni cosa)\b|(?:^|\b)(?:ricominciamo|ripartiamo) da (?:capo|zero)\b/i;
+function detectForget(text) {
+  const t = cmdText(text);
+  if (!FORGET_RX.test(t)) return null;
+  return { name: /\b(?:di me|(?:anche|pure) (?:il )?(?:mio )?nome|chi sono|come mi chiamo|tutto quanto|ogni cosa)\b/.test(t) };
+}
+function forgetAll(said, opt) {
+  youSaid.textContent = '“' + said + '”'; input.value = '';
+  activity(); stopSpeech(); hideImage?.();
+  const n = history.length;
+  history = []; store.set('kairos.history', []); botSaid.text = ''; renderLog();
+  if (opt.name) { setUserName(''); }
+  dbg('memoria', 'cancellata a voce', { messaggi: n, nome: !!opt.name });
+  const a = opt.name ? 'Fatto: ho cancellato tutta la memoria, anche il tuo nome.' : 'Fatto: ho cancellato tutta la memoria della nostra conversazione.';
+  const b = opt.name ? 'Piacere, io sono ' + S.name + '. Tu come ti chiami?' : 'Ricominciamo da capo!';
+  showBubble(a + ' ' + b, { typing: !S.tts });
+  if (S.tts) speakSegments([{ emo: 'stordito', i: .6, text: a }, { emo: 'felice', i: .7, text: b }], { raw: true });
+  else setMood('sorpreso', { temp: 2000 });
+  toast('Memoria cancellata.');
+  if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
+}
+
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
@@ -3121,11 +3364,14 @@ async function send(text, opts = {}) {
   if (busy || talking) interrupt();
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
+  // "cancella la memoria": subito, senza modello
+  const forget = !opts.internal && detectForget(text);
+  if (forget) { forgetAll(text, forget); return; }
   // primo avvio: la prima risposta alla domanda "come ti chiami?" è il nome dell'utente
   if (!opts.internal) {
     const first = nameUnknown();
     // finché non sa il nome, una risposta breve è il nome, a meno che non sia un comando ("balla", "mostrami…")
-    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text));
+    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text) || detectSearch(text) || detectSystem(text));
     const n = nameFrom(text, first && !cmd);
     if (n && n !== S.userName) {
       setUserName(n);
@@ -3165,7 +3411,8 @@ async function send(text, opts = {}) {
   const wantCam = wantMusic ? null : opts.camera || detectCamera(text);
   // "apri WhatsApp", "metti dei Queen": l'app si apre quando ha finito di parlare (vince sulle azioni: "metti una canzone" non è "canta")
   const wantOpen = wantMusic || wantCam || opts.internal ? null : detectPlay(text) || detectOpen(text);
-  let modelOpen = null;
+  let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
+  const step = opts.agentStep || 0;
   const wantImg = wantCam || wantMusic || wantOpen ? null : detectImage(text), wantAct = wantImg || wantOpen ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
   if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
@@ -3240,6 +3487,29 @@ async function send(text, opts = {}) {
       dbg('meteo', 'dati aggiunti', w.slice(0, 160));
     } catch (err) { if (!alive()) return; warn('meteo', 'non disponibile', err.message); usageErr('meteo (Open-Meteo)', err.message); }
   }
+  // agente: risultati della ricerca (passo automatico) o ricerca chiesta direttamente ("cerca online…")
+  let agentMsg = null, searched = opts.searchRes || null;
+  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantOpen && !wantImg ? detectSearch(text) : null;
+  if (!searched && askSearch) {
+    thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
+    searched = await research(askSearch);
+    if (!alive()) return;
+  }
+  if (searched) {
+    agentMsg = history[history.length - 1];
+    if (agentMsg?.role === 'user') agentMsg.content += searchNote(searched, Math.max(1, step));
+  }
+  // "che cellulare ho?", "quanta batteria?", "chi sei?": informazioni lette adesso dal dispositivo
+  if (opts.sys || (!opts.internal && !wantMusic && !wantCam && !wantOpen && detectSystem(text))) {
+    try {
+      const info = await withTimeout(sysInfo(), 5000);
+      if (!alive()) return;
+      if (info) {
+        const u = history[history.length - 1]; if (u?.role === 'user') u.content += '\n(Informazioni lette ora dal dispositivo su cui giri, usale per rispondere:\n' + info + ')';
+        sysDone = true; dbg('sistema', 'informazioni aggiunte', info.slice(0, 200));
+      }
+    } catch (err) { if (!alive()) return; warn('sistema', 'informazioni non disponibili', err.message); }
+  }
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
   dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
@@ -3255,7 +3525,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -3373,6 +3643,25 @@ async function send(text, opts = {}) {
   dbg('turno', `fine turno (${ms()} ms)`);
   if (photo) hideThumb(5000);
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
+  // nello storico i risultati completi della ricerca diventano un riassunto (non servono più e costano token)
+  if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
+  // agente: il modello vuole cercare online ([cerca:…]): cerchiamo e gli mandiamo i risultati in un turno automatico
+  if (wantSearch && step < AGENT_MAX) {
+    busy = true; setPhase('thinking'); thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 });
+    toast('🔎 Cerco online: ' + wantSearch);
+    dbg('agente', `passo ${step + 1}: il modello vuole cercare`, wantSearch);
+    const r = await research(wantSearch);
+    busy = false;
+    if (!alive()) return;
+    send('Ecco cosa ho trovato cercando online.', { internal: true, agentStep: step + 1, searchRes: r });
+    return;
+  }
+  // il modello ha chiesto le informazioni del dispositivo ([sistema]): gliele mandiamo in un turno automatico
+  if (wantSys && !sysDone && !opts.internal) {
+    dbg('sistema', 'il modello vuole le informazioni del dispositivo');
+    send('Ecco le informazioni del dispositivo: rispondi alla mia domanda di prima.', { sys: true, internal: true });
+    return;
+  }
   if (wantLook && !photo && !opts.internal && !camErr) {
     dbg('cam', 'il modello vuole guardare: scatto');
     send('Ecco la foto dalla fotocamera: dimmi cosa vedi.', { camera: wantLook, internal: true });
@@ -3417,7 +3706,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
-  voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
+  voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
@@ -3426,7 +3715,7 @@ for (const k in f) if (!f[k]) { warn('impostazioni', 'campo mancante', k); delet
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
   for (const k in f) { const n = f[k]; if (n.type === 'checkbox') n.checked = !!S[k]; else n.value = S[k] ?? ''; }
-  $('vTemp').textContent = (+S.temp).toFixed(2); $('vRate').textContent = (+S.rate).toFixed(2); $('vPitch').textContent = (+S.pitch).toFixed(2);
+  $('vTemp').textContent = (+S.temp).toFixed(2); $('vRate').textContent = (+S.rate).toFixed(2); $('vPitch').textContent = (+S.pitch).toFixed(2); if ($('vLipDelay')) $('vLipDelay').textContent = (+S.lipDelay > 0 ? '+' : '') + Math.round(+S.lipDelay || 0) + ' ms';
   $('botName').textContent = S.name || 'Kairos'; document.title = S.name || 'Kairos';
   $('vHist').textContent = S.histLen;
   $('sPreset').value = S.preset;
