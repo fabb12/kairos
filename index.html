@@ -310,6 +310,12 @@
       <button type="button" class="ghost" id="btnGcal">Collega Google Calendar</button>
       <p class="hint" id="gcalOut"></p>
       <p class="hint">Per il collegamento: su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> attiva "Google Calendar API", crea un "ID client OAuth" di tipo "Applicazione web" e aggiungi l'indirizzo di Kairos tra le "Origini JavaScript autorizzate"; nella schermata di consenso aggiungi il tuo account tra gli utenti di test. Il collegamento dura un'ora alla volta, poi basta un tocco.</p>
+      <label>Spotify: Client ID (facoltativo, serve Spotify Premium)
+        <input id="sSpClientId" type="text" placeholder="32 caratteri, da developer.spotify.com" spellcheck="false" autocapitalize="off" autocomplete="off">
+      </label>
+      <span class="row"><button type="button" class="ghost" id="btnSp">Collega Spotify</button><button type="button" class="ghost small" id="btnSpOff">Scollega</button></span>
+      <p class="hint" id="spOut"></p>
+      <p class="hint">Con Spotify collegato puoi dire "pausa", "avanti", "prossima canzone", "canzone precedente", "riprendi la musica", "volume della musica al 30", "riproduzione casuale", "ripeti questa canzone", "che canzone è?" e "metti Albachiara": comanda Spotify ovunque sia aperto (telefono, computer, cassa) senza aprire l'app. Per collegarlo: su <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> crea un'app (Web API), metti come "Redirect URI" l'indirizzo scritto qui sopra, copia il Client ID qui e tocca "Collega Spotify". Il collegamento si rinnova da solo.</p>
     </section>
 
     <section>

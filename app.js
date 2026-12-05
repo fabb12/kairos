@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '33', APP_DATE = '5 dicembre 2026', APP_NEWS = 'assistente del telefono: timer, sveglie e promemoria, appuntamenti su Google Calendar, chiamate, messaggi WhatsApp/SMS/email, navigazione, torcia e pannelli Wi-Fi, Bluetooth, volume';
+const APP_VERSION = '34', APP_DATE = '5 dicembre 2026', APP_NEWS = 'controllo di Spotify a voce (pausa, avanti, indietro, volume, metti un brano); la voce cloud non perde più l\'inizio della frase; assistente del telefono con timer, sveglie, Google Calendar, chiamate e messaggi';
 
 /* ---------- storage ---------- */
 const store = {
@@ -46,7 +46,8 @@ const DEFAULTS = {
   auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
   musicApp: 'spotify',  // dove mettere la musica richiesta a voce: spotify, youtube, ytmusic, apple, amazon
   clockMode: 'telefono',  // sveglie e timer: telefono = app Orologio di Android (se c'è), kairos = suonano in Kairos
-  gClientId: '',   // Client ID OAuth di Google: con questo Kairos aggiunge e legge gli appuntamenti da solo
+  gClientId: '',
+  spClientId: '',  // Client ID dell'app Spotify (developer.spotify.com): per comandare Spotify a voce   // Client ID OAuth di Google: con questo Kairos aggiunge e legge gli appuntamenti da solo
   proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
@@ -1276,7 +1277,7 @@ function systemPrompt() {
     `(es. [apri:WhatsApp]); se è un'app poco conosciuta aggiungi il pacchetto Android dopo una barra (es. [apri:Duolingo|com.duolingo]). ` +
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
-    `Non dire mai che non puoi aprire app o mettere musica.\n` + PHONE_RULE() +
+    `Non dire mai che non puoi aprire app o mettere musica.\n` + PHONE_RULE() + SP_RULE() +
     `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
     `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
     `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte. ` +
@@ -1722,6 +1723,8 @@ function makeSegmenter(emit) {
         const sm = SEARCH_TAG.exec(whole);
         if (sm) { emit({ search: sm[1].trim().slice(0, 120) }); actions++; buf = buf.slice(close + 1); continue; }
         if (SYS_TAG.test(whole)) { emit({ sys: true }); actions++; buf = buf.slice(close + 1); continue; }
+        const spt = spOfTag(whole);
+        if (spt) { emit({ spotify: spt }); actions++; buf = buf.slice(close + 1); continue; }
         const ph = PHONE_TAG.test(whole) ? phoneOfTag(whole) : null;
         if (ph) { emit({ phone: ph }); actions++; buf = buf.slice(close + 1); continue; }
         if (PHONE_TAG.test(whole)) { dbg('parse', 'comando del telefono incompleto', whole); buf = buf.slice(close + 1); continue; }
@@ -1915,15 +1918,16 @@ function makeSpeaker(opts = {}) {
       const r = await it.job.ready;
       if (!alive()) return;
       if (!r.err) {
-        begin(it);
-        // aprire il microfono (barge-in) cambia la modalità audio del telefono e taglia l'inizio della voce:
-        // lo apriamo prima e facciamo partire l'audio subito dopo
+        // aprire il microfono (barge-in) cambia la modalità audio del telefono e per qualche centinaio di ms
+        // l'uscita si interrompe: se non è già aperto (di solito lo apriamo mentre il modello pensa),
+        // lo apriamo ora e aspettiamo che l'audio si assesti prima di far partire la voce
         if (bargeOn() && !barge.stream) {
           bargeWait = true;
-          try { await Promise.race([bargeArm(), new Promise(res => setTimeout(res, 700))]); await new Promise(res => setTimeout(res, 80)); }
-          finally { bargeWait = false; }
+          try { await Promise.race([bargeArm(), new Promise(res => setTimeout(res, 900))]); } finally { bargeWait = false; }
         }
+        if (barge.stream && barge.openedAt) { const w = 450 - (performance.now() - barge.openedAt); if (w > 0) { bargeWait = true; try { await new Promise(res => setTimeout(res, w)); } finally { bargeWait = false; } } }
         if (!alive()) return;
+        begin(it);   // fumetto e faccia partono con la voce, non prima
         lip = { tl: null, t0: 0, clock: 'audio', k: 0 };   // bocca chiusa finché l'audio non esce davvero
         talking = true;
         await playStream(r, gen);
@@ -2257,13 +2261,13 @@ async function bargeOpen() {
   const g = ++barge.gen;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
-    if (g !== barge.gen || !speakingNow() || !bargeOn()) { stream.getTracks().forEach(t => t.stop()); return; }
+    if (g !== barge.gen || !(speakingNow() || busy) || !bargeOn()) { stream.getTracks().forEach(t => t.stop()); return; }
     ensureAudio();
     if (!actx) { stream.getTracks().forEach(t => t.stop()); warn('barge', 'audio non disponibile'); return; }
     const an = actx.createAnalyser(); an.fftSize = 1024;
     const src = actx.createMediaStreamSource(stream); src.connect(an);   // NON collegato alle casse
     const aec = stream.getAudioTracks()[0]?.getSettings?.().echoCancellation;
-    Object.assign(barge, { stream, src, an, buf: new Uint8Array(an.fftSize), floor: 0, above: 0, t0: performance.now(), last: performance.now(), lastTalk: performance.now() });
+    Object.assign(barge, { stream, src, an, openedAt: performance.now(), buf: new Uint8Array(an.fftSize), floor: 0, above: 0, t0: performance.now(), last: performance.now(), lastTalk: performance.now() });
     barge.timer = setInterval(bargeTick, 40);
     dbg('barge', 'ascolto attivo mentre parlo', { aec, ctx: actx.state });
   } catch (err) {
@@ -2282,7 +2286,7 @@ function bargeDisarm(why) {
 function bargeTick() {
   const now = performance.now(), dt = now - barge.last; barge.last = now;
   if (!bargeOn()) return bargeDisarm('disattivato');
-  if (!speakingNow()) { if (now - barge.lastTalk > 900) bargeDisarm('ha finito di parlare'); return; }
+  if (!speakingNow()) { if (busy && !talking) { barge.lastTalk = now; return; } if (now - barge.lastTalk > 900) bargeDisarm('ha finito di parlare'); return; }
   barge.lastTalk = now;
   barge.an.getByteTimeDomainData(barge.buf);
   let sum = 0; for (let i = 0; i < barge.buf.length; i++) { const v = (barge.buf[i] - 128) / 128; sum += v * v; }
@@ -2363,6 +2367,27 @@ function audioLevelSynced() {
   if (lvlHist.length > 120) lvlHist.splice(0, lvlHist.length - 120);
   return lvlHist[0][0] <= target ? lvlHist[0][1] : 0;
 }
+/* uscita audio "calda": dopo qualche secondo di silenzio Chrome spegne l'uscita audio (e le cuffie Bluetooth
+   vanno in standby); riaccenderla richiede qualche centinaio di millisecondi e l'inizio della frase si perdeva
+   (sembrava che Cartesia tagliasse la prima parola). Durante il turno teniamo l'uscita accesa con un fruscio
+   impercettibile (circa -82 dB) e, se era spenta, la voce parte con un piccolo margine. */
+const warm = { src: null, since: 0, stopT: 0 };
+function audioWarm(holdMs = 12000) {
+  ensureAudio(); if (!actx) return;
+  clearTimeout(warm.stopT);
+  if (!warm.src) {
+    try {
+      const n = actx.sampleRate, b = actx.createBuffer(1, n, n), d = b.getChannelData(0);
+      for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * 8e-5;
+      const s = actx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(actx.destination); s.start();
+      warm.src = s; warm.since = performance.now();
+    } catch { warm.src = null; }
+  }
+  warm.stopT = setTimeout(audioCool, holdMs);
+}
+function audioCool() { clearTimeout(warm.stopT); try { warm.src?.stop(); } catch {} warm.src = null; }
+const warmAge = () => warm.src ? performance.now() - warm.since : 0;
+const WARM_LEAD = 300;   // ms che servono all'uscita audio per svegliarsi
 function stopSpeech() {
   speakGen++;
   try { curSrc?.stop(); } catch {} curSrc = null;
@@ -2488,10 +2513,11 @@ function playStream(job, gen) {
     const srcs = new Set();
     let idx = 0, nextT = 0, started = false, fin = false, waitT = 0;
     const t0 = performance.now();
+    audioWarm();
     const end = () => {
       if (fin) return; fin = true; job.onData = null; clearTimeout(waitT);
       for (const s of srcs) { try { s.onended = null; s.stop(); } catch {} }
-      srcs.clear(); curSrc = null;
+      srcs.clear(); curSrc = null; audioWarm();   // resta accesa ancora un po' per la frase successiva
       if (cancelCur === end) cancelCur = null;
       lip.tl = null; resolve();
     };
@@ -2506,13 +2532,20 @@ function playStream(job, gen) {
         let buffered = 0; for (let k = idx; k < job.chunks.length; k++) buffered += job.chunks[k].length / (job.sr || EL_SR);
         if (buffered < PREBUF) { clearTimeout(waitT); waitT = setTimeout(feed, 40); return; }
       }
+      // audio sospeso (nessun tocco recente, telefono appena sbloccato): prima lo riattiviamo, poi suoniamo
+      if (!started && actx.state !== 'running' && performance.now() - t0 < 1200) { try { actx.resume(); } catch {} clearTimeout(waitT); waitT = setTimeout(feed, 40); return; }
       while (idx < job.chunks.length) {
         const f = job.chunks[idx++];
         const b = actx.createBuffer(1, f.length, job.sr || EL_SR);
         if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
         const src = actx.createBufferSource(); src.buffer = b; src.connect(analyser);
         const now = actx.currentTime;
-        if (!started) { started = true; nextT = now + .06; lip = { tl: job.tl, t0: nextT, clock: 'audio', k: 0 }; lvlHist.length = 0; }
+        if (!started) {
+          // uscita appena riaccesa: un piccolo margine perché non si perda l'inizio
+          const lead = Math.max(0, WARM_LEAD - warmAge()) / 1000;
+          started = true; nextT = now + .06 + lead; lip = { tl: job.tl, t0: nextT, clock: 'audio', k: 0 }; lvlHist.length = 0;
+          dbg('tts', 'parte l\'audio', { stato: actx.state, attesa_ms: Math.round(performance.now() - t0), margine_ms: Math.round(lead * 1000), uscita_ms: Math.round((actx.outputLatency || actx.baseLatency || 0) * 1000), bargeIn: !!barge.stream });
+        }
         else if (nextT < now + .01) { const sh = now + .02 - nextT; nextT += sh; lip.t0 += sh; }   // la rete è rimasta indietro: le labbra aspettano
         src.start(nextT); nextT += b.duration;
         srcs.add(src); curSrc = src;
@@ -2972,7 +3005,7 @@ async function sysInfo() {
 function selfCard() {
   const P = persona(), eng = S.tts ? (CLOUD[S.engine] ? CLOUD[S.engine].name + (cloudEngine() ? '' : ' (ora non disponibile: uso la voce del dispositivo)') : 'voce del dispositivo') : 'voce spenta (solo testo)';
   const feats = ['emozioni sul volto', 'azioni del corpo virtuale', 'immagini cercate online', 'fotocamera su richiesta', 'riconoscimento della musica (AudD)', 'meteo dalla posizione',
-    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
+    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
     S.bargeIn ? 'interruzione vocale (barge-in)' : '', S.hands ? 'conversazione a mani libere' : ''].filter(Boolean);
   return `CHI SEI: sei Kairos (versione ${APP_VERSION} del ${APP_DATE}), un'app web (PWA) che gira nel browser di chi ti usa; il tuo volto è disegnato sullo schermo. ` +
     `Il tuo cervello è il modello ${S.model || 'non impostato'} di ${PRESETS[S.preset]?.label || S.preset}; la tua voce: ${eng}; il tuo carattere: ${P.label}. ` +
@@ -3676,6 +3709,181 @@ const PHONE_RULE = () => `TELEFONO E AGENDA: puoi impostare timer, sveglie e pro
   `Se manca un dato essenziale (l'ora della sveglia, il giorno dell'appuntamento) chiedilo invece di inventarlo. Non dire mai che non puoi farlo.\n`;
 
 
+/* ---------- controllo di Spotify ----------
+   "pausa", "avanti", "prossima canzone", "canzone precedente", "riprendi la musica", "volume della musica al 30",
+   "riproduzione casuale", "ripeti questa canzone", "che canzone è?" (se Spotify sta suonando) e "metti i Queen"
+   direttamente sul dispositivo in cui Spotify è aperto (telefono, computer, cassa), senza aprire l'app.
+   Usa la Web API di Spotify: serve Spotify Premium e un Client ID gratuito (developer.spotify.com), collegato
+   una volta in Impostazioni → Assistente (accesso con PKCE: nessun segreto nell'app, il collegamento si rinnova da solo).
+   Senza collegamento i comandi lo dicono; "metti …" continua ad aprire l'app con la ricerca pronta. */
+const SP_SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
+const sp = { tok: store.get('kairos.sptok', null) };
+const spOn = () => !!(S.spClientId || '').trim();
+const spLinked = () => spOn() && !!sp.tok?.refresh;
+const spRedirect = () => location.origin + location.pathname.replace(/index\.html$/, '');
+const b64url = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function spConnect() {
+  if (!spOn()) throw new Error('manca il Client ID di Spotify');
+  const ver = b64url(crypto.getRandomValues(new Uint8Array(48))), state = b64url(crypto.getRandomValues(new Uint8Array(12)));
+  const chal = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(ver)));
+  sessionStorage.setItem('kairos.spAuth', JSON.stringify({ ver, state }));
+  location.href = 'https://accounts.spotify.com/authorize?' + new URLSearchParams({ client_id: S.spClientId.trim(), response_type: 'code', redirect_uri: spRedirect(),
+    code_challenge_method: 'S256', code_challenge: chal, scope: SP_SCOPES, state }).toString();
+}
+async function spToken(params) {
+  const r = await netFetch('https://accounts.spotify.com/api/token', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ client_id: S.spClientId.trim(), ...params }).toString() });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error_description || d.error || 'Spotify ' + r.status);
+  sp.tok = { t: d.access_token, exp: Date.now() + (+d.expires_in || 3600) * 1000, refresh: d.refresh_token || sp.tok?.refresh };
+  store.set('kairos.sptok', sp.tok); spInfo();
+}
+// ritorno dalla pagina di Spotify con ?code=…
+async function spReturn() {
+  const u = new URL(location.href), code = u.searchParams.get('code'), st = u.searchParams.get('state'), err = u.searchParams.get('error');
+  const saved = JSON.parse(sessionStorage.getItem('kairos.spAuth') || 'null');
+  if (!saved || (!code && !err) || st !== saved.state) return;
+  sessionStorage.removeItem('kairos.spAuth');
+  window.history.replaceState(null, '', spRedirect() + u.hash);
+  if (err) { toast('Spotify: collegamento annullato (' + err + ').'); return; }
+  try { await spToken({ grant_type: 'authorization_code', code, redirect_uri: spRedirect(), code_verifier: saved.ver }); toast('🎵 Spotify collegato: ora puoi dirmi "pausa", "avanti", "metti…"'); }
+  catch (e) { toast('Spotify: ' + e.message); }
+}
+function spErr(msg, code) { const e = new Error(msg); e.code = code; return e; }
+async function spApi(path, opt = {}) {
+  if (!spLinked()) throw spErr('Spotify non è collegato', 'link');
+  if (!sp.tok.t || sp.tok.exp < Date.now() + 30000) await spToken({ grant_type: 'refresh_token', refresh_token: sp.tok.refresh }).catch(e => { if (/invalid_grant|revoked/i.test(e.message)) { sp.tok = null; store.set('kairos.sptok', null); spInfo(); throw spErr('il collegamento a Spotify è scaduto', 'link'); } throw e; });
+  const r = await netFetch('https://api.spotify.com/v1/' + path, { ...opt, headers: { authorization: 'Bearer ' + sp.tok.t, ...(opt.body ? { 'content-type': 'application/json' } : {}) }, signal: AbortSignal.timeout?.(8000) });
+  if (r.status === 204 || r.status === 202) return null;
+  const d = await r.json().catch(() => null);
+  if (r.ok) return d;
+  const reason = d?.error?.reason || '', m = d?.error?.message || 'errore ' + r.status;
+  if (r.status === 401) { sp.tok.exp = 0; store.set('kairos.sptok', sp.tok); throw spErr('Spotify ha rifiutato l\'accesso: ricollegalo', 'link'); }
+  if (r.status === 404 || reason === 'NO_ACTIVE_DEVICE') throw spErr('nessun dispositivo Spotify attivo', 'device');
+  if (reason === 'PREMIUM_REQUIRED' || /premium/i.test(m)) throw spErr('per comandare Spotify serve un account Premium', 'premium');
+  if (r.status === 403 && /restriction|disallow/i.test(m + reason)) throw spErr('Spotify non permette questo comando adesso', 'denied');
+  throw spErr('Spotify: ' + m, 'other');
+}
+// senza dispositivo attivo: usiamo l'ultimo disponibile (es. l'app aperta in background)
+async function spWithDevice(fn) {
+  try { return await fn(''); }
+  catch (e) {
+    if (e.code !== 'device') throw e;
+    const d = await spApi('me/player/devices'), dev = (d?.devices || []).find(x => !x.is_restricted);
+    if (!dev) throw e;
+    dbg('spotify', 'uso il dispositivo', dev.name);
+    return fn(dev.id);
+  }
+}
+const dq = (id) => id ? '?device_id=' + enc(id) : '';
+const dq2 = (id) => id ? '&device_id=' + enc(id) : '';
+async function spNow() {
+  const d = await spApi('me/player?additional_types=episode');
+  if (!d?.item) return null;
+  return { playing: d.is_playing, title: d.item.name, artist: (d.item.artists || []).map(x => x.name).join(', ') || d.item.show?.name || '', album: d.item.album?.name || '', device: d.device?.name || '', volume: d.device?.volume_percent, shuffle: d.shuffle_state, repeat: d.repeat_state };
+}
+// cosa mettere: brano (con il resto dell'album dopo), artista o playlist, secondo cosa somiglia di più alla richiesta
+async function spFind(q) {
+  const d = await spApi('search?type=track,artist,playlist&limit=3&market=from_token&q=' + enc(q));
+  const nq = normName(q), words = nq.split(' ').filter(w => w.length > 2);
+  const cover = (s) => { const n = ' ' + normName(s) + ' '; return words.length ? words.filter(w => n.includes(' ' + w + ' ') || n.includes(w)).length / words.length : 0; };
+  const tr = (d?.tracks?.items || [])[0], ar = (d?.artists?.items || [])[0], pl = (d?.playlists?.items || []).filter(Boolean)[0];
+  if (ar && normName(ar.name) === nq.replace(/^(?:i |gli |le |la |il |lo )/, '')) return { body: { context_uri: ar.uri }, what: ar.name };
+  if (/\b(playlist|musica|canzoni|brani|hit|successi|rilassante|per studiare|da ballare|anni)\b/.test(nq) && pl) return { body: { context_uri: pl.uri }, what: pl.name };
+  if (tr && cover(tr.name + ' ' + tr.artists.map(a => a.name).join(' ')) >= .5) return { body: tr.album?.uri ? { context_uri: tr.album.uri, offset: { uri: tr.uri } } : { uris: [tr.uri] }, what: `${tr.name} di ${tr.artists[0]?.name}` };
+  if (ar && cover(ar.name) >= .5) return { body: { context_uri: ar.uri }, what: ar.name };
+  if (pl) return { body: { context_uri: pl.uri }, what: pl.name };
+  if (tr) return { body: { uris: [tr.uri] }, what: `${tr.name} di ${tr.artists[0]?.name}` };
+  return null;
+}
+async function spPlay(q) {
+  const f = await spFind(q);
+  if (!f) throw spErr(`su Spotify non ho trovato “${q}”`, 'notfound');
+  await spWithDevice(id => spApi('me/player/play' + dq(id), { method: 'PUT', body: JSON.stringify(f.body) }));
+  return f.what;
+}
+// esegue un comando; restituisce la frase da mostrare
+async function spCmd(c) {
+  const vol = async (v) => { const n = await spNow().catch(() => null); const cur = n?.volume ?? 50;
+    const to = Math.round(clamp(typeof v === 'string' && /^[+-]/.test(v) ? cur + +v : +v, 0, 100));
+    await spWithDevice(id => spApi(`me/player/volume?volume_percent=${to}` + dq2(id), { method: 'PUT' })); return `🔊 Volume di Spotify al ${to}%`; };
+  switch (c.cmd) {
+    case 'pausa': await spWithDevice(id => spApi('me/player/pause' + dq(id), { method: 'PUT' })); return '⏸ Pausa';
+    case 'play': await spWithDevice(id => spApi('me/player/play' + dq(id), { method: 'PUT' })); return '▶ Riprendo';
+    case 'avanti': await spWithDevice(id => spApi('me/player/next' + dq(id), { method: 'POST' })); return '⏭ Prossima canzone';
+    case 'indietro': await spWithDevice(id => spApi('me/player/previous' + dq(id), { method: 'POST' })); return '⏮ Canzone precedente';
+    case 'ricomincia': await spWithDevice(id => spApi('me/player/seek?position_ms=0' + dq2(id), { method: 'PUT' })); return '⏮ Da capo';
+    case 'volume': return vol(c.arg);
+    case 'casuale': { const on = c.arg !== 'off'; await spWithDevice(id => spApi(`me/player/shuffle?state=${on}` + dq2(id), { method: 'PUT' })); return on ? '🔀 Riproduzione casuale' : '➡ Riproduzione in ordine'; }
+    case 'ripeti': { const st = c.arg === 'off' ? 'off' : c.arg === 'tutto' ? 'context' : 'track'; await spWithDevice(id => spApi(`me/player/repeat?state=${st}` + dq2(id), { method: 'PUT' })); return st === 'off' ? '➡ Ripetizione tolta' : st === 'track' ? '🔂 Ripeto questa canzone' : '🔁 Ripeto tutto'; }
+    case 'metti': return '🎵 ' + await spPlay(c.arg);
+    case 'info': { const n = await spNow(); return n ? `${n.playing ? '♪' : '⏸'} ${n.title} — ${n.artist}` : 'Spotify non sta suonando niente'; }
+  }
+  throw spErr('comando sconosciuto', 'other');
+}
+// "pausa", "avanti", "prossima canzone"…: solo frasi brevi che sono chiaramente un comando per la musica
+const SP_MUS = String.raw`(?:la |il |questa |questo )?(?:musica|canzone|brano|traccia|pezzo|spotify|riproduzione|playlist|album)`;
+const SP_RX = [
+  ['pausa', new RegExp(String.raw`^(?:metti(?:la)? in |fai )?pausa(?: ${SP_MUS})?$|^(?:metti in pausa|pausa) ${SP_MUS}$|^(?:ferma|fermami|stoppa|stop|blocca|spegni|interrompi|zittisci) ${SP_MUS}$|^stop musica$`)],
+  ['play', new RegExp(String.raw`^(?:riprendi|continua|fai ripartire|rimetti|riattiva|fai partire|play|avvia|accendi) ${SP_MUS}$|^(?:togli (?:la )?pausa|play|riprendi)$`)],
+  ['avanti', new RegExp(String.raw`^(?:avanti|salta|skip|next|prossima|successiva|la prossima|la successiva)$|^(?:avanti|salta|skippa|cambia|passa)(?: (?:questa|la|il|questo))? (?:canzone|brano|traccia|pezzo)$|^(?:metti |passa (?:al|alla) |vai (?:al|alla) )?(?:la |il )?(?:prossima|successiva|prossimo|successivo|canzone successiva|brano successivo) ?(?:canzone|brano|traccia|pezzo)?$`)],
+  ['indietro', new RegExp(String.raw`^(?:indietro|precedente|torna indietro|quella di prima|la precedente)$|^(?:metti |torna (?:al|alla) |vai (?:al|alla) |rimetti )?(?:la |il |quella |quello )?(?:canzone |brano |traccia |pezzo )?(?:precedente|di prima)$`)],
+  ['ricomincia', new RegExp(String.raw`^(?:ricomincia|riparti|rimetti) (?:da capo|dall'inizio|${SP_MUS} da capo|${SP_MUS} dall'inizio)$|^(?:ricomincia|riavvia) ${SP_MUS}$`)],
+  ['casuale', /^(?:attiva|metti|accendi) (?:la )?(?:riproduzione )?(?:casuale|shuffle)$|^(?:riproduzione casuale|shuffle)$/],
+  ['casuale-off', /^(?:disattiva|togli|spegni) (?:la )?(?:riproduzione )?(?:casuale|shuffle)$/],
+  ['ripeti', /^(?:ripeti|metti in loop|loop)(?: (?:questa|la) (?:canzone|brano|traccia))?$/],
+  ['ripeti-off', /^(?:togli|disattiva) (?:la )?(?:ripetizione|loop)$/]
+];
+function detectSpotify(text) {
+  const t = cmdText(text).replace(/[?!.…,]+/g, ' ').replace(/^(?:ok |okay |dai |ehi |allora |adesso |ora |puoi |potresti |mi )+/, '').replace(/\s+(?:grazie|subito|adesso|ora|per piacere|su spotify)$/g, '').replace(/\s+/g, ' ').trim();
+  // "musica", "canzone", "volume"… nella frase: è di sicuro un comando per la musica (anche senza Spotify collegato)
+  const explicit = /\b(?:musica|canzone|brano|traccia|pezzo|spotify|playlist|album|volume|casuale|shuffle|loop)\b/.test(t);
+  for (const [k, rx] of SP_RX) if (rx.test(t)) { const [cmd, arg] = k.split('-'); return { cmd, arg: arg || '', explicit }; }
+  let m = /^(?:alza|abbassa)(?: (?:un po'?|di poco|molto))? (?:il )?volume (?:della musica|di spotify|della canzone)$/.exec(t);
+  if (m) return { explicit: true, cmd: 'volume', arg: /^alza/.test(t) ? (/molto/.test(t) ? '+30' : '+15') : (/molto/.test(t) ? '-30' : '-15') };
+  m = /^(?:metti |imposta )?(?:il )?volume (?:della musica |di spotify )?(?:al |a )(\d{1,3})(?: per cento|%)?$/.exec(t);
+  if (m) return { explicit: true, cmd: 'volume', arg: m[1] };
+  return null;
+}
+const SP_TAG = /^\[\s*spotify\s*[:=]\s*([^\]|]+?)\s*(?:\|\s*([^\]]*?)\s*)?\]$/i;
+function spOfTag(whole) {
+  const m = SP_TAG.exec(whole); if (!m) return null;
+  const k = normName(m[1]), arg = (m[2] || '').trim();
+  const map = { pausa: 'pausa', pause: 'pausa', stop: 'pausa', play: 'play', riprendi: 'play', avanti: 'avanti', next: 'avanti', prossima: 'avanti', indietro: 'indietro', precedente: 'indietro', previous: 'indietro',
+    ricomincia: 'ricomincia', volume: 'volume', casuale: 'casuale', shuffle: 'casuale', ripeti: 'ripeti', repeat: 'ripeti', metti: 'metti', cerca: 'metti', info: 'info' };
+  const kk = k.split(' ')[0];
+  return map[kk] ? { cmd: map[kk], arg: /^(?:off|no|spento|spegni|disattiva)$/i.test(arg) ? 'off' : arg } : null;
+}
+// in un turno: esegue e risponde subito, senza passare dal modello (la musica non deve aspettare)
+async function spQuick(c, text) {
+  youSaid.textContent = '“' + text + '”'; input.value = '';
+  activity();
+  const say = (emo, line, speak) => { setMood(emo, { temp: 1800, i: .7 }); showBubble(line); return speak && S.tts ? speakSegments([{ emo, i: .7, text: line }], { raw: true }) : Promise.resolve(); };
+  if (!spLinked()) {
+    await say('imbarazzato', spOn() ? 'Collega Spotify in Impostazioni → Assistente e poi lo comando io.' : 'Per comandare Spotify devo collegarmi al tuo account: trovi tutto in Impostazioni → Assistente.', true);
+    return;
+  }
+  try {
+    const msg = await spCmd(c);
+    dbg('spotify', c.cmd, msg);
+    toast(msg); say(c.cmd === 'pausa' ? 'sereno' : 'felice', msg.replace(/^\S+\s/, ''), false);
+    if (c.cmd === 'avanti' || c.cmd === 'indietro' || c.cmd === 'metti') setTimeout(async () => { const n = await spNow().catch(() => null); if (n?.title) toast(`♪ ${n.title} — ${n.artist}`); }, 1200);
+  } catch (e) {
+    warn('spotify', 'comando non riuscito', e.message);
+    if (e.code === 'device') { launchApp({ app: 'Spotify' }); await say('perplesso', 'Spotify non è aperto su nessun dispositivo: lo apro, poi riprova.', true); }
+    else await say('imbarazzato', e.message.charAt(0).toUpperCase() + e.message.slice(1) + '.', true);
+  }
+}
+function spInfo() {
+  const o = $('spOut'); if (!o) return;
+  o.className = 'hint ' + (spLinked() ? 'ok' : '');
+  o.textContent = spLinked() ? 'Collegato: di\' "pausa", "avanti", "canzone precedente", "riprendi la musica", "volume della musica al 30", "metti i Queen".'
+    : spOn() ? 'Client ID inserito: tocca "Collega Spotify".' : `Indirizzo di reindirizzamento da registrare nella tua app Spotify: ${spRedirect()}`;
+}
+const SP_RULE = () => spLinked() ? `SPOTIFY: sei collegato allo Spotify dell'utente e puoi comandarlo con [spotify:pausa], [spotify:play], [spotify:avanti], [spotify:indietro], [spotify:ricomincia], ` +
+  `[spotify:volume|50] (o |+10 / |-10), [spotify:casuale|on/off], [spotify:ripeti|on/off], [spotify:info] (cosa sta suonando) e [spotify:metti|COSA] per far partire brani, artisti o playlist direttamente. ` +
+  `Usali al posto di [musica:…] e conferma con poche parole.\n` : '';
+
 function musicErr(msg) { return llmErr(msg, 'music'); }
 async function recordMusic(secs) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw musicErr('Questo browser non permette di registrare l\'audio.');
@@ -3848,6 +4056,8 @@ const NUDGE = {
 const RETRYABLE = new Set(['empty', 'length', 'safety', 'network', 'timeout', 'server', 'rate', 'other']);
 const FALLBACK_EMO = { roast: 'scettico', pigra: 'assonnato', drammatica: 'spaventato', professionale: 'serio', empatica: 'empatico' };
 
+// in conversazione si torna ad ascoltare (dopo i comandi eseguiti senza il modello)
+function relisten() { if ((mic.want || S.hands) && convMode() && !sleeping) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); } }
 async function send(text, opts = {}) {
   text = (text || '').trim();
   if (!text) return;
@@ -3855,7 +4065,11 @@ async function send(text, opts = {}) {
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
   // sveglia o timer che suona: "basta", "rimanda di 10 minuti"
-  if (!opts.internal && ringReply(text)) { youSaid.textContent = '“' + text + '”'; input.value = ''; return; }
+  if (!opts.internal && ringReply(text)) { youSaid.textContent = '“' + text + '”'; input.value = ''; relisten(); return; }
+  // "pausa", "avanti", "prossima canzone": Spotify subito, senza aspettare il modello
+  const spc = !opts.internal && detectSpotify(text);
+  // senza Spotify collegato, "avanti" o "pausa" da soli possono voler dire altro: decide il modello
+  if (spc && (spLinked() || spc.explicit)) { spQuick(spc, text).finally(relisten); return; }
   // "cancella la memoria": subito, senza modello
   const forget = !opts.internal && detectForget(text);
   if (forget) { forgetAll(text, forget); return; }
@@ -3891,6 +4105,8 @@ async function send(text, opts = {}) {
   }
   const my = ++turnId, alive = () => my === turnId;
   activity(); busy = true;
+  // voce cloud: accendiamo subito l'uscita audio e il microfono del barge-in, mentre il modello pensa
+  if (S.tts && cloudEngine()) { audioWarm(); if (bargeOn()) bargeArm(); }
   stopSpeech();
   if (!opts.internal) { youSaid.textContent = '“' + text + '”'; input.value = ''; }
   hideThumb();
@@ -3905,7 +4121,7 @@ async function send(text, opts = {}) {
   // timer, sveglie, torcia…: riconosciuti anche senza il modello (vincono su "apri l'orologio")
   const wantPhone = wantMusic || wantCam || opts.internal ? null : detectPhone(text);
   const wantOpen = wantMusic || wantCam || wantPhone || opts.internal ? null : detectPlay(text) || detectOpen(text);
-  const phoneReqs = [];
+  const phoneReqs = [], spReqs = [];
   let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
   const step = opts.agentStep || 0;
   const wantImg = wantCam || wantMusic || wantOpen || wantPhone ? null : detectImage(text), wantAct = wantImg || wantOpen || wantPhone ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
@@ -3947,7 +4163,18 @@ async function send(text, opts = {}) {
   }
   // "che canzone è?": prima ascolta la musica e la riconosce, poi il modello la commenta nel suo carattere
   let song = null;
-  if (wantMusic) {
+  // "che canzone è?" mentre suona Spotify: lo chiediamo a Spotify invece di ascoltare
+  let spSong = null;
+  if (wantMusic && spLinked()) {
+    spSong = await withTimeout(spNow().catch(() => null), 3000);
+    if (!alive()) return;
+    if (spSong?.playing) {
+      const u = history[history.length - 1];
+      if (u?.role === 'user') u.content += `\n(Su Spotify, sul dispositivo «${spSong.device}», sta suonando «${spSong.title}» di ${spSong.artist}${spSong.album && spSong.album !== spSong.title ? `, dall'album «${spSong.album}»` : ''}. Dillo all'utente e commentalo brevemente nel tuo carattere.)`;
+      toast(`♪ ${spSong.title} — ${spSong.artist}`); dbg('spotify', 'in riproduzione', spSong);
+    } else spSong = null;
+  }
+  if (wantMusic && !spSong) {
     const secs = clamp(+S.musicSecs || 8, 4, 15);
     try {
       if (!hasKey('audd')) throw musicErr('Per riconoscere la musica mi serve la chiave di AudD: inseriscila in Impostazioni → Voce.');
@@ -4030,7 +4257,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = llmMeta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : s.spotify ? spReqs.push(s.spotify) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -4145,7 +4372,20 @@ async function send(text, opts = {}) {
   const openReq = !wantOpen ? modelOpen
     : wantOpen.app && !findApp(wantOpen.app) && modelOpen?.app ? modelOpen
     : 'music' in wantOpen && !wantOpen.music && modelOpen?.music ? { ...modelOpen, svc: wantOpen.svc || modelOpen.svc } : wantOpen;
-  if (openReq && !opts.internal) launchApp(openReq);
+  // Spotify collegato: la musica parte direttamente, senza aprire l'app (se non si può, apre l'app come prima)
+  const spMusic = openReq && 'music' in openReq && openReq.music && spLinked() && (openReq.svc || S.musicApp) === 'spotify' && !spReqs.some(c => c.cmd === 'metti');
+  if (spMusic && !opts.internal) spReqs.push({ cmd: 'metti', arg: openReq.music, fallback: openReq });
+  else if (openReq && !opts.internal) launchApp(openReq);
+  for (const c of spReqs) {
+    if (!spLinked()) { if (c.cmd === 'metti' && c.arg) launchApp({ music: c.arg, svc: 'spotify' }); else toast('Per comandare Spotify collegalo in Impostazioni → Assistente.'); break; }
+    try { const msg = await spCmd(c); toast(msg); dbg('spotify', c.cmd, msg); }
+    catch (e) {
+      warn('spotify', 'comando non riuscito', e.message);
+      if (c.cmd === 'metti' && ['device', 'premium', 'link', 'notfound', 'denied'].includes(e.code)) launchApp(c.fallback || { music: c.arg, svc: 'spotify' });
+      else if (e.code === 'device') { toast('Spotify non è aperto su nessun dispositivo: lo apro.'); launchApp({ app: 'Spotify' }); }
+      else toast(e.message);
+    }
+  }
   // telefono: vale il comando del modello (ha capito i dettagli), quello riconosciuto nella frase se il modello non l'ha messo
   const phoneAll = phoneReqs.filter(p => p.type !== 'agenda');
   if (wantPhone && !phoneAll.some(p => p.type === wantPhone.type)) phoneAll.unshift(wantPhone);
@@ -4158,7 +4398,7 @@ async function send(text, opts = {}) {
   if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
   // il modello ha promesso di cercare senza il tag, o la ricerca web di Claude si è fermata a metà (pause_turn):
   // cerchiamo noi con la domanda dell'utente, invece di lasciarlo "in attesa" per sempre
-  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
+  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !spReqs.length && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
     wantSearch = llmMeta.searchQ || lastUserQuestion() || text;
     dbg('agente', llmMeta.finish === 'pause_turn' ? 'ricerca di Claude in pausa: continuo io' : 'il modello ha promesso di cercare senza il tag: cerco io', wantSearch);
   }
@@ -4230,7 +4470,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
@@ -4247,7 +4487,7 @@ function fillForm() {
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
   renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; $('brBox').hidden = !!CLOUD[S.engine];
-  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); gcalInfo();
+  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); gcalInfo(); spInfo();
   // chiavi fornite dal server: i campi lo dicono (e restano vuoti: la chiave non arriva mai qui)
   const srv = '(dal server delle chiavi)';
   f.key.placeholder = proxyHas(svcOf(llmBase())) ? srv : (PRESETS[S.preset].ph || '');
@@ -4288,6 +4528,14 @@ $('btnGcal')?.addEventListener('click', async () => {
 });
 f.gClientId?.addEventListener('change', gcalInfo);
 $('btnClockList')?.addEventListener('click', clockList);
+$('btnSp')?.addEventListener('click', async () => {
+  S.spClientId = f.spClientId.value.trim(); save();
+  if (!S.spClientId) { toast('Inserisci prima il Client ID della tua app Spotify.'); return; }
+  try { await spConnect(); } catch (err) { toast('Spotify: ' + err.message); }
+});
+$('btnSpOff')?.addEventListener('click', () => { sp.tok = null; store.set('kairos.sptok', null); spInfo(); toast('Spotify scollegato.'); });
+f.spClientId?.addEventListener('change', spInfo);
+spReturn();
 $('btnClockTest')?.addEventListener('click', () => { ensureAudio(); clockAdd('promemoria', Date.now() + 5000, 'prova della suoneria'); toast('Suona tra 5 secondi…'); });
 $('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();
