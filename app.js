@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '41', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se lo tocchi troppe volte si arrabbia e urla forte, con la faccia furiosa che trema';
+const APP_VERSION = '42', APP_DATE = '5 dicembre 2026', APP_NEWS = 'il tuo nome resta solo su questo dispositivo (il browser non lo riempie più dagli altri); se lo tocchi troppe volte si arrabbia e urla';
 
 /* ---------- storage ---------- */
 const store = {
@@ -5129,8 +5129,11 @@ $('btnClockTest')?.addEventListener('click', () => { ensureAudio(); clockAdd('pr
 $('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();
 for (const k in f) {
-  f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', () => {
+  f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', (e) => {
     const n = f[k];
+    // i nomi si cambiano solo scrivendoli: il riempimento automatico del browser (sincronizzato con l'account
+    // Google su tutti i dispositivi) metteva lo stesso nome ovunque
+    if ((k === 'name' || k === 'userName') && !(e instanceof InputEvent && e.inputType)) { n.value = S[k] || ''; dbg('nome', 'riempimento automatico del browser ignorato', k); return; }
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
     if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl') S[k] = String(S[k]).trim();
