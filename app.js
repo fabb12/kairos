@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '38', APP_DATE = '5 dicembre 2026', APP_NEWS = 'labbra sincronizzate con la voce: la bocca si apre solo quando si sente davvero la voce, calibrazione automatica con il microfono (Impostazioni → Voce); resta a schermo intero quando apre altre app';
+const APP_VERSION = '39', APP_DATE = '5 dicembre 2026', APP_NEWS = 'la voce non perde più l\'inizio della frase (anche con la voce del dispositivo e dopo che il telefono è stato in pausa)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -2082,6 +2082,16 @@ function makeSpeaker(opts = {}) {
   const alive = () => gen === speakGen;
   const finish = () => { if (finished) return; finished = true; talking = false; resolveDone(); };
   const useCloud = () => elFailed ? null : cloudEngine();
+  // aprire il microfono (barge-in) cambia la modalità audio del telefono e per qualche centinaio di ms
+  // l'uscita si interrompe: se non è già aperto (di solito lo apriamo mentre il modello pensa),
+  // lo apriamo ora e aspettiamo che l'audio si assesti prima di far partire la voce
+  async function settleMic() {
+    if (bargeOn() && !barge.stream) {
+      bargeWait = true;
+      try { await Promise.race([bargeArm(), new Promise(res => setTimeout(res, 900))]); } finally { bargeWait = false; }
+    }
+    if (barge.stream && barge.openedAt) { const w = 450 - (performance.now() - barge.openedAt); if (w > 0) { bargeWait = true; try { await new Promise(res => setTimeout(res, w)); } finally { bargeWait = false; } } }
+  }
   function begin(it) {
     if (it.started) return; it.started = true;
     opts.onFirst?.(); opts.onFirst = null;
@@ -2100,14 +2110,7 @@ function makeSpeaker(opts = {}) {
       const r = await it.job.ready;
       if (!alive()) return;
       if (!r.err) {
-        // aprire il microfono (barge-in) cambia la modalità audio del telefono e per qualche centinaio di ms
-        // l'uscita si interrompe: se non è già aperto (di solito lo apriamo mentre il modello pensa),
-        // lo apriamo ora e aspettiamo che l'audio si assesti prima di far partire la voce
-        if (bargeOn() && !barge.stream) {
-          bargeWait = true;
-          try { await Promise.race([bargeArm(), new Promise(res => setTimeout(res, 900))]); } finally { bargeWait = false; }
-        }
-        if (barge.stream && barge.openedAt) { const w = 450 - (performance.now() - barge.openedAt); if (w > 0) { bargeWait = true; try { await new Promise(res => setTimeout(res, w)); } finally { bargeWait = false; } } }
+        await settleMic();
         if (!alive()) return;
         begin(it);   // fumetto e faccia partono con la voce, non prima
         lip = { tl: null, t0: 0, clock: 'audio', k: 0 };   // bocca chiusa finché l'audio non esce davvero
@@ -2120,6 +2123,12 @@ function makeSpeaker(opts = {}) {
       warn('tts', `${it.eng.name} non disponibile, uso la voce del dispositivo`, String(r.err.message || r.err));
     }
     if (S.tts && synth && !ttsBroken) {
+      // anche la voce del dispositivo perdeva l'inizio: il microfono del barge-in si apriva quando la voce
+      // era già partita (cambio di modalità audio a metà parola) e l'uscita audio poteva essere spenta
+      await settleMic();
+      bargeWait = true;
+      try { await audioReady(); } finally { bargeWait = false; }
+      if (!alive()) return;
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
       setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
       const ok = await speakOne(sayText(it.raw, 'browser'), () => begin(it), it.emo, opts.raw ? it.i : pI(it.i));
@@ -2528,7 +2537,12 @@ let actx = null, analyser = null, curSrc = null, speakGen = 0;
 const levelBuf = new Uint8Array(512);
 function ensureAudio() {
   try {
-    if (!actx) { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; actx = new AC(); analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination); }
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      actx = new AC(); analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination);
+      // ogni volta che l'audio si riattiva (telefono sbloccato, app tornata in primo piano) l'uscita va risvegliata da capo
+      actx.addEventListener?.('statechange', () => { if (actx.state === 'running') warm.since = performance.now(); });
+    }
     if (actx.state === 'suspended') actx.resume();
   } catch {}
 }
@@ -2562,13 +2576,22 @@ function audioWarm(holdMs = 12000) {
       const n = actx.sampleRate, b = actx.createBuffer(1, n, n), d = b.getChannelData(0);
       for (let k = 0; k < n; k++) d[k] = (Math.random() * 2 - 1) * 8e-5;
       const s = actx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(actx.destination); s.start();
-      warm.src = s; warm.since = performance.now();
+      warm.src = s; warm.since = performance.now();   // se l'audio è sospeso, viene riazzerato quando riparte (statechange)
     } catch { warm.src = null; }
   }
   warm.stopT = setTimeout(audioCool, holdMs);
 }
 function audioCool() { clearTimeout(warm.stopT); try { warm.src?.stop(); } catch {} warm.src = null; }
-const warmAge = () => warm.src ? performance.now() - warm.since : 0;
+// da quanto l'uscita sta davvero suonando: finché l'audio è sospeso non conta
+const warmAge = () => warm.src && actx?.state === 'running' ? performance.now() - warm.since : 0;
+// tiene accesa l'uscita e, se si è appena accesa, aspetta che sia pronta (serve alla voce del dispositivo,
+// che non passa dall'orologio dell'audio e non può partire "con un margine")
+async function audioReady() {
+  audioWarm(); if (!actx) return;
+  if (actx.state !== 'running') { try { await Promise.race([actx.resume(), new Promise(r => setTimeout(r, 800))]); } catch {} }
+  const w = WARM_LEAD - warmAge();
+  if (w > 0 && actx.state === 'running') await new Promise(r => setTimeout(r, w));
+}
 const WARM_LEAD = 300;   // ms che servono all'uscita audio per svegliarsi
 function stopSpeech() {
   speakGen++;
@@ -4546,8 +4569,8 @@ async function send(text, opts = {}) {
   }
   const my = ++turnId, alive = () => my === turnId;
   activity(); busy = true;
-  // voce cloud: accendiamo subito l'uscita audio e il microfono del barge-in, mentre il modello pensa
-  if (S.tts && cloudEngine()) { audioWarm(); if (bargeOn()) bargeArm(); }
+  // accendiamo subito l'uscita audio e il microfono del barge-in, mentre il modello pensa (con qualsiasi voce)
+  if (S.tts) { audioWarm(); if (bargeOn()) bargeArm(); }
   stopSpeech();
   if (!opts.internal) { youSaid.textContent = '“' + text + '”'; input.value = ''; }
   hideThumb();
