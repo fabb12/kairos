@@ -205,3 +205,14 @@ body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
 .cam-thumb.show{opacity:1}
 
 .usage{white-space:pre-wrap;word-wrap:break-word;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;margin:6px 0;max-height:420px;overflow:auto}
+
+/* pulsante per aprire un'app quando il browser blocca l'apertura automatica */
+.launch-card{position:fixed;left:50%;bottom:calc(90px + var(--safe-b));transform:translate(-50%,20px);opacity:0;z-index:31;pointer-events:none;
+  display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px;max-width:92vw;padding:12px 14px;border-radius:16px;
+  background:var(--panel);border:1px solid var(--line);box-shadow:0 0 24px rgba(79,240,255,.25);transition:.3s}
+.launch-card.show{opacity:1;transform:translate(-50%,0);pointer-events:auto}
+.launch-card p{margin:0 4px;flex-basis:100%;text-align:center;font-size:14px;color:var(--ink)}
+.launch-card button{font:inherit;font-size:15px;padding:10px 16px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.launch-card button.primary{background:var(--glow);color:#06121a;border-color:transparent;font-weight:600}
+.launch-card button.close{padding:10px 12px;color:var(--muted)}
+body.fs .launch-card{bottom:calc(24px + var(--safe-b))}
