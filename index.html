@@ -207,12 +207,13 @@
       </div>
       <p class="hint" id="bargeOut">Funziona in conversazione (mani libere o schermo intero): mentre parla il microfono resta acceso con la cancellazione dell'eco e, appena parli, si zittisce e ti ascolta. Se si interrompe da solo (eco o rumore) abbassa la sensibilità o spegnilo: aspetterà che abbia finito di parlare.</p>
       <label>Fotocamera per "cosa vedi?"
-        <select id="sCamFacing">
-          <option value="user">Frontale (guarda te)</option>
-          <option value="environment">Posteriore (guarda davanti al telefono)</option>
+        <select id="sCamMode">
+          <option value="auto">Automatica: posteriore, frontale solo per te (emozioni, aspetto)</option>
+          <option value="environment">Sempre posteriore</option>
+          <option value="user">Sempre frontale</option>
         </select>
       </label>
-      <p class="hint">Si accende solo quando glielo chiedi ("cosa vedi?", "guardami", "cos'è questo?", "fai una foto"), scatta una foto e si spegne subito. Puoi dire anche "con la fotocamera posteriore". Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
+      <p class="hint">Si accende solo quando glielo chiedi ("cosa vedi?", "guardami", "cos'è questo?", "fai una foto"), scatta una foto e si spegne subito. In automatico usa la posteriore; la frontale solo quando la domanda riguarda te ("guardami", "come mi vedi?", "che emozione ho?", "come sono vestito?"). Puoi dire anche "con la frontale" o "con la posteriore". Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
       <label>Chiave API AudD per riconoscere la musica
         <span class="row"><input id="sAuddKey" type="password" placeholder="api_token" autocomplete="off"><button type="button" class="ghost small" id="btnShowAuddKey">Mostra</button></span>
       </label>
