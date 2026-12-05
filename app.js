@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '23', APP_DATE = '5 dicembre 2026', APP_NEWS = 'meteo vero dalla tua posizione (neve compresa), consumi dei servizi, ora del telefono, ricerca web';
+const APP_VERSION = '24', APP_DATE = '5 dicembre 2026', APP_NEWS = 'fotocamera posteriore di default, frontale solo quando la domanda riguarda te (emozioni, aspetto)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -42,7 +42,7 @@ const DEFAULTS = {
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
-  camFacing: 'user',  // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
+  camMode: 'auto',  // fotocamera per "cosa vedi?": auto = posteriore, frontale solo quando riguarda l'utente (emozioni, aspetto…)
   auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
   proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
 };
@@ -1236,7 +1236,8 @@ function systemPrompt() {
     `"vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
     `VISTA: hai una fotocamera. Quando l'utente ti chiede cosa vedi, l'app scatta una foto e te la allega al messaggio: è ciò che vedi in questo momento. ` +
     `Descrivi quello che vedi in modo naturale, nel tuo carattere e con poche frasi (persone, oggetti, colori, testo leggibile), rispondendo a ciò che ha chiesto. ` +
-    `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera e ti manda la foto.\n` +
+    `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera posteriore e ti manda la foto. ` +
+    `Solo se ti serve vedere l'utente (la sua faccia, come si sente, il suo aspetto) scrivi [foto:me]: si accende la frontale.\n` +
     `IMMAGINI: puoi mostrare immagini cercate online. Se l'utente chiede di vedere qualcosa ("mostrami…", "fammi vedere una foto di…"), metti il tag [immagine:SOGGETTO] ` +
     `con il soggetto preciso in poche parole (es. [immagine:Torre Eiffel]) e di' solo una frase brevissima (es. "Ecco qui!"): l'immagine appare da sola e sparisce quando l'utente dice di averla vista. Non dire mai che non puoi mostrare immagini.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
@@ -1672,7 +1673,8 @@ function makeSegmenter(emit) {
         const close = buf.indexOf(']');
         if (close < 0) { if (final || buf.length > 60) { buf = buf.slice(1); continue; } return; }
         const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
-        if (CAM_TAG.test(whole)) { emit({ look: true }); actions++; buf = buf.slice(close + 1); continue; }
+        const cm = CAM_TAG.exec(whole);
+        if (cm) { emit({ look: camOfTag(cm[1]) }); actions++; buf = buf.slice(close + 1); continue; }
         if (im) { const q = cleanImgQuery(im[1]); if (q) { emit({ image: q }); actions++; } buf = buf.slice(close + 1); continue; }
         if (am) {
           const a = normAct(am[1]);
@@ -2565,15 +2567,23 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') hideImage(); });
    lascia un attimo all'esposizione, scatta, si spegne subito e la foto (ridotta) viene allegata alla domanda.
    Il modello può anche chiedere di guardare con il tag [foto]: allora la foto viene scattata dopo la sua risposta. */
 const camView = $('camView'), camVideo = $('camVideo'), camFlash = $('camFlash'), camThumb = $('camThumb');
-const CAM_RX = /\b(?:(?:cosa|che cosa|che|cos')\s*(?:vedi|stai vedendo|riesci a vedere|vedi adesso|vedi ora|c'è (?:qui|qua|davanti|intorno|dietro di me|sul tavolo)|ho in mano|tengo in mano|sto (?:facendo|mostrando|indicando|tenendo|guardando))|guardami|guardaci|guarda (?:qui|qua|questo|questa|questi|queste|cosa|che|intorno|bene|un po'|me)|mi vedi|ci vedi|riesci a vedermi|vedi (?:questo|questa|me|qualcosa|bene)|come (?:sono vestit[oa]|ti sembro|sto oggi|mi trovi)|descriv\w* (?:cosa vedi|quello che vedi|la stanza|questo|questa|me|l'ambiente|cosa c'è)|(?:fai|fammi|scatta|scattami) (?:una |la )?(?:foto|fotografia)\b|scatta\b|(?:usa|accendi|apri|attiva) la (?:foto|tele|video)?camera|(?:che|cos'è|cosa è|che cos'è) quest[oa]|leggi (?:questo|questa|qui|qua|cosa c'è scritto)|cosa c'è scritto|di che colore (?:è|sono) (?:quest|la mia|il mio|le mie|i miei)|quante dita)/i;
-function detectCamera(text) {
+const CAM_RX = /\b(?:(?:cosa|che cosa|che|cos')\s*(?:vedi|stai vedendo|riesci a vedere|vedi adesso|vedi ora|c'è (?:qui|qua|davanti|intorno|dietro di me|sul tavolo)|ho in mano|tengo in mano|sto (?:facendo|mostrando|indicando|tenendo|guardando))|guardami|guardaci|guarda (?:qui|qua|questo|questa|questi|queste|cosa|che|intorno|bene|un po'|me)|mi vedi|ci vedi|riesci a vedermi|vedi (?:questo|questa|me|qualcosa|bene)|come (?:sono vestit[oa]|ti sembro|sto oggi|mi trovi)|descriv\w* (?:cosa vedi|quello che vedi|la stanza|questo|questa|me|l'ambiente|cosa c'è)|(?:fai|fammi|scatta|scattami) (?:una |la )?(?:foto|fotografia)\b|scatta\b|(?:usa|accendi|apri|attiva) la (?:foto|tele|video)?camera|(?:che|cos'è|cosa è|che cos'è) quest[oa]|leggi (?:questo|questa|qui|qua|cosa c'è scritto)|cosa c'è scritto|di che colore (?:è|sono) (?:quest|la mia|il mio|le mie|i miei)|quante dita|selfie|fotografami|che (?:faccia|espressione|emozione|umore) ho|di che umore (?:sono|sembro)|come mi (?:vedi|sento|senti)|(?:capisci|indovina|vedi|dimmi) (?:come mi sento|che emozione (?:provo|ho)|di che umore sono|cosa provo)|sembro (?:\w+ )?(?:triste|felice|content[oa]|stanc[oa]|arrabbiat[oa]|nervos[oa]|preoccupat[oa]|annoiat[oa]|malat[oa]|stressat[oa]|bell[oa]|brutt[oa]))/i;
+// frontale solo quando la domanda riguarda chi sta usando Kairos (emozioni, umore, faccia, aspetto): per il resto posteriore
+const CAM_USER_RX = /\b(?:frontal\w*|selfie|guardami|mi vedi|vedermi|guarda me|vedi me|descrivi me|fotografami|scattami|come (?:sono|ti sembro|sto|mi trovi|mi vedi|mi sento)|sembro|(?:che|la mia) (?:faccia|espressione|emozione|umore)|di che umore|cosa provo|emozion\w*|espression\w*|umore|i miei (?:occhi|capelli|vestiti)|la mia (?:faccia|pelle|maglia|camicia)|come (?:sono )?vestit[oa])\b/;
+function camFor(text) {
   const t = cmdText(text);
-  if (!CAM_RX.test(t)) return null;
-  if (/\b(posterior\w*|dietro|retro|principale|davanti al telefono)\b/.test(t)) return 'environment';
-  if (/\b(frontal\w*|selfie|guardami|mi vedi|riesci a vedermi|come sono|come ti sembro|come sto|me)\b/.test(t)) return 'user';
-  return S.camFacing || 'user';
+  if (/\b(posterior\w*|retro)\b/.test(t)) return 'environment';   // richiesta esplicita
+  if (/\b(frontal\w*|selfie)\b/.test(t)) return 'user';
+  if (S.camMode === 'user' || S.camMode === 'environment') return S.camMode;   // forzata nelle impostazioni
+  return CAM_USER_RX.test(t) ? 'user' : 'environment';
 }
-const CAM_TAG = /^\[\s*(?:foto|guarda|fotocamera|camera|scatta|vedo)\s*\]$/i;
+function detectCamera(text) {
+  return CAM_RX.test(cmdText(text)) ? camFor(text) : null;
+}
+// [foto] = posteriore; [foto:me] / [foto:frontale] = frontale, quando il modello vuole guardare l'utente
+const CAM_TAG = /^\[\s*(?:foto|guarda|fotocamera|camera|scatta|vedo)\s*(?::\s*([^\]]*))?\]$/i;
+const camOfTag = (arg) => S.camMode === 'user' || S.camMode === 'environment' ? S.camMode
+  : /^\s*(me|te|utente|frontal\w*|selfie|tu|faccia|viso)\s*$/i.test(arg || '') ? 'user' : 'environment';
 async function takePhoto(facing) {
   if (!navigator.mediaDevices?.getUserMedia) throw llmErr('Questo browser non permette di usare la fotocamera.', 'camera');
   dbg('cam', 'accendo la fotocamera', facing);
@@ -2898,13 +2908,13 @@ async function send(text, opts = {}) {
   let photo = null, camErr = null, wantLook = false;
   if (wantCam) {
     if (hideImage) hideImage();
-    try { photo = await takePhoto(typeof wantCam === 'string' ? wantCam : S.camFacing); }
+    try { photo = await takePhoto(typeof wantCam === 'string' ? wantCam : camFor(text)); }
     catch (err) { camErr = err; warn('cam', 'foto non riuscita', err.message); }
     if (!alive()) return;
     if (photo) {
       showThumb(photo.url);
       const u = history[history.length - 1];
-      if (u?.role === 'user') u.content += '\n(Foto appena scattata con la tua fotocamera ' + (photo.facing === 'environment' ? 'posteriore' : '') + ': è ciò che vedi ora.)';
+      if (u?.role === 'user') u.content += '\n(Foto appena scattata con la tua fotocamera ' + (photo.facing === 'environment' ? 'posteriore (guarda davanti al telefono)' : 'frontale (guarda l\'utente)') + ': è ciò che vedi ora.)';
     }
     setMood('curioso', { temp: 1e9, i: .8 });
   }
@@ -2960,7 +2970,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = true) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -3074,7 +3084,7 @@ async function send(text, opts = {}) {
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
   if (wantLook && !photo && !opts.internal && !camErr) {
     dbg('cam', 'il modello vuole guardare: scatto');
-    send('Ecco la foto dalla fotocamera: dimmi cosa vedi.', { camera: S.camFacing, internal: true });
+    send('Ecco la foto dalla fotocamera: dimmi cosa vedi.', { camera: wantLook, internal: true });
     return;
   }
   if ((mic.want || S.hands) && convMode() && !sleeping) {
@@ -3117,7 +3127,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
