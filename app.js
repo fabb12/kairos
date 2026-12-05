@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '43', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se nessuno lo usa per un po\' richiama l\'attenzione: dice che si sente solo e vuole chiacchierare, oppure racconta una barzelletta a sorpresa (si spegne in Impostazioni → Personalità)';
+const APP_VERSION = '44', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se nessuno lo usa per un po\' richiama l\'attenzione: dice che si sente solo e vuole chiacchierare, oppure racconta una barzelletta a sorpresa (ora spento di default: si attiva in Impostazioni → Personalità)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -39,7 +39,7 @@ const DEFAULTS = {
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
-  nudge: true, nudgeMin: 10,   // se nessuno lo usa, ogni tanto richiama l'attenzione (si sente solo, racconta una barzelletta): attivo di default
+  nudge: false, nudgeMin: 10,   // se nessuno lo usa, ogni tanto richiama l'attenzione (si sente solo, racconta una barzelletta): spento di default
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
@@ -64,6 +64,8 @@ if (S.persona === DEFAULT_PERSONA) S.persona = '';
 const save = () => store.set('kairos.settings', S);
 if (S.caCap == 3000 && !store.get('kairos.caCapMig')) { S.caCap = DEFAULTS.caCap; save(); }
 store.set('kairos.caCapMig', 1);
+// migrazione: nella v43 il richiamo dell'attenzione era acceso di default e finiva salvato nelle impostazioni: si spegne una volta
+if (!store.get('kairos.nudgeMig')) { if (S.nudge) { S.nudge = false; save(); } store.set('kairos.nudgeMig', 1); }
 
 /* ---------- server delle chiavi ----------
    Ogni chiamata dell'app passa da qui. Se per quel servizio l'utente non ha una sua chiave ma il server ce l'ha,
@@ -1134,7 +1136,7 @@ setInterval(() => {
   else if (!sleeping && lastReplyEnd && nowMs - lastReplyEnd > 15000 && phase === 'idle' && mood !== persona().rest) { lastReplyEnd = 0; restMood({ slow: true }); }
 }, 3000);
 
-/* ---------- richiamo dell'attenzione (parametro S.nudge, attivo di default) ----------
+/* ---------- richiamo dell'attenzione (parametro S.nudge, spento di default) ----------
    Se nessuno lo usa per un po' (S.nudgeMin minuti, con un po' di casualità), si fa sentire da solo: dice che si sente
    solo e chiede di parlare un po', oppure senza preavviso racconta una barzelletta. Se dormiva per noia si sveglia,
    parla e poi si riappisola; non disturba se è stato messo a letto o spento a comando, se sta suonando una sveglia
