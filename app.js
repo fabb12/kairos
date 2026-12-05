@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '42', APP_DATE = '5 dicembre 2026', APP_NEWS = 'il tuo nome resta solo su questo dispositivo (il browser non lo riempie più dagli altri); se lo tocchi troppe volte si arrabbia e urla';
+const APP_VERSION = '42', APP_DATE = '5 dicembre 2026', APP_NEWS = 'il tuo nome resta solo su questo dispositivo (il browser non lo riempie più dagli altri); se lo tocchi troppe volte si arrabbia e urla forte, anche con la voce Cartesia';
 
 /* ---------- storage ---------- */
 const store = {
@@ -2192,7 +2192,7 @@ function makeSpeaker(opts = {}) {
   function startJobs() {
     while (inflight < 2 && elWait.length) {
       const it = elWait.shift(); inflight++;
-      it.job = it.eng.job(sayText(it.raw, it.eng.id), it.emo, it.i, gen);
+      it.job = it.eng.job(sayText(it.raw, it.eng.id), it.emo, it.i, gen, opts.loud);
       it.job.finished.finally(() => { inflight--; startJobs(); });
       it.jobOk();
     }
@@ -2857,8 +2857,11 @@ const CA2_EMO = { felice: 'positivity', divertito: 'positivity:high', entusiasta
   infastidito: 'anger:low', arrabbiato: 'anger', furioso: 'anger:high', disgustato: 'anger:low' };
 let caPlain = false;   // il server ha rifiutato i controlli di emozione/velocità: da qui in poi niente extra
 const caHeaders = () => ({ 'X-API-Key': S.caKey.trim(), 'Cartesia-Version': CA_VER, 'content-type': 'application/json' });
-function caVoiceCfg(emo, i) {
+function caVoiceCfg(emo, i, loud) {
   const speed = +clamp(persona().rate || 1, .7, 1.4).toFixed(2);
+  // urlo (troppi tocchi): rabbia al massimo e volume doppio, anche con le emozioni della voce spente
+  if (loud) return /sonic-2/.test(S.caModel) ? { v2: ['anger:highest'], speed: +clamp(speed * 1.08, .6, 1.5).toFixed(2) }
+    : { emotion: 'outraged', speed: +clamp(speed * 1.1, .6, 1.5).toFixed(2), volume: 2 };
   const strong = S.caExpr && (i ?? .7) >= .3;
   if (/sonic-2/.test(S.caModel)) return { v2: strong && CA2_EMO[emo] ? [CA2_EMO[emo]] : null, speed };
   // la velocità segue anche l'emozione (più lenta se triste, più svelta se entusiasta)
@@ -2886,15 +2889,15 @@ function addWords(job, wt) {
     job.wEnd = e;
   }
 }
-function cartesiaJob(text, emo, i, gen) {
-  const vc = caVoiceCfg(emo, i);
+function cartesiaJob(text, emo, i, gen, loud) {
+  const vc = caVoiceCfg(emo, i, loud);
   const job = { sr: CA_SR, chunks: [], raw: [], tl: estTimeline(text, vc.speed), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
   // la frase è pronta solo quando c'è davvero audio (o è finita): prima la bocca resta chiusa
   const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now();
-    const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}/${fnv(text)}-${text.length}`;
+    const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}${vc.volume ? '/v' + vc.volume : ''}/${fnv(text)}-${text.length}`;
     let cache = null, timer = 0;
     const ctrl = new AbortController();
     const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
@@ -2917,12 +2920,18 @@ function cartesiaJob(text, emo, i, gen) {
         output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: CA_SR }, add_timestamps: true };
       const extras = !caPlain;
       if (extras && vc.v2) body.voice.__experimental_controls = { emotion: vc.v2 };
-      if (extras && !/sonic-2/.test(S.caModel)) { body.generation_config = { speed: vc.speed, volume: 1 }; if (vc.emotion) body.generation_config.emotion = vc.emotion; }
+      if (extras && !/sonic-2/.test(S.caModel)) { body.generation_config = { speed: vc.speed, volume: vc.volume || 1 }; if (vc.emotion) body.generation_config.emotion = vc.emotion; }
       let res;
       for (let attempt = 0; ; attempt++) {
         guard(12000);   // tempo massimo per il primo pezzo di audio
         res = await fetch(`${CA_BASE}/tts/sse`, { method: 'POST', headers: caHeaders(), body: JSON.stringify(body), signal: ctrl.signal });
         // controlli di emozione/velocità non accettati (modello o versione diversi): riprova senza
+        // volume dell'urlo non accettato: riprova con il volume normale (l'amplificazione dell'app resta), senza perdere le emozioni
+        if ((res.status === 400 || res.status === 422) && attempt === 0 && body.generation_config?.volume > 1) {
+          warn('tts', 'Cartesia ha rifiutato il volume alto, riprovo con il volume normale');
+          body.generation_config.volume = 1; attempt = -1;
+          continue;
+        }
         if ((res.status === 400 || res.status === 422) && attempt === 0 && (body.generation_config || body.voice.__experimental_controls)) {
           let m = ''; try { m = await res.text(); } catch {}
           warn('tts', 'Cartesia ha rifiutato i controlli di emozione, riprovo senza', m.slice(0, 200));
