@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '40', APP_DATE = '5 dicembre 2026', APP_NEWS = 'i messaggi WhatsApp aprono direttamente la chat del destinatario con il testo già scritto: basta toccare Invia';
+const APP_VERSION = '42', APP_DATE = '5 dicembre 2026', APP_NEWS = 'il tuo nome resta solo su questo dispositivo (il browser non lo riempie più dagli altri); se lo tocchi troppe volte si arrabbia e urla forte, anche con la voce Cartesia';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1189,22 +1189,60 @@ function touchFace(z) {
   const burst = poke.hist.filter(h => now - h.t < 3000).length, n = poke.hist.filter(h => h.z === z.zone).length;
   const wasSleeping = sleeping;
   activity();
+  // sta già urlando: altri tocchi lo fanno solo infuriare di più (niente faccine allegre a metà urlo)
+  if (rageShout.on) { poke.hist = []; setMood('furioso', { i: 1, temp: 3000 }); burstFx('anger'); haptic([60, 30, 90]); return; }
   let emo, line;
   if (wasSleeping) { emo = 'assonnato'; line = S.personality === 'roast' ? 'Mmh? Chi mi sveglia? Ah, sei tu. Peccato.' : 'Mmh? Chi è? Stavo dormendo…'; haptic(20); }
-  else if (burst >= 6) { emo = 'furioso'; line = S.personality === 'professionale' ? 'La prego, si fermi un momento.' : S.personality === 'roast' ? 'Basta! Ti sembro uno schermo antistress?' : 'Ehi! Basta, mi fai girare i circuiti!'; haptic([40, 30, 80]); poke.hist = []; }
+  else if (burst >= 6 || poke.hist.length >= 12) {
+    // troppi tocchi: si arrabbia davvero e urla
+    poke.hist = []; poke.speakT = pnow;
+    const l = RAGE_LINES[S.personality] || RAGE_LINES.def;
+    dbg('tocco', 'troppi tocchi: urla', { di_fila: burst });
+    rageShout(l[(rageShout.k = ((rageShout.k ?? -1) + 1) % l.length)]);
+    return;
+  }
   else {
     const per = TOUCH_PERSONA[S.personality]?.[z.zone], lev = TOUCH_LINES[z.zone];
     if (lev) { const [e2, l2] = lev[Math.min(n - 1, lev.length - 1)]; emo = e2; line = per ? per[Math.min(n - 1, per.length - 1)] : l2; }
     else { emo = n >= 4 ? 'infastidito' : Math.random() < .5 ? 'sorpreso' : 'felice'; line = n >= 4 ? (S.personality === 'roast' ? 'Ok, hai scoperto che ho una faccia. Bravo.' : 'Ehi, ma quante volte mi tocchi?') : pickLine('poke'); }
     haptic(z.eye ? 28 : 14);
   }
-  if (z.zone === 'guancia' && !wasSleeping && burst < 6) burstFx('heart');
+  if (z.zone === 'guancia' && !wasSleeping) burstFx('heart');
   if (emo === 'furioso' || emo === 'arrabbiato') burstFx('anger');
   dbg('tocco', z.zone + ' ×' + n, line);
   // parla solo se non sta già dicendo qualcos'altro; altrimenti reagisce solo con il volto
-  if (busy || talking || reacting || (listening && heard.trim()) || pnow - poke.speakT < 700) { setMood(emo, { temp: 1600 }); if (burst >= 6 && reacting && !busy) showBubble(line); return; }
+  if (busy || talking || reacting || (listening && heard.trim()) || pnow - poke.speakT < 700) { setMood(emo, { temp: 1600 }); return; }
   poke.speakT = pnow;
   react(emo, line, 2400);
+}
+const RAGE_LINES = {
+  def: ['Bastaaa! Smettila di toccarmi!', 'Adesso basta! Giù le mani dalla mia faccia!', 'Basta! Non sono un giocattolo!', 'Ho detto basta! Mi fai impazzire i circuiti!'],
+  roast: ['Basta! Ti sembro uno schermo antistress?!', 'Giù le mani! Vai a toccare il frigorifero!', 'Bastaaa! Trovati un hobby!'],
+  professionale: ['Adesso basta! Si fermi, per favore!', 'Basta così! Smetta di toccarmi!'],
+  pigra: ['Bastaaa! Lasciami dormire!', 'Basta! Che fatica, smettila!']
+};
+// urla di rabbia: interrompe quello che stava dicendo, faccia furiosa che trema, voce al massimo
+async function rageShout(line) {
+  if (sleeping) activity();
+  const wasListening = listening || mic.want;
+  if (busy) interrupt({ quiet: true });
+  else if (talking || reacting) stopSpeech();
+  await new Promise(r => setTimeout(r, 80));   // la reazione interrotta si chiude
+  if (listening) abortListening();
+  reacting = true; rageShout.on = true; clearTimeout(mic.restart);
+  ensureAudio(); audioWarm();
+  act.kind = null; startAction('urla');
+  haptic([90, 40, 160, 40, 220]);
+  setMood('furioso', { i: 1, temp: 4500 });
+  showBubble(line.toUpperCase());
+  try {
+    if (S.tts) await speakSegments([{ emo: 'furioso', i: 1, text: markSounds('[urla] ' + line) }], { temp: 4500, raw: true, loud: true, bubble: false });
+    else await new Promise(r => setTimeout(r, 1800));
+  } finally {
+    reacting = false; rageShout.on = false;
+    if (phase === 'speaking') setPhase('idle');
+    if (wasListening || mic.want) scheduleRelisten();
+  }
 }
 const endPress = (e) => {
   clearTimeout(holdTimer);
@@ -1959,13 +1997,14 @@ const SOUNDS = {
   sorpresa:   { txt: 'Oh!',       el3: '[gasps]' },
   schiarisce: { txt: 'Ehm.',      el3: '[clears throat]' },
   sbadiglia:  { txt: 'Aaah…',     el3: '[yawns]',           yawn: true },
-  sussurra:   { txt: '',          el3: '[whispers]' }
+  sussurra:   { txt: '',          el3: '[whispers]' },
+  urla:       { txt: '',          el3: '[shouting]',        face: 'urla' }
 };
 const SOUND_ALIAS = { risata: 'ride', ridere: 'ride', ridi: 'ride', laugh: 'ride', laughs: 'ride', laughter: 'ride', ahah: 'ride', haha: 'ride', rido: 'ride',
   ridacchia: 'risatina', chuckle: 'risatina', chuckles: 'risatina', sorriso: 'risatina', sospiro: 'sospira', sigh: 'sospira', sighs: 'sospira',
   sbuffo: 'sbuffa', scoffs: 'sbuffa', pianto: 'piange', piangere: 'piange', singhiozzo: 'piange', singhiozza: 'piange', cry: 'piange', crying: 'piange', sobs: 'piange',
   gasp: 'sorpresa', gasps: 'sorpresa', stupore: 'sorpresa', sussulto: 'sorpresa', ehm: 'schiarisce', tossisce: 'schiarisce', tosse: 'schiarisce',
-  sbadiglio: 'sbadiglia', yawn: 'sbadiglia', yawns: 'sbadiglia', sussurro: 'sussurra', whispers: 'sussurra', bisbiglia: 'sussurra' };
+  sbadiglio: 'sbadiglia', yawn: 'sbadiglia', yawns: 'sbadiglia', sussurro: 'sussurra', whispers: 'sussurra', bisbiglia: 'sussurra', urlo: 'urla', grida: 'urla', shouting: 'urla', shouts: 'urla' };
 const soundOf = (tag) => {
   const m = /^\[\s*(?:suono\s*[:=]\s*)?([a-zà-ù]+)\s*\]$/i.exec(tag); if (!m) return null;
   const k = m[1].toLowerCase(); return SOUNDS[k] ? k : SOUND_ALIAS[k] || null;
@@ -2030,12 +2069,13 @@ const ttsRate = () => clamp(+S.rate * (persona().rate || 1), .5, 2);
 const ttsPitch = () => clamp(+S.pitch * (persona().pitch || 1), .3, 2);
 
 // una frase con la voce del dispositivo; risolve con true se è stata davvero pronunciata
-function speakOne(text, onStart, emo, inten) {
+function speakOne(text, onStart, emo, inten, loud) {
   return new Promise((resolve) => {
     if (!synth) { resolve(false); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.lang = S.lang || 'it-IT'; const voice = pickVoice(); if (voice) u.voice = voice;
     const pr = emoProsody(emo, inten), rate = clamp(ttsRate() * pr.r, .5, 2); u.rate = rate; u.pitch = clamp(ttsPitch() * pr.p, .3, 2); u.volume = clamp(pr.v, .4, 1);
+    if (loud) { u.volume = 1; u.pitch = clamp(u.pitch * 1.12, .3, 2); }   // urla: volume al massimo e voce più acuta e tesa
     let started = false, fin = false, wd = 0;
     const lead = ttsLead(), tok = ++lipTok, later = (fn) => setTimeout(() => { if (!fin && tok === lipTok) fn(); }, lead * 1000);
     const end = (ok, now) => {
@@ -2086,6 +2126,7 @@ function makeSpeaker(opts = {}) {
   // l'uscita si interrompe: se non è già aperto (di solito lo apriamo mentre il modello pensa),
   // lo apriamo ora e aspettiamo che l'audio si assesti prima di far partire la voce
   async function settleMic() {
+    if (opts.loud) return;
     if (bargeOn() && !barge.stream) {
       bargeWait = true;
       try { await Promise.race([bargeArm(), new Promise(res => setTimeout(res, 900))]); } finally { bargeWait = false; }
@@ -2096,7 +2137,7 @@ function makeSpeaker(opts = {}) {
     if (it.started) return; it.started = true;
     opts.onFirst?.(); opts.onFirst = null;
     botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now();
-    bargeArm();
+    if (!opts.loud) bargeArm();
     setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
     setPhase('speaking');
     if (it.sounds?.length) soundFace(it.sounds);
@@ -2115,7 +2156,7 @@ function makeSpeaker(opts = {}) {
         begin(it);   // fumetto e faccia partono con la voce, non prima
         lip = { tl: null, t0: 0, clock: 'audio', k: 0 };   // bocca chiusa finché l'audio non esce davvero
         talking = true;
-        await playStream(r, gen);
+        await playStream(r, gen, opts.loud);
         talking = false;
         return;
       }
@@ -2131,7 +2172,7 @@ function makeSpeaker(opts = {}) {
       if (!alive()) return;
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
       setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
-      const ok = await speakOne(sayText(it.raw, 'browser'), () => begin(it), it.emo, opts.raw ? it.i : pI(it.i));
+      const ok = await speakOne(sayText(it.raw, 'browser'), () => begin(it), it.emo, opts.raw ? it.i : pI(it.i), opts.loud);
       if (ok || !alive()) return;
       ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
       warn('tts', 'la voce del dispositivo non è partita: mostro solo il testo');
@@ -2151,7 +2192,7 @@ function makeSpeaker(opts = {}) {
   function startJobs() {
     while (inflight < 2 && elWait.length) {
       const it = elWait.shift(); inflight++;
-      it.job = it.eng.job(sayText(it.raw, it.eng.id), it.emo, it.i, gen);
+      it.job = it.eng.job(sayText(it.raw, it.eng.id), it.emo, it.i, gen, opts.loud);
       it.job.finished.finally(() => { inflight--; startJobs(); });
       it.jobOk();
     }
@@ -2533,13 +2574,19 @@ function speechCheck(txt, conf) {
 }
 
 /* ---------- voci cloud (ElevenLabs, Cartesia): voce realistica con risparmio crediti ---------- */
-let actx = null, analyser = null, curSrc = null, speakGen = 0;
+let actx = null, analyser = null, loudIn = null, curSrc = null, speakGen = 0;
 const levelBuf = new Uint8Array(512);
 function ensureAudio() {
   try {
     if (!actx) {
       const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
       actx = new AC(); analyser = actx.createAnalyser(); analyser.fftSize = 512; analyser.connect(actx.destination);
+      // voce "urlata": molto più forte, con un limitatore perché non gracchi (vedi rageShout)
+      try {
+        const g = actx.createGain(), c = actx.createDynamicsCompressor(); g.gain.value = 3.2;
+        c.threshold.value = -6; c.knee.value = 4; c.ratio.value = 20; c.attack.value = .002; c.release.value = .12;
+        g.connect(c); c.connect(analyser); loudIn = g;
+      } catch { loudIn = null; }
       // ogni volta che l'audio si riattiva (telefono sbloccato, app tornata in primo piano) l'uscita va risvegliata da capo
       actx.addEventListener?.('statechange', () => { if (actx.state === 'running') warm.since = performance.now(); });
     }
@@ -2718,7 +2765,7 @@ function elevenJob(text, emo, i, gen) {
   return job;
 }
 // suona i pezzi man mano che arrivano, uno dopo l'altro senza buchi; le labbra seguono l'orologio dell'audio
-function playStream(job, gen) {
+function playStream(job, gen, loud) {
   return new Promise((resolve) => {
     ensureAudio();
     if (!actx || gen !== speakGen) { resolve(); return; }
@@ -2750,7 +2797,7 @@ function playStream(job, gen) {
         const f = job.chunks[idx++];
         const b = actx.createBuffer(1, f.length, job.sr || EL_SR);
         if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
-        const src = actx.createBufferSource(); src.buffer = b; src.connect(analyser);
+        const src = actx.createBufferSource(); src.buffer = b; src.connect(loud && loudIn ? loudIn : analyser);
         const now = actx.currentTime;
         if (!started) {
           // uscita appena riaccesa: un piccolo margine perché non si perda l'inizio
@@ -2810,8 +2857,11 @@ const CA2_EMO = { felice: 'positivity', divertito: 'positivity:high', entusiasta
   infastidito: 'anger:low', arrabbiato: 'anger', furioso: 'anger:high', disgustato: 'anger:low' };
 let caPlain = false;   // il server ha rifiutato i controlli di emozione/velocità: da qui in poi niente extra
 const caHeaders = () => ({ 'X-API-Key': S.caKey.trim(), 'Cartesia-Version': CA_VER, 'content-type': 'application/json' });
-function caVoiceCfg(emo, i) {
+function caVoiceCfg(emo, i, loud) {
   const speed = +clamp(persona().rate || 1, .7, 1.4).toFixed(2);
+  // urlo (troppi tocchi): rabbia al massimo e volume doppio, anche con le emozioni della voce spente
+  if (loud) return /sonic-2/.test(S.caModel) ? { v2: ['anger:highest'], speed: +clamp(speed * 1.08, .6, 1.5).toFixed(2) }
+    : { emotion: 'outraged', speed: +clamp(speed * 1.1, .6, 1.5).toFixed(2), volume: 2 };
   const strong = S.caExpr && (i ?? .7) >= .3;
   if (/sonic-2/.test(S.caModel)) return { v2: strong && CA2_EMO[emo] ? [CA2_EMO[emo]] : null, speed };
   // la velocità segue anche l'emozione (più lenta se triste, più svelta se entusiasta)
@@ -2839,15 +2889,15 @@ function addWords(job, wt) {
     job.wEnd = e;
   }
 }
-function cartesiaJob(text, emo, i, gen) {
-  const vc = caVoiceCfg(emo, i);
+function cartesiaJob(text, emo, i, gen, loud) {
+  const vc = caVoiceCfg(emo, i, loud);
   const job = { sr: CA_SR, chunks: [], raw: [], tl: estTimeline(text, vc.speed), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
   // la frase è pronta solo quando c'è davvero audio (o è finita): prima la bocca resta chiusa
   const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now();
-    const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}/${fnv(text)}-${text.length}`;
+    const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}${vc.volume ? '/v' + vc.volume : ''}/${fnv(text)}-${text.length}`;
     let cache = null, timer = 0;
     const ctrl = new AbortController();
     const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
@@ -2870,12 +2920,18 @@ function cartesiaJob(text, emo, i, gen) {
         output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: CA_SR }, add_timestamps: true };
       const extras = !caPlain;
       if (extras && vc.v2) body.voice.__experimental_controls = { emotion: vc.v2 };
-      if (extras && !/sonic-2/.test(S.caModel)) { body.generation_config = { speed: vc.speed, volume: 1 }; if (vc.emotion) body.generation_config.emotion = vc.emotion; }
+      if (extras && !/sonic-2/.test(S.caModel)) { body.generation_config = { speed: vc.speed, volume: vc.volume || 1 }; if (vc.emotion) body.generation_config.emotion = vc.emotion; }
       let res;
       for (let attempt = 0; ; attempt++) {
         guard(12000);   // tempo massimo per il primo pezzo di audio
         res = await fetch(`${CA_BASE}/tts/sse`, { method: 'POST', headers: caHeaders(), body: JSON.stringify(body), signal: ctrl.signal });
         // controlli di emozione/velocità non accettati (modello o versione diversi): riprova senza
+        // volume dell'urlo non accettato: riprova con il volume normale (l'amplificazione dell'app resta), senza perdere le emozioni
+        if ((res.status === 400 || res.status === 422) && attempt === 0 && body.generation_config?.volume > 1) {
+          warn('tts', 'Cartesia ha rifiutato il volume alto, riprovo con il volume normale');
+          body.generation_config.volume = 1; attempt = -1;
+          continue;
+        }
         if ((res.status === 400 || res.status === 422) && attempt === 0 && (body.generation_config || body.voice.__experimental_controls)) {
           let m = ''; try { m = await res.text(); } catch {}
           warn('tts', 'Cartesia ha rifiutato i controlli di emozione, riprovo senza', m.slice(0, 200));
@@ -5082,8 +5138,11 @@ $('btnClockTest')?.addEventListener('click', () => { ensureAudio(); clockAdd('pr
 $('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();
 for (const k in f) {
-  f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', () => {
+  f[k].addEventListener(f[k].tagName === 'SELECT' || f[k].type === 'checkbox' ? 'change' : 'input', (e) => {
     const n = f[k];
+    // i nomi si cambiano solo scrivendoli: il riempimento automatico del browser (sincronizzato con l'account
+    // Google su tutti i dispositivi) metteva lo stesso nome ovunque
+    if ((k === 'name' || k === 'userName') && !(e instanceof InputEvent && e.inputType)) { n.value = S[k] || ''; dbg('nome', 'riempimento automatico del browser ignorato', k); return; }
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
     if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl') S[k] = String(S[k]).trim();
