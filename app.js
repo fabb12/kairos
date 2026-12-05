@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '25', APP_DATE = '5 dicembre 2026', APP_NEWS = 'aggiornamenti più sicuri; fotocamera posteriore di default, frontale solo quando la domanda riguarda te (emozioni, aspetto)';
+const APP_VERSION = '26', APP_DATE = '5 dicembre 2026', APP_NEWS = 'ascolto più naturale: capisce quando hai finito di parlare anche con rumore di fondo';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1875,14 +1875,19 @@ function speakSegments(segs, opts = {}) {
    - ogni sessione di riconoscimento ha un numero: gli eventi delle sessioni vecchie vengono ignorati
    - fine del parlato rilevata in fretta (fine discorso + breve silenzio) per rispondere subito
    - sorveglianza: se il riconoscimento si blocca senza chiudersi, viene chiuso e riavviato
-   - in conversazione (mani libere o schermo intero) dopo ogni risposta, silenzio o errore riprende ad ascoltare */
+   - in conversazione (mani libere o schermo intero) dopo ogni risposta, silenzio o errore riprende ad ascoltare
+   - fine del turno anche con rumore di fondo: conta solo quando arrivano parole NUOVE (il rumore che fa
+     ripetere o ritoccare la trascrizione non tiene aperto l'ascolto), l'attesa si allunga se la frase è
+     chiaramente a metà ("...e", "...perché") e, dove il browser lo permette, un rilevatore di voce con
+     rumore di fondo adattivo capisce quando la TUA voce si è fermata anche se la stanza non è in silenzio */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, listening = false, heard = '', heardConf = 0, reacting = false;
-const mic = { want: false, gen: 0, silence: 0, wd: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now() };
+const mic = { want: false, gen: 0, silence: 0, wd: 0, cap: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now() };
 const micBtn = $('btnMic'), input = $('input');
 const convMode = () => !!SR && (S.hands || isFs());
 function cleanupRec() {
-  clearTimeout(mic.silence); clearTimeout(mic.wd);
+  clearTimeout(mic.silence); clearTimeout(mic.wd); clearTimeout(mic.cap);
+  vadClose();
   listening = false; rec = null; micBtn.classList.remove('on');
   if (phase === 'listening') setPhase('idle');
 }
@@ -1907,10 +1912,26 @@ function startListening() {
   dbg('mic', 'ascolto avviato');
   listening = true; micBtn.classList.add('on'); setPhase('listening');
   setMood('ascolto', { temp: 1e9 }); youSaid.textContent = 'Ti ascolto…';
-  const finishSoon = (ms) => { clearTimeout(mic.silence); mic.silence = setTimeout(() => alive() && finishRec(), ms); };
+  const finishSoon = (ms) => { clearTimeout(mic.silence); mic.silence = setTimeout(() => alive() && endCheck(), ms); };
   const guard = (ms) => { clearTimeout(mic.wd); mic.wd = setTimeout(() => { if (alive()) finishRec(); }, ms); };
+  // progresso del parlato: solo parole nuove (o una parola che si allunga) contano, il resto è rumore
+  let maxWords = 0, maxLen = 0, lastGrow = 0, firstWord = 0, extended = 0;
+  // il timer di fine turno è scaduto: se il rilevatore di voce sente che stai ancora parlando aspettiamo un po'
+  const endCheck = () => {
+    const now = Date.now();
+    if (vad.live && vad.speaking && now - vad.lastVoice < 300 && extended < 1500 && now - firstWord < END.cap) {
+      extended += 250; finishSoon(250); return;
+    }
+    dbg('mic', 'fine del parlato', { dopo: now - lastGrow, vad: vad.live ? (vad.heard ? 'voce finita' : 'nessuna voce') : 'off' });
+    finishRec();
+  };
+  mic.onVadEnd = () => {   // il rilevatore di voce: la tua voce si è fermata (anche se il rumore continua)
+    if (!alive() || !maxWords || Date.now() - lastGrow < END.vadGap) return;
+    dbg('mic', 'fine del parlato (voce ferma)', { parole: maxWords });
+    finishRec();
+  };
   guard(5000);   // se non parte entro 5 s, lo chiudiamo e riproviamo
-  r.onstart = () => { if (alive()) { mic.errs = 0; guard(15000); } };
+  r.onstart = () => { if (alive()) { mic.errs = 0; guard(15000); vadOpen(gen); } };
   r.onsoundstart = () => { if (alive()) micLvl.v = Math.max(micLvl.v, .35); };
   r.onspeechstart = () => { if (alive()) { micLvl.v = Math.max(micLvl.v, .6); activity(); } };
   r.onresult = (e) => {
@@ -1921,10 +1942,18 @@ function startListening() {
       if (e.results[k].isFinal) { fin = true; if (a.confidence > 0) conf = Math.min(conf, a.confidence); }
     }
     heardConf = fin ? conf : 0;
-    heard = txt; youSaid.textContent = txt; micLvl.v = 1; mic.lastSpeech = Date.now(); activity();
+    heard = txt; youSaid.textContent = txt;
     if (e.results[e.results.length - 1].isFinal && txt.trim()) { commit(); return; }   // risultato definitivo: si risponde subito
-    finishSoon(1000);   // parziale: se smetti di parlare chiudiamo noi, senza aspettare il timeout del browser
-    guard(12000);
+    const n = normSpeech(txt), words = n ? n.split(' ').length : 0, now = Date.now();
+    if (words > maxWords || n.length > maxLen + 2) {
+      // parole nuove: stai ancora parlando
+      maxWords = Math.max(maxWords, words); maxLen = Math.max(maxLen, n.length); lastGrow = now; extended = 0;
+      micLvl.v = 1; mic.lastSpeech = now; activity();
+      if (!firstWord && words) { firstWord = now; clearTimeout(mic.cap); mic.cap = setTimeout(() => { if (alive()) { dbg('mic', 'turno troppo lungo: chiudo'); finishRec(); } }, END.cap); }
+      finishSoon(endDelay(n, words));   // se smetti di parlare chiudiamo noi, senza aspettare il timeout del browser
+      guard(12000);
+    }
+    // nessuna parola nuova (rumore, ritocchi della trascrizione): il conto alla rovescia NON riparte
   };
   r.onspeechend = () => { if (alive()) finishSoon(heard.trim() ? 250 : 800); };
   r.onerror = (e) => {
@@ -1932,6 +1961,7 @@ function startListening() {
     mic.lastErr = e.error;
     if (e.error !== 'no-speech' && e.error !== 'aborted') warn('mic', 'errore del riconoscimento vocale', e.error);
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { mic.want = false; toast('Permesso microfono negato: abilitalo nelle impostazioni del browser.'); }
+    if (e.error === 'audio-capture' && vad.used) { vad.broken = true; vadClose(); warn('vad', 'il microfono non regge due ascolti insieme: rilevatore di voce disattivato'); }
     else if (e.error === 'network' || e.error === 'audio-capture') { mic.errs++; if (mic.errs === 1 || mic.errs % 5 === 0) toast(e.error === 'network' ? 'Il riconoscimento vocale non raggiunge la rete: riprovo.' : 'Il microfono è occupato: riprovo.'); }
   };
   r.onend = () => { if (gen === mic.gen) ended(); };
@@ -1939,6 +1969,73 @@ function startListening() {
   catch { mic.lastErr = 'start'; mic.errs++; ended(); return false; }
   return true;
 }
+/* fine del turno: quanto aspettare dopo l'ultima parola nuova */
+const END = { base: 750, short: 1000, open: 1500, cap: 20000, vadGap: 350 };
+const OPEN_END = new Set(('e ed o oppure ma però che perché perche cioè cioe quindi allora poi se come quando mentre di a da in con su per tra fra ' +
+  'il lo la i gli le un uno una del dello della dei degli delle al allo alla ai agli alle dal dalla nel nella sul sulla col mio mia tuo tua suo sua non anche ' +
+  'and or but the a an of to with for in on that because if so my your').split(' '));
+const normSpeech = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
+function endDelay(n, words) {
+  const last = n.split(' ').pop();
+  if (OPEN_END.has(last)) return END.open;      // frase chiaramente a metà: lasciamo il tempo di continuare
+  if (words <= 2) return END.short;              // "Ehi Kairos…": spesso segue una pausa prima della domanda
+  return END.base;
+}
+
+/* ---------- rilevatore di voce (VAD) durante l'ascolto ----------
+   Misura l'energia nella banda della voce (250-3800 Hz) e la confronta con il rumore di fondo, stimato di
+   continuo: un rumore costante (ventola, traffico, musica bassa) alza la soglia e smette di contare come voce.
+   Quando la tua voce resta sotto soglia per un attimo, il turno si chiude anche se la stanza non tace.
+   Su Android e iPhone il microfono non può essere aperto due volte insieme: lì resta solo la fine "a parole". */
+const vad = { stream: null, src: null, an: null, buf: null, timer: 0, gen: 0, floor: 0, t0: 0, above: 0, last: 0,
+  speaking: false, heard: false, lastVoice: 0, live: false, used: false, broken: false };
+const vadOk = () => !vad.broken && !IOS && !/Android/i.test(navigator.userAgent) && !!navigator.mediaDevices?.getUserMedia;
+async function vadOpen(gen) {
+  if (!vadOk() || vad.stream) return;
+  const g = ++vad.gen;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    if (g !== vad.gen || gen !== mic.gen || !listening) { stream.getTracks().forEach(t => t.stop()); return; }
+    ensureAudio();
+    if (!actx || actx.state !== 'running') { stream.getTracks().forEach(t => t.stop()); return; }
+    const an = actx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = .2;
+    const src = actx.createMediaStreamSource(stream); src.connect(an);   // NON collegato alle casse
+    const now = performance.now();
+    Object.assign(vad, { stream, src, an, buf: new Float32Array(an.frequencyBinCount), floor: 0, t0: now, last: now, above: 0,
+      speaking: false, heard: false, lastVoice: 0, live: false, used: true });
+    vad.timer = setInterval(vadTick, 40);
+  } catch (err) { vad.broken = true; warn('vad', 'rilevatore di voce non disponibile', err.name || err.message); }
+}
+function vadClose() {
+  vad.gen++; clearInterval(vad.timer); vad.timer = 0; vad.live = false; vad.speaking = false;
+  if (!vad.stream) return;
+  try { vad.src?.disconnect(); } catch {}
+  vad.stream.getTracks().forEach(t => t.stop());
+  vad.stream = vad.src = vad.an = null;
+}
+function vadTick() {
+  if (!listening || !vad.an) return vadClose();
+  const now = performance.now(), dt = now - vad.last; vad.last = now;
+  vad.an.getFloatFrequencyData(vad.buf);
+  const hz = actx.sampleRate / vad.an.fftSize, b0 = Math.max(1, Math.round(250 / hz)), b1 = Math.min(vad.buf.length - 1, Math.round(3800 / hz));
+  let e = 0; for (let i = b0; i <= b1; i++) e += 10 ** (vad.buf[i] / 10);
+  e /= (b1 - b0 + 1);
+  if (!isFinite(e) || e <= 0) return;            // nessun dato (audio sospeso)
+  if (!vad.floor) vad.floor = e;
+  // i primi 300 ms misurano il rumore di fondo; poi il fondo scende in fretta e sale piano (rumori costanti)
+  if (now - vad.t0 < 300) { vad.floor = Math.min(vad.floor, e); return; }
+  vad.live = true;
+  const r = e / vad.floor;
+  if (r < 2.5) vad.floor = lerp(vad.floor, e, e < vad.floor ? .25 : .03);
+  else vad.floor = lerp(vad.floor, e, .002);     // anche un rumore forte ma costante, col tempo, diventa "fondo"
+  micLvl.v = Math.max(micLvl.v, clamp(Math.log10(r) / 1.6, 0, 1));
+  if (r > 5) { vad.above += dt; if (vad.above >= 90 && !vad.speaking) { vad.speaking = true; vad.heard = true; } }
+  else vad.above = Math.max(0, vad.above - dt);
+  if (vad.speaking && r > 2.5) vad.lastVoice = Date.now();
+  // la voce è sotto soglia da abbastanza: fine del parlato
+  if (vad.speaking && Date.now() - vad.lastVoice > 550) { vad.speaking = false; mic.onVadEnd?.(); }
+}
+
 // chiede al riconoscimento di chiudersi (arriva il risultato finale e poi onend); se non succede, chiudiamo noi
 function finishRec() {
   const gen = mic.gen;
