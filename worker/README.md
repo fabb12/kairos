@@ -18,6 +18,7 @@ In **Settings → Variables and Secrets → Add**, scegli il tipo **Secret** per
 | `OPENAI_API_KEY` | Secret | chiave OpenAI (il "cervello") |
 | `CARTESIA_API_KEY` | Secret | chiave Cartesia (la voce) |
 | `AUDD_API_TOKEN` | Secret | chiave AudD (riconoscimento della musica) |
+| `TOMTOM_API_KEY` | Secret | chiave TomTom (traffico in tempo reale, percorsi e viabilità; gratuita su developer.tomtom.com) |
 | `ALLOWED_ORIGINS` | Text | `https://fabb12.github.io` — solo questo sito può usare il server |
 | `DEFAULT_ENGINE` | Text | `cartesia` — chi apre l'app la prima volta sente subito la voce Cartesia |
 

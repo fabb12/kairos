@@ -22,7 +22,8 @@ const SERVICES = {
   mistral:    { origin: 'https://api.mistral.ai',                    secret: 'MISTRAL_API_KEY',    auth: (k) => ({ authorization: `Bearer ${k}` }), paths: /^\/v1\/(chat\/completions|models)(\/|$)/ },
   cartesia:   { origin: 'https://api.cartesia.ai',                   secret: 'CARTESIA_API_KEY',   auth: (k) => ({ 'x-api-key': k }),              paths: /^\/(tts\/(sse|bytes)|voices\/?)$/ },
   elevenlabs: { origin: 'https://api.elevenlabs.io',                 secret: 'ELEVENLABS_API_KEY', auth: (k) => ({ 'xi-api-key': k }),             paths: /^\/v1\/(text-to-speech\/[^/]+(\/stream)?(\/with-timestamps)?|voices|user\/subscription)$/ },
-  audd:       { origin: 'https://api.audd.io',                       secret: 'AUDD_API_TOKEN',     query: 'api_token',                             paths: /^\/$/ }
+  audd:       { origin: 'https://api.audd.io',                       secret: 'AUDD_API_TOKEN',     query: 'api_token',                             paths: /^\/$/ },
+  tomtom:     { origin: 'https://api.tomtom.com',                    secret: 'TOMTOM_API_KEY',     query: 'key',                                   paths: /^\/(routing\/1\/calculateRoute\/[^/]+\/json|search\/2\/(search|geocode|reverseGeocode)\/[^/]+\.json|traffic\/services\/5\/incidentDetails)$/ }
 };
 // intestazioni che l'app può passare al servizio (tutto il resto, chiavi comprese, viene scartato)
 const PASS_HEADERS = ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access', 'cartesia-version', 'http-referer', 'x-title'];

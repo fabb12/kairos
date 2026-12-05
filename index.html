@@ -310,6 +310,21 @@
       <button type="button" class="ghost" id="btnGcal">Collega Google Calendar</button>
       <p class="hint" id="gcalOut"></p>
       <p class="hint">Per il collegamento: su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> attiva "Google Calendar API", crea un "ID client OAuth" di tipo "Applicazione web" e aggiungi l'indirizzo di Kairos tra le "Origini JavaScript autorizzate"; nella schermata di consenso aggiungi il tuo account tra gli utenti di test. Il collegamento dura un'ora alla volta, poi basta un tocco.</p>
+      <label>Indirizzo di casa (per "quanto ci metto ad arrivare a casa?")
+        <input id="sHomeAddr" type="text" placeholder="Via Roma 1, Milano" autocomplete="street-address">
+      </label>
+      <label>Indirizzo del lavoro
+        <input id="sWorkAddr" type="text" placeholder="Via Torino 10, Milano" autocomplete="off">
+      </label>
+      <label>Chiave TomTom per il traffico in tempo reale (facoltativa)
+        <input id="sTtKey" type="password" placeholder="chiave gratuita da developer.tomtom.com" autocomplete="off">
+      </label>
+      <p class="hint">Chiedigli "dove sono?", "quanto ci metto ad arrivare a Bologna?", "quanto dista il Duomo a piedi?", "com'è il traffico per andare al lavoro?", "ci sono incidenti in zona?": usa il GPS del telefono e poi ti offre di avviare la navigazione. Senza chiave TomTom calcola tempi e distanze senza traffico (OpenStreetMap) e cerca online le notizie sulla viabilità; con la chiave (gratuita, 2.500 percorsi al giorno: <a href="https://developer.tomtom.com/" target="_blank" rel="noopener">developer.tomtom.com</a>) dice il traffico in tempo reale, il ritardo, code, incidenti, lavori e strade chiuse. La chiave si può mettere anche nel server delle chiavi (TOMTOM_API_KEY).</p>
+      <h4>Rubrica di Kairos</h4>
+      <span class="row"><button type="button" class="ghost small" id="btnContactsPick">Importa dalla rubrica</button><button type="button" class="ghost small" id="btnContactsVcf">Importa file .vcf</button><button type="button" class="ghost small" id="btnContactsGoogle">Da Google Contatti</button><button type="button" class="ghost small" id="btnContactsClear">Cancella</button></span>
+      <input id="contactsFile" type="file" accept=".vcf,text/vcard,text/x-vcard" hidden>
+      <p class="hint" id="contactsOut"></p>
+      <p class="hint">Una pagina web non può leggere da sola la rubrica del telefono: importa i contatti una volta (su Android con "Importa dalla rubrica" li selezioni tutti; da iPhone esporta un file .vcf dall'app Contatti o da iCloud; oppure da Google Contatti con il Client ID di Google qui sopra). Restano solo in questo browser e non vengono mai mandati al modello. Poi "chiama mamma" apre il telefono con il numero già composto: basta toccare la cornetta (il browser non può avviare la chiamata da solo).</p>
       <label>Spotify: Client ID (facoltativo, serve Spotify Premium)
         <input id="sSpClientId" type="text" placeholder="32 caratteri, da developer.spotify.com" spellcheck="false" autocapitalize="off" autocomplete="off">
       </label>

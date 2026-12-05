@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '35', APP_DATE = '5 dicembre 2026', APP_NEWS = 'reagisce ogni volta che lo tocchi (occhi, bocca, naso, guance, fronte) e si spazientisce se insisti; "vibra" e "muoviti" fanno vibrare il telefono, le azioni di movimento si sentono in mano; controllo di Spotify a voce';
+const APP_VERSION = '36', APP_DATE = '5 dicembre 2026', APP_NEWS = 'posizione GPS, tempi di percorso, traffico e viabilità ("quanto ci metto ad arrivare a…", "com\'è il traffico?"); "chiama mamma" con i contatti importati in Kairos; reazioni ai tocchi e vibrazione';
 
 /* ---------- storage ---------- */
 const store = {
@@ -47,7 +47,8 @@ const DEFAULTS = {
   musicApp: 'spotify',  // dove mettere la musica richiesta a voce: spotify, youtube, ytmusic, apple, amazon
   clockMode: 'telefono',  // sveglie e timer: telefono = app Orologio di Android (se c'è), kairos = suonano in Kairos
   gClientId: '',
-  spClientId: '',  // Client ID dell'app Spotify (developer.spotify.com): per comandare Spotify a voce   // Client ID OAuth di Google: con questo Kairos aggiunge e legge gli appuntamenti da solo
+  spClientId: '',
+  ttKey: '', homeAddr: '', workAddr: '',  // chiave TomTom (traffico), indirizzi di casa e lavoro per i percorsi  // Client ID dell'app Spotify (developer.spotify.com): per comandare Spotify a voce   // Client ID OAuth di Google: con questo Kairos aggiunge e legge gli appuntamenti da solo
   proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
@@ -69,12 +70,12 @@ store.set('kairos.caCapMig', 1);
 const netFetch = window.fetch.bind(window);
 const PROXY_SVC = { 'https://api.openai.com': 'openai', 'https://api.anthropic.com': 'anthropic', 'https://generativelanguage.googleapis.com': 'gemini',
   'https://openrouter.ai': 'openrouter', 'https://api.groq.com': 'groq', 'https://api.mistral.ai': 'mistral',
-  'https://api.cartesia.ai': 'cartesia', 'https://api.elevenlabs.io': 'elevenlabs', 'https://api.audd.io': 'audd' };
+  'https://api.cartesia.ai': 'cartesia', 'https://api.elevenlabs.io': 'elevenlabs', 'https://api.audd.io': 'audd', 'https://api.tomtom.com': 'tomtom' };
 const AUTH_HEADERS = ['authorization', 'x-api-key', 'xi-api-key', 'x-goog-api-key'];
 const proxy = { base: '', services: new Set(), err: '' };
 const proxyBase = () => String(S.proxyUrl || '').trim().replace(/\/+$/, '');
 const svcOf = (u) => { try { return PROXY_SVC[new URL(u).origin] || ''; } catch { return ''; } };
-function ownKey(svc) { return String(svc === 'cartesia' ? S.caKey : svc === 'elevenlabs' ? S.elKey : svc === 'audd' ? S.auddKey : S.key || '').trim(); }
+function ownKey(svc) { return String(svc === 'cartesia' ? S.caKey : svc === 'elevenlabs' ? S.elKey : svc === 'audd' ? S.auddKey : svc === 'tomtom' ? S.ttKey : S.key || '').trim(); }
 const proxyHas = (svc) => !!svc && proxy.base === proxyBase() && proxy.services.has(svc);
 const hasKey = (svc) => !!ownKey(svc) || proxyHas(svc);
 function fetch(u, o = {}) {
@@ -1368,7 +1369,7 @@ function systemPrompt() {
     `(es. [apri:WhatsApp]); se è un'app poco conosciuta aggiungi il pacchetto Android dopo una barra (es. [apri:Duolingo|com.duolingo]). ` +
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
-    `Non dire mai che non puoi aprire app o mettere musica.\n` + PHONE_RULE() + SP_RULE() +
+    `Non dire mai che non puoi aprire app o mettere musica.\n` + PHONE_RULE() + GEO_RULE() + SP_RULE() +
     `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
     `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
     `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte. ` +
@@ -1814,6 +1815,8 @@ function makeSegmenter(emit) {
         const sm = SEARCH_TAG.exec(whole);
         if (sm) { emit({ search: sm[1].trim().slice(0, 120) }); actions++; buf = buf.slice(close + 1); continue; }
         if (SYS_TAG.test(whole)) { emit({ sys: true }); actions++; buf = buf.slice(close + 1); continue; }
+        const gt = GEO_TAG.test(whole) ? geoOfTag(whole) : null;
+        if (gt) { emit({ geo: gt }); actions++; buf = buf.slice(close + 1); continue; }
         const spt = spOfTag(whole);
         if (spt) { emit({ spotify: spt }); actions++; buf = buf.slice(close + 1); continue; }
         const ph = PHONE_TAG.test(whole) ? phoneOfTag(whole) : null;
@@ -3096,7 +3099,7 @@ async function sysInfo() {
 function selfCard() {
   const P = persona(), eng = S.tts ? (CLOUD[S.engine] ? CLOUD[S.engine].name + (cloudEngine() ? '' : ' (ora non disponibile: uso la voce del dispositivo)') : 'voce del dispositivo') : 'voce spenta (solo testo)';
   const feats = ['emozioni sul volto', 'azioni del corpo virtuale', 'immagini cercate online', 'fotocamera su richiesta', 'riconoscimento della musica (AudD)', 'meteo dalla posizione',
-    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
+    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'posizione GPS, percorsi' + (ttOn() ? ' e traffico in tempo reale' : ''), contacts.length ? `rubrica (${contacts.length} contatti)` : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
     S.bargeIn ? 'interruzione vocale (barge-in)' : '', S.hands ? 'conversazione a mani libere' : ''].filter(Boolean);
   return `CHI SEI: sei Kairos (versione ${APP_VERSION} del ${APP_DATE}), un'app web (PWA) che gira nel browser di chi ti usa; il tuo volto è disegnato sullo schermo. ` +
     `Il tuo cervello è il modello ${S.model || 'non impostato'} di ${PRESETS[S.preset]?.label || S.preset}; la tua voce: ${eng}; il tuo carattere: ${P.label}. ` +
@@ -3683,12 +3686,20 @@ function callTo(who) {
   const n = telOf(who);
   dbg('telefono', 'chiamata', who);
   if (n) return launchLinks({ label: 'Telefono', title: `📞 Chiamo ${who}`, primary: 'tel:' + n });
+  // rubrica di Kairos: "mamma", "Marco Rossi", "Luca al cellulare"
+  const pref = /cellulare/.test(who) ? 'cellulare' : /\bcasa\b/.test(who) ? 'casa' : /lavoro|ufficio/.test(who) ? 'lavoro' : '';
+  const found = findContact(who);
+  if (found.length === 1) { const c = found[0]; dbg('telefono', 'contatto trovato', c.n); return launchLinks({ label: 'Telefono', title: `📞 Chiamo ${c.n}`, primary: 'tel:' + telOf(bestTel(c, pref)) }); }
+  if (found.length > 1) return launchCard({ label: '', title: `📞 Quale ${who}?`, keep: true, extra: found.map(c => ({ label: c.n, fn: () => { location.href = 'tel:' + telOf(bestTel(c, pref)); } })) });
+  if (contacts.length) toast(`Non trovo “${who}” tra i ${contacts.length} contatti di Kairos.`);
   if (navigator.contacts?.select) return launchCard({ label: '', title: `📞 Chiamare ${who}?`, extra: [{ label: `Scegli ${who} dalla rubrica`, primary: true, fn: async () => { try { const c = await pickContact(['name', 'tel']); const t = telOf(c?.tel?.[0]); if (t) location.href = 'tel:' + t; else toast('Nessun numero per questo contatto.'); } catch (err) { toast(err.message); } } }] });
-  toast(`Non posso leggere la rubrica da qui: dimmi il numero di ${who}, oppure ti apro il telefono.`);
+  toast(contacts.length ? `Non trovo ${who}: dimmi il numero, oppure ti apro il telefono.` : `Per chiamare per nome importa i contatti in Impostazioni → Assistente. Intanto ti apro il telefono.`);
   launchLinks({ label: 'Telefono', title: '📞 Telefono', primary: 'tel:' });
 }
 function messageTo(ch, who, text, subject) {
-  ch = (ch || 'whatsapp').toLowerCase(); const n = telOf(who), mail = mailOf(who), t = enc(text || '');
+  ch = (ch || 'whatsapp').toLowerCase();
+  if (who && !telOf(who) && !mailOf(who) && !/mail|posta|telegram/.test(ch)) { const f = findContact(who); if (f.length === 1) { dbg('telefono', 'contatto trovato', f[0].n); who = bestTel(f[0]); } }
+  const n = telOf(who), mail = mailOf(who), t = enc(text || '');
   dbg('telefono', 'messaggio', { canale: ch, a: who, testo: (text || '').slice(0, 60) });
   const mobile = PLAT === 'and' || PLAT === 'ios';
   let L;
@@ -3737,6 +3748,11 @@ function detectPhone(text) {
   const t = cmdText(text).replace(/mezz'ora|mezzora/g, '30 minuti').replace(/un'ora/g, '1 ora');
   let m;
   if ((m = /\b(accendi|attiva|spegni|disattiva|togli)\s+(?:la\s+|il\s+)?(torcia|flash|luce del telefono)\b/.exec(t))) return { type: 'torcia', on: /accendi|attiva/.test(m[1]) };
+  // "chiama mamma", "telefona a Marco", "fai una chiamata a Luca" (non "come si chiama…", non "chiamami tra 10 minuti")
+  if ((m = /(?:^|[^\p{L}])(?<!(?:si|ti|mi|ci|lo|la) )(?:chiama|telefona(?: a| ad)?|fai (?:una )?(?:chiamata|telefonata) (?:a|ad)|chiamare|videochiama)\s+(?!tra\b|fra\b|dopo\b|più tardi\b|questa\b|questo\b)(.+)$/u.exec(t))) {
+    const who = m[1].replace(/[?!.…]+$/, '').replace(/\b(?:subito|adesso|ora|per favore|grazie)\b/g, ' ').replace(/^(?:il numero |al numero |il |la |lo |mio |mia |a |ad |al |alla |allo )+/, '').replace(/\s+/g, ' ').trim();
+    if (who && who.split(' ').length <= 5) return { type: 'chiama', who };
+  }
   if ((m = /\b(?:annulla|cancella|elimina|togli|disattiva|ferma|stoppa)\s+(?:il\s+|la\s+|i\s+|le\s+|tutt[ie]\s+(?:i\s+|le\s+)?)?(timer|sveglia|sveglie|promemoria)\b/.exec(t))) return { type: 'annulla', what: m[1].startsWith('svegli') ? 'sveglia' : m[1] };
   const dur = () => { let s = 0, any = false; for (const [, n, u] of t.matchAll(new RegExp(NUMRX + String.raw`\s*(?:'|di\s+)?\s*(secondi|secondo|minuti|minuto|min|ore|ora)\b`, 'g'))) { const v = n === 'mezz' ? .5 : numOf(n); if (isNaN(v)) continue; any = true; s += /^s/.test(u) ? v : /^m/.test(u) ? v * 60 : v * 3600; } return any ? s : 0; };
   if (/\b(timer|conto alla rovescia|countdown)\b/.test(t) && !/\b(quanto manca|quanto tempo|a che punto)\b/.test(t)) {
@@ -3975,6 +3991,245 @@ const SP_RULE = () => spLinked() ? `SPOTIFY: sei collegato allo Spotify dell'ute
   `[spotify:volume|50] (o |+10 / |-10), [spotify:casuale|on/off], [spotify:ripeti|on/off], [spotify:info] (cosa sta suonando) e [spotify:metti|COSA] per far partire brani, artisti o playlist direttamente. ` +
   `Usali al posto di [musica:…] e conferma con poche parole.\n` : '';
 
+/* ---------- posizione, percorsi, traffico e viabilità ----------
+   "dove sono?", "quanto ci metto ad arrivare a Bologna?", "quanto dista il Duomo a piedi?", "com'è il traffico per andare al lavoro?",
+   "ci sono incidenti in zona?". La posizione viene dal GPS del telefono (permesso chiesto la prima volta).
+   - Con una chiave TomTom (gratuita: 2.500 percorsi al giorno), nell'app o nel server delle chiavi: tempi con il traffico in tempo reale,
+     ritardo, code, incidenti, lavori e strade chiuse sul percorso, e la viabilità intorno a te.
+   - Senza: tempo e distanza da OpenStreetMap (senza traffico) e, per il traffico, una ricerca online delle notizie sulla viabilità.
+   I risultati arrivano al modello insieme alla domanda; poi compare il pulsante per avviare la navigazione in Google Maps.
+   Il modello può chiederli con [posizione], [percorso:DESTINAZIONE|auto/piedi/bici/mezzi] e [traffico] (o [traffico:ZONA]). */
+const TT = 'https://api.tomtom.com';
+const ttKey = () => (S.ttKey || '').trim();
+const ttOn = () => hasKey('tomtom');
+const ttUrl = (path, q = {}) => { const u = new URL(TT + path); for (const [k, v] of Object.entries(q)) if (v !== '' && v != null) u.searchParams.set(k, v); if (ttKey()) u.searchParams.set('key', ttKey()); return u.toString(); };
+async function ttGet(path, q) {
+  const r = await fetch(ttUrl(path, q), { signal: AbortSignal.timeout?.(9000) });
+  if (!r.ok) { let m = ''; try { const d = await r.json(); m = d.detailedError?.message || d.error?.description || d.errorText || d.error || ''; } catch {} throw new Error(`TomTom ${r.status}${m ? ': ' + String(m).slice(0, 120) : ''}`); }
+  bump('tomtom (traffico)', 'richieste');
+  return r.json();
+}
+// posizione precisa e recente (per i percorsi serve meglio di quella del meteo)
+function getPosFresh() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('il GPS non è disponibile in questo browser'));
+    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(e.code === 1 ? 'permesso della posizione negato (attivalo nelle impostazioni del browser)' : 'posizione GPS non trovata')),
+      { enableHighAccuracy: true, timeout: 9000, maximumAge: 20000 });
+  });
+}
+async function whereAmI() {
+  const c = await getPosFresh();
+  const lat = +c.latitude.toFixed(5), lon = +c.longitude.toFixed(5);
+  let addr = '';
+  try {
+    if (ttOn()) { const d = await ttGet(`/search/2/reverseGeocode/${lat},${lon}.json`, { language: 'it-IT' }); addr = d.addresses?.[0]?.address?.freeformAddress || ''; }
+    if (!addr) { const r = await netFetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&accept-language=it&lat=${lat}&lon=${lon}`, { signal: AbortSignal.timeout?.(6000) }); const d = await r.json(); const a = d.address || {};
+      addr = [[a.road, a.house_number].filter(Boolean).join(' '), a.city || a.town || a.village || a.municipality, a.county, a.state].filter(Boolean).join(', ') || d.display_name || ''; }
+  } catch (err) { warn('posizione', 'indirizzo non trovato', err.message); }
+  place = { lat: +lat.toFixed(3), lon: +lon.toFixed(3), city: place?.city || '', t: Date.now() }; store.set('kairos.place', place);
+  return { lat, lon, acc: Math.round(c.accuracy || 0), speed: c.speed != null && c.speed > .5 ? Math.round(c.speed * 3.6) : 0, addr };
+}
+// "casa", "lavoro" e gli indirizzi salvati
+function destAlias(d) {
+  const n = normName(d).replace(/^(?:a |al |alla |in |verso |fino a |la mia |il mio |mia |mio )+/, '');
+  if (/^(?:casa|casa mia|a casa)$/.test(n) && S.homeAddr) return S.homeAddr;
+  if (/^(?:lavoro|ufficio|al lavoro|in ufficio)$/.test(n) && S.workAddr) return S.workAddr;
+  return d;
+}
+async function geocode(q, near) {
+  q = destAlias(q);
+  if (ttOn()) {
+    const d = await ttGet(`/search/2/search/${enc(q)}.json`, { limit: 1, language: 'it-IT', lat: near?.lat, lon: near?.lon, typeahead: 'false' });
+    const r = d.results?.[0];
+    if (r) return { lat: r.position.lat, lon: r.position.lon, name: [r.poi?.name, r.address?.freeformAddress].filter(Boolean).join(', ') };
+  }
+  const r = await netFetch(`https://photon.komoot.io/api/?limit=1&q=${enc(q)}` + (near ? `&lat=${near.lat}&lon=${near.lon}` : ''), { signal: AbortSignal.timeout?.(7000) });
+  const d = await r.json(), f = d.features?.[0];
+  if (!f) return null;
+  const p = f.properties || {};
+  return { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], name: [p.name, [p.street, p.housenumber].filter(Boolean).join(' '), p.city || p.county, p.country !== 'Italia' && p.country !== 'Italy' ? p.country : ''].filter(Boolean).filter((v, i, a) => a.indexOf(v) === i).join(', ') };
+}
+const fmtMin = (s) => { const m = Math.round(s / 60); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60 ? (m % 60) + ' min' : ''}`.trim(); };
+const fmtKm = (m) => m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(m < 20000 ? 1 : 0).replace('.', ',')} km`;
+const MODE_TT = { auto: 'car', piedi: 'pedestrian', bici: 'bicycle' }, MODE_OSRM = { auto: 'routed-car/route/v1/driving', piedi: 'routed-foot/route/v1/foot', bici: 'routed-bike/route/v1/bike' };
+const MODE_GM = { auto: 'driving', piedi: 'walking', bici: 'bicycling', mezzi: 'transit' }, MODE_IT = { auto: 'in auto', piedi: 'a piedi', bici: 'in bici', mezzi: 'con i mezzi' };
+const TRAFFIC_CAT = { JAM: 'coda', ROAD_WORK: 'lavori', ROAD_CLOSURE: 'strada chiusa', OTHER: 'rallentamento' };
+const ICON_CAT = { 1: 'incidente', 2: 'nebbia', 3: 'condizioni pericolose', 4: 'pioggia', 5: 'ghiaccio', 6: 'coda', 7: 'corsia chiusa', 8: 'strada chiusa', 9: 'lavori', 10: 'vento', 11: 'allagamento', 14: 'veicolo in panne' };
+function mapsDir(dest, mode, from) {
+  const q = `https://www.google.com/maps/dir/?api=1&destination=${enc(dest.lat ? dest.lat + ',' + dest.lon : dest)}&travelmode=${MODE_GM[mode] || 'driving'}` + (from ? `&origin=${from.lat},${from.lon}` : '');
+  return q;
+}
+async function routeCtx(destQ, mode = 'auto') {
+  const me = await whereAmI();
+  const dest = await geocode(destQ, me);
+  if (!dest) return `(Non ho trovato "${destQ}" sulla mappa: chiedi all'utente di essere più preciso, per esempio con la città.)`;
+  const from = `Partenza: posizione GPS attuale dell'utente${me.addr ? ' (' + me.addr + ')' : ''}. Arrivo: ${dest.name}.`;
+  routeCtx.last = { dest, mode, me };
+  if (mode === 'mezzi') return `(${from} I tempi con i mezzi pubblici non li posso calcolare: di' all'utente che gli apri Google Maps con il percorso con i mezzi.)`;
+  if (ttOn()) {
+    const d = await ttGet(`/routing/1/calculateRoute/${me.lat},${me.lon}:${dest.lat},${dest.lon}/json`, { travelMode: MODE_TT[mode] || 'car', traffic: mode === 'auto' ? 'true' : 'false',
+      routeType: 'fastest', computeTravelTimeFor: 'all', sectionType: 'traffic', instructionsType: 'text', language: 'it-IT', maxAlternatives: 0 });
+    const rt = d.routes?.[0]; if (!rt) throw new Error('percorso non trovato');
+    const s = rt.summary, arr = new Date(s.arrivalTime || Date.now() + s.travelTimeInSeconds * 1000);
+    const ins = rt.guidance?.instructions || [];
+    const roadAt = (pi) => { let r = ''; for (const x of ins) { if (x.pointIndex > pi) break; r = (x.roadNumbers || [])[0] || x.street || r; } return r; };
+    const roads = [...new Set(ins.flatMap(x => x.roadNumbers?.length ? x.roadNumbers.slice(0, 1) : []).filter(Boolean))].slice(0, 5);
+    const probs = (rt.sections || []).filter(x => x.sectionType === 'TRAFFIC').sort((a, b) => (b.delayInSeconds || 0) - (a.delayInSeconds || 0)).slice(0, 5)
+      .map(x => `${TRAFFIC_CAT[x.simpleCategory] || 'rallentamento'}${roadAt(x.startPointIndex) ? ' su ' + roadAt(x.startPointIndex) : ''}${x.delayInSeconds > 30 ? ` (+${fmtMin(x.delayInSeconds)})` : ''}`);
+    const delay = s.trafficDelayInSeconds || 0, free = s.noTrafficTravelTimeInSeconds;
+    return `(Percorso calcolato adesso con il traffico in tempo reale (TomTom). ${from} ${MODE_IT[mode]}: ${fmtMin(s.travelTimeInSeconds)} per ${fmtKm(s.lengthInMeters)}, arrivo previsto alle ${fmtTime(arr)}` +
+      (mode === 'auto' ? (delay > 60 ? `, di cui ${fmtMin(delay)} di ritardo per il traffico` : ', traffico scorrevole') + (free ? ` (senza traffico ${fmtMin(free)})` : '') : '') + '.' +
+      (roads.length ? ` Strade principali: ${roads.join(', ')}.` : '') + (probs.length ? ` Problemi sul percorso: ${probs.join('; ')}.` : mode === 'auto' ? ' Nessun problema segnalato sul percorso.' : '') +
+      ' Rispondi in breve con tempo, orario di arrivo e traffico; l\'app mostra il pulsante per avviare la navigazione.)';
+  }
+  const r = await netFetch(`https://routing.openstreetmap.de/${MODE_OSRM[mode] || MODE_OSRM.auto}/${me.lon},${me.lat};${dest.lon},${dest.lat}?overview=false`, { signal: AbortSignal.timeout?.(9000) });
+  const d = await r.json(), rt = d.routes?.[0];
+  if (!rt) throw new Error('percorso non trovato');
+  return `(Percorso calcolato adesso con OpenStreetMap, SENZA dati sul traffico. ${from} ${MODE_IT[mode]}: circa ${fmtMin(rt.duration)} per ${fmtKm(rt.distance)}, arrivo verso le ${fmtTime(new Date(Date.now() + rt.duration * 1000))}. ` +
+    `${mode === 'auto' ? 'Di\' che è il tempo senza traffico e che in Google Maps (pulsante sullo schermo) vede il traffico in tempo reale; per avere il traffico qui può aggiungere una chiave TomTom gratuita in Impostazioni → Assistente. ' : ''}Rispondi in breve.)`;
+}
+async function trafficCtx(zone) {
+  let c;
+  if (zone) { const g = await geocode(zone, place); if (!g) return `(Non ho trovato la zona "${zone}".)`; c = { lat: g.lat, lon: g.lon, addr: g.name }; }
+  else c = await whereAmI();
+  if (ttOn()) {
+    const dl = .12, bbox = [c.lon - dl * 1.4, c.lat - dl, c.lon + dl * 1.4, c.lat + dl].map(x => x.toFixed(4)).join(',');
+    const d = await ttGet('/traffic/services/5/incidentDetails', { bbox, language: 'it-IT', timeValidityFilter: 'present',
+      fields: '{incidents{properties{iconCategory,magnitudeOfDelay,events{description},from,to,length,delay,roadNumbers}}}' });
+    const inc = (d.incidents || []).map(x => x.properties).filter(p => p && (p.magnitudeOfDelay >= 1 || [1, 8].includes(p.iconCategory)))
+      .sort((a, b) => (b.magnitudeOfDelay || 0) - (a.magnitudeOfDelay || 0) || (b.delay || 0) - (a.delay || 0)).slice(0, 8)
+      .map(p => `${p.events?.[0]?.description || ICON_CAT[p.iconCategory] || 'problema'}${p.roadNumbers?.length ? ' su ' + p.roadNumbers[0] : ''}${p.from ? ` da ${p.from}` : ''}${p.to ? ` a ${p.to}` : ''}${p.delay > 30 ? ` (+${fmtMin(p.delay)})` : ''}`);
+    return `(Viabilità adesso nel raggio di circa 13 km da ${c.addr || 'la posizione dell\'utente'} (TomTom, tempo reale): ${inc.length ? inc.join('; ') : 'nessuna coda, incidente o chiusura importante segnalata'}. Rispondi in breve, solo le cose più importanti.)`;
+  }
+  const city = (c.addr || '').split(',').slice(-3, -1).join(' ').trim() || c.addr || 'zona';
+  const r = await research(`traffico viabilità ${city} oggi incidenti code`);
+  return `(Non ho dati sul traffico in tempo reale (manca la chiave TomTom): ho cercato le notizie sulla viabilità di ${city}.\n${r.text}\nRiassumi in breve solo le notizie di oggi, e di' che in Google Maps vede il traffico in tempo reale.)`;
+}
+// "quanto ci metto ad arrivare a Bologna in macchina?" → { dest: 'Bologna', mode: 'auto' }
+const WHERE_RX = /\b(?:dove (?:sono|mi trovo|siamo|ci troviamo)(?: adesso| ora| in questo momento)?\??$|(?:qual è|dimmi|mandami|condividi) la mia posizione|in che (?:via|strada|città|paese|zona|posto) (?:sono|siamo|mi trovo|ci troviamo)|che (?:via|strada) è questa|posizione gps|le mie coordinate)/;
+const ROUTE_RX = /\b(?:quanto (?:ci )?(?:metto|mettiamo|tempo ci (?:vuole|metto|metterò|mettiamo)|ci vuole|ci vorrà|manca|dista|è lontan[oa])|quanti (?:km|chilometri|minuti) (?:ci sono|mancano|ci vogliono)|come (?:arrivo|ci arrivo|si arriva|faccio ad arrivare|vado)|che strada (?:faccio|devo fare|prendo|mi conviene)|tempo di percorrenza|(?:com'è|come è|c'è) (?:il )?traffico (?:per|verso|fino a|sulla strada per|per andare))\s+(.+)$/;
+const TRAFFIC_RX = /\b(?:(?:com'è|come è|com'è messo|c'è|c'è molto|ci sono|situazione del|notizie sul|info sul) (?:il )?traffico|traffico (?:in zona|qui|adesso|oggi|intorno)|(?:ci sono|c'è) (?:incidenti|code|coda|rallentamenti|cantieri|strade chiuse)|viabilit[aà])(?=\s|$)(?:\s+(?:a|in|su|sulla|sull'|nel|nella|per)\s+(.+))?/;
+function detectGeo(text) {
+  let t = cmdText(text).replace(/[?!.…]+$/, '').trim();
+  if (WHERE_RX.test(t)) return { type: 'posizione' };
+  let m = ROUTE_RX.exec(t);
+  if (m) {
+    let d = ' ' + m[1] + ' ', mode = 'auto';
+    if (/\ba piedi\b|\bcamminando\b/.test(d)) mode = 'piedi'; else if (/\bin bici(?:cletta)?\b/.test(d)) mode = 'bici'; else if (/\bcon i mezzi\b|\bin (?:autobus|treno|metro|tram)\b|\bcon (?:l'autobus|il treno|la metro)\b/.test(d)) mode = 'mezzi';
+    d = d.replace(/\b(?:a piedi|camminando|in bici(?:cletta)?|con i mezzi(?: pubblici)?|in (?:autobus|treno|metro|tram|macchina|auto|moto)|con (?:la macchina|l'auto|la moto|l'autobus|il treno|la metro)|con (?:il|questo) traffico|adesso|ora|oggi|da qui|partendo da qui|da dove sono)\b/g, ' ').replace(/\s+/g, ' ').trim();
+    for (let k = 0; k < 3; k++) d = d.replace(/^(?:ad |a |per |fino |da )?(?:arrivare|andare|raggiungere|tornare|arrivarci|andarci|rientrare)\s*/, '').replace(/^(?:a|ad|al|alla|allo|all'|alle|ai|agli|in|fino a|fino al|fino alla|per|verso|da qui a|da qui al|da qui alla|nel|nella)\s+/, '').replace(/^all'/, '').trim();
+    if (d && d.length > 1 && !/^(?:lì|la|là|qui|ci|che)$/.test(d)) return { type: 'percorso', dest: d.slice(0, 80), mode };
+  }
+  m = TRAFFIC_RX.exec(t);
+  if (m) { const z = (m[1] || '').trim(); return { type: 'traffico', zone: /^(?:zona|questa zona|giro|città|qui|questa città|strada|tangenziale)$/.test(z) ? '' : z }; }
+  return null;
+}
+async function geoCtx(g) {
+  try {
+    if (g.type === 'posizione') {
+      const me = await whereAmI();
+      routeCtx.last = { here: me };
+      return `(Posizione GPS attuale dell'utente: ${me.addr || 'indirizzo non trovato'} — coordinate ${me.lat}, ${me.lon} (precisione circa ${me.acc} m)${me.speed ? `, si sta muovendo a circa ${me.speed} km/h` : ''}. Rispondi in breve con l'indirizzo, non leggere le coordinate se non te le chiede.)`;
+    }
+    if (g.type === 'percorso') return await routeCtx(g.dest, g.mode || 'auto');
+    if (g.type === 'traffico') return await trafficCtx(g.zone);
+  } catch (err) { warn('posizione', 'non riuscito', err.message); return `(Non sono riuscito a ${g.type === 'posizione' ? 'leggere la posizione' : g.type === 'percorso' ? 'calcolare il percorso' : 'leggere il traffico'}: ${err.message}. Dillo all'utente in breve.)`; }
+  return '';
+}
+// dopo la risposta: pulsante per avviare la navigazione o aprire la posizione in Maps
+function geoCard() {
+  const L = routeCtx.last; routeCtx.last = null;
+  if (!L) return;
+  if (L.here) return launchCard({ label: 'Google Maps', title: `📍 ${L.here.addr || L.here.lat + ', ' + L.here.lon}`, web: `https://www.google.com/maps/search/?api=1&query=${L.here.lat},${L.here.lon}` });
+  const d = L.dest, nav = PLAT === 'and' && L.mode !== 'mezzi' ? `intent:q=${d.lat},${d.lon}&mode=${{ auto: 'd', piedi: 'w', bici: 'b' }[L.mode] || 'd'}#Intent;scheme=google.navigation;package=com.google.android.apps.maps;end` : PLAT === 'ios' ? `maps://?daddr=${d.lat},${d.lon}&dirflg=${{ auto: 'd', piedi: 'w', mezzi: 'r' }[L.mode] || 'd'}` : null;
+  const card = { label: 'navigatore', title: `🧭 ${d.name.slice(0, 60)} · ${MODE_IT[L.mode]}`, primary: nav, web: mapsDir(d, L.mode, L.me) };
+  if (L.mode === 'mezzi') return launchLinks({ ...card, label: 'Google Maps' });
+  launchCard({ ...card, keep: false });
+}
+const GEO_TAG = /^\[\s*(posizione|dove sono|gps|percorso|tragitto|quanto ci metto|traffico|viabilit[aà])\s*(?:[:=]\s*([^\]]*))?\]$/i;
+function geoOfTag(whole) {
+  const m = GEO_TAG.exec(whole); if (!m) return null;
+  const k = normName(m[1]), a = (m[2] || '').split('|').map(x => x.trim());
+  if (/^(posizione|dove sono|gps)$/.test(k)) return { type: 'posizione' };
+  if (/^(percorso|tragitto|quanto ci metto)$/.test(k)) { if (!a[0]) return null; const md = normName(a[1] || ''); return { type: 'percorso', dest: a[0], mode: /pied|walk/.test(md) ? 'piedi' : /bic|bike/.test(md) ? 'bici' : /mezz|bus|treno|transit/.test(md) ? 'mezzi' : 'auto' }; }
+  return { type: 'traffico', zone: a[0] || '' };
+}
+const GEO_RULE = () => `POSIZIONE E PERCORSI: conosci la posizione GPS dell'utente e puoi calcolare percorsi e traffico. Se te lo chiede scrivi solo il tag e una frase brevissima (es. "Controllo!"): ` +
+  `[posizione] per sapere dove si trova; [percorso:DESTINAZIONE|auto] (o |piedi, |bici, |mezzi) per tempo, distanza${ttOn() ? ', traffico e problemi sul percorso' : ''}; [traffico] (o [traffico:ZONA]) per code, incidenti e viabilità. ` +
+  `L'app ti manda i dati veri in un messaggio automatico: non inventare mai tempi o traffico. "Casa" e "lavoro" sono indirizzi salvati dall'utente.\n`;
+
+/* ---------- rubrica di Kairos: "chiama mamma" ----------
+   Una pagina web non può leggere la rubrica del telefono da sola: i contatti si importano una volta (Impostazioni → Assistente)
+   dalla rubrica di Android (si scelgono tutti insieme), da un file .vcf (anche da iPhone: Contatti → Esporta) o da Google Contatti.
+   Restano solo in questo browser e non vengono mai mandati al modello: Kairos cerca il nome qui e apre il telefono con il numero
+   (su Android si apre il tastierino già composto e basta toccare la cornetta: le app web non possono avviare la chiamata da sole). */
+let contacts = store.get('kairos.contacts', []);   // [{ n, tel: [{ v, t }], nick }]
+const saveContacts = (list, how) => {
+  const map = new Map(contacts.map(c => [normName(c.n), c]));
+  for (const c of list) { if (!c.n || !c.tel?.length) continue; const k = normName(c.n), o = map.get(k); if (o) { for (const t of c.tel) if (!o.tel.some(x => telOf(x.v) === telOf(t.v))) o.tel.push(t); if (c.nick) o.nick = c.nick; } else map.set(k, c); }
+  contacts = [...map.values()].sort((a, b) => a.n.localeCompare(b.n, 'it'));
+  store.set('kairos.contacts', contacts); contactsInfo();
+  toast(`📇 ${list.length} contatti importati ${how} (${contacts.length} in tutto).`);
+};
+function parseVcf(txt) {
+  const out = [];
+  for (const card of String(txt).replace(/\r?\n[ \t]/g, '').split(/BEGIN:VCARD/i).slice(1)) {
+    const c = { n: '', tel: [], nick: '' };
+    for (const line of card.split(/\r?\n/)) {
+      const m = /^(?:item\d+\.)?([A-Z-]+)((?:;[^:]*)?):(.*)$/i.exec(line); if (!m) continue;
+      const k = m[1].toUpperCase(), par = m[2].toUpperCase(), v = m[3].replace(/\\,/g, ',').replace(/\;/g, ';').trim();
+      if (k === 'FN') c.n = v;
+      else if (k === 'N' && !c.n) c.n = v.split(';').slice(0, 2).reverse().filter(Boolean).join(' ');
+      else if (k === 'NICKNAME') c.nick = v;
+      else if (k === 'TEL' && telOf(v)) c.tel.push({ v: v.replace(/^tel:/i, ''), t: /CELL|MOBILE|IPHONE/.test(par) ? 'cellulare' : /HOME/.test(par) ? 'casa' : /WORK/.test(par) ? 'lavoro' : '' });
+    }
+    if (c.n && c.tel.length) out.push(c);
+  }
+  return out;
+}
+async function importPicker() {
+  if (!navigator.contacts?.select) throw new Error('questo browser non apre la rubrica (funziona con Chrome su Android): usa il file .vcf');
+  const list = await navigator.contacts.select(['name', 'tel'], { multiple: true });
+  saveContacts(list.map(c => ({ n: (c.name || [])[0] || '', tel: (c.tel || []).map(v => ({ v, t: '' })) })), 'dalla rubrica');
+}
+async function importGoogle() {
+  if (!gcalOn()) throw new Error('inserisci prima il Client ID di Google qui sopra');
+  await loadGis();
+  const tok = await new Promise((res, rej) => google.accounts.oauth2.initTokenClient({ client_id: S.gClientId.trim(), scope: 'https://www.googleapis.com/auth/contacts.readonly',
+    callback: (r) => r.error ? rej(new Error(r.error)) : res(r.access_token), error_callback: (e) => rej(new Error(e?.message || 'annullato')) }).requestAccessToken());
+  const list = []; let page = '';
+  for (let i = 0; i < 10; i++) {
+    const r = await netFetch(`https://people.googleapis.com/v1/people/me/connections?personFields=names,nicknames,phoneNumbers&pageSize=1000${page ? '&pageToken=' + page : ''}`, { headers: { authorization: 'Bearer ' + tok } });
+    const d = await r.json(); if (!r.ok) throw new Error(d.error?.message || 'Google ' + r.status);
+    for (const p of d.connections || []) list.push({ n: p.names?.[0]?.displayName || '', nick: p.nicknames?.[0]?.value || '', tel: (p.phoneNumbers || []).map(x => ({ v: x.value, t: /mobile/i.test(x.type) ? 'cellulare' : x.formattedType || '' })) });
+    if (!(page = d.nextPageToken)) break;
+  }
+  saveContacts(list.filter(c => c.n && c.tel.length), 'da Google');
+}
+const lev = (a, b) => { if (Math.abs(a.length - b.length) > 2) return 9; const d = Array.from({ length: b.length + 1 }, (_, i) => i); for (let i = 1; i <= a.length; i++) { let p = d[0]; d[0] = i; for (let j = 1; j <= b.length; j++) { const t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, p + (a[i - 1] === b[j - 1] ? 0 : 1)); p = t; } } return d[b.length]; };
+// trova il contatto dal nome detto a voce (anche con piccoli errori di trascrizione): i migliori prima
+function findContact(who) {
+  const q = normName(who).replace(/^(?:il |la |lo |l |mio |mia |a |ad )+/, '').replace(/\b(?:sul cellulare|al cellulare|a casa|al lavoro|in ufficio)$/, '').trim();
+  if (!q || !contacts.length) return [];
+  const qw = q.split(' ');
+  const score = (c) => {
+    const n = normName(c.n), nk = normName(c.nick || ''), w = n.split(' ');
+    if (n === q || nk === q) return 100;
+    if (qw.every(x => w.includes(x))) return 90 - w.length;
+    if (w[0] === qw[0] && qw.length === 1) return 80 - w.length;
+    if (qw.every(x => w.some(y => y.startsWith(x) && x.length >= 3))) return 70;
+    if (qw.every(x => w.some(y => x.length >= 4 && lev(x, y) <= 1))) return 60;
+    if (q.length >= 4 && n.includes(q)) return 50;
+    return 0;
+  };
+  const r = contacts.map(c => [score(c), c]).filter(x => x[0] > 0).sort((a, b) => b[0] - a[0]);
+  return r.length ? r.filter(x => x[0] === r[0][0]).map(x => x[1]).slice(0, 4) : [];
+}
+const bestTel = (c, pref) => (c.tel.find(t => pref && t.t === pref) || c.tel.find(t => t.t === 'cellulare') || c.tel[0]).v;
+function contactsInfo() {
+  const o = $('contactsOut'); if (!o) return;
+  o.textContent = contacts.length ? `${contacts.length} contatti in Kairos (solo in questo browser, mai mandati al modello). Di' "chiama Marco", "telefona alla mamma", "scrivi a Giulia su WhatsApp…".` : 'Nessun contatto importato: "chiama mamma" funziona dopo averli importati (una volta sola).';
+}
 function musicErr(msg) { return llmErr(msg, 'music'); }
 async function recordMusic(secs) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw musicErr('Questo browser non permette di registrare l\'audio.');
@@ -4212,7 +4467,9 @@ async function send(text, opts = {}) {
   // timer, sveglie, torcia…: riconosciuti anche senza il modello (vincono su "apri l'orologio")
   const wantPhone = wantMusic || wantCam || opts.internal ? null : detectPhone(text);
   const wantOpen = wantMusic || wantCam || wantPhone || opts.internal ? null : detectPlay(text) || detectOpen(text);
-  const phoneReqs = [], spReqs = [];
+  const phoneReqs = [], spReqs = [], geoReqs = [];
+  // "dove sono?", "quanto ci metto ad arrivare a…", "com'è il traffico?"
+  const wantGeo = !opts.internal && !wantMusic && !wantCam ? detectGeo(text) : null;
   let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
   const step = opts.agentStep || 0;
   const wantImg = wantCam || wantMusic || wantOpen || wantPhone ? null : detectImage(text), wantAct = wantImg || wantOpen || wantPhone ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
@@ -4324,6 +4581,16 @@ async function send(text, opts = {}) {
       }
     } catch (err) { if (!alive()) return; warn('sistema', 'informazioni non disponibili', err.message); }
   }
+  // posizione, percorso e traffico: dati veri insieme alla domanda
+  let geoDone = false;
+  if (opts.geo || wantGeo) {
+    const g = opts.geo || wantGeo;
+    toast(g.type === 'posizione' ? '📍 Leggo la posizione…' : g.type === 'percorso' ? `🧭 Calcolo il percorso per ${g.dest}…` : '🚦 Controllo il traffico…');
+    const note = (await withTimeout(geoCtx(g), 20000)) || '(La posizione o il percorso non sono arrivati in tempo: dillo all\'utente.)';
+    if (!alive()) return;
+    const u = history[history.length - 1]; if (u?.role === 'user') u.content += '\n' + note;
+    geoDone = true; dbg('posizione', 'dati aggiunti', note.slice(0, 240));
+  }
   // "cosa ho domani?": gli appuntamenti del calendario Google arrivano insieme alla domanda
   let agendaDone = false;
   if (opts.agenda || (!opts.internal && !wantMusic && !wantCam && AGENDA_RX.test(text))) {
@@ -4348,7 +4615,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = llmMeta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : s.spotify ? spReqs.push(s.spotify) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : s.spotify ? spReqs.push(s.spotify) : s.geo ? geoReqs.push(s.geo) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -4482,6 +4749,7 @@ async function send(text, opts = {}) {
   if (wantPhone && !phoneAll.some(p => p.type === wantPhone.type)) phoneAll.unshift(wantPhone);
   for (const p of phoneAll) { dbg('telefono', 'eseguo', p); try { await runPhone(p); } catch (err) { warn('telefono', 'comando non riuscito', err.message); } }
   const agendaReq = phoneReqs.find(p => p.type === 'agenda');
+  if (geoDone) geoCard();   // pulsante per avviare la navigazione
   dbg('turno', `fine turno (${ms()} ms)`);
   if (photo) hideThumb(5000);
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
@@ -4489,7 +4757,7 @@ async function send(text, opts = {}) {
   if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
   // il modello ha promesso di cercare senza il tag, o la ricerca web di Claude si è fermata a metà (pause_turn):
   // cerchiamo noi con la domanda dell'utente, invece di lasciarlo "in attesa" per sempre
-  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !spReqs.length && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
+  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !spReqs.length && !wantGeo && !geoReqs.length && !geoDone && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
     wantSearch = llmMeta.searchQ || lastUserQuestion() || text;
     dbg('agente', llmMeta.finish === 'pause_turn' ? 'ricerca di Claude in pausa: continuo io' : 'il modello ha promesso di cercare senza il tag: cerco io', wantSearch);
   }
@@ -4503,6 +4771,11 @@ async function send(text, opts = {}) {
     if (!alive()) return;
     if (r.failed) toast('La ricerca online non è riuscita: ' + (searchSrv === false ? 'aggiorna il server delle chiavi' : 'riprovo a rispondere senza'));
     send('Ecco cosa ho trovato cercando online.', { internal: true, agentStep: step + 1, searchRes: r });
+    return;
+  }
+  // il modello vuole posizione, percorso o traffico ([posizione], [percorso:…], [traffico]): glieli mandiamo in un turno automatico
+  if (geoReqs.length && !geoDone && step < AGENT_MAX) {
+    send('Ecco i dati di posizione e percorso: rispondi alla mia domanda di prima.', { internal: true, agentStep: step + 1, geo: geoReqs[0] });
     return;
   }
   // il modello vuole leggere l'agenda ([agenda:…]): gliela mandiamo in un turno automatico
@@ -4561,7 +4834,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
@@ -4578,7 +4851,7 @@ function fillForm() {
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
   renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; $('brBox').hidden = !!CLOUD[S.engine];
-  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); gcalInfo(); spInfo();
+  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); gcalInfo(); spInfo(); contactsInfo();
   // chiavi fornite dal server: i campi lo dicono (e restano vuoti: la chiave non arriva mai qui)
   const srv = '(dal server delle chiavi)';
   f.key.placeholder = proxyHas(svcOf(llmBase())) ? srv : (PRESETS[S.preset].ph || '');
@@ -4627,6 +4900,14 @@ $('btnSp')?.addEventListener('click', async () => {
 $('btnSpOff')?.addEventListener('click', () => { sp.tok = null; store.set('kairos.sptok', null); spInfo(); toast('Spotify scollegato.'); });
 f.spClientId?.addEventListener('change', spInfo);
 spReturn();
+const contactsBusy = (fn) => async () => { try { await fn(); } catch (err) { if (err.name !== 'AbortError') toast('Contatti: ' + err.message); } };
+$('btnContactsPick')?.addEventListener('click', contactsBusy(importPicker));
+$('btnContactsGoogle')?.addEventListener('click', contactsBusy(async () => { S.gClientId = f.gClientId.value.trim(); save(); await importGoogle(); }));
+$('btnContactsVcf')?.addEventListener('click', () => $('contactsFile').click());
+$('contactsFile')?.addEventListener('change', contactsBusy(async () => { const fl = $('contactsFile').files?.[0]; if (!fl) return; const list = parseVcf(await fl.text()); $('contactsFile').value = '';
+  if (!list.length) throw new Error('nel file non ci sono contatti con un numero'); saveContacts(list, 'dal file'); }));
+$('btnContactsClear')?.addEventListener('click', () => { contacts = []; store.set('kairos.contacts', []); contactsInfo(); toast('Contatti cancellati da Kairos.'); });
+if (!navigator.contacts?.select && $('btnContactsPick')) $('btnContactsPick').hidden = true;
 $('btnClockTest')?.addEventListener('click', () => { ensureAudio(); clockAdd('promemoria', Date.now() + 5000, 'prova della suoneria'); toast('Suona tra 5 secondi…'); });
 $('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();

@@ -97,6 +97,7 @@ body{
 .settings-body{overflow-y:auto;flex:1;padding-right:4px;user-select:text}
 section{border:1px solid var(--line);border-radius:18px;padding:14px;margin:12px 0;background:rgba(255,255,255,.03)}
 h3{margin:0 0 10px;font-size:15px;color:var(--glow);font-weight:600}
+h4{margin:14px 0 6px;font-size:14px;color:var(--ink);font-weight:600}
 label{display:block;font-size:14px;color:var(--muted);margin:10px 0}
 label.check{display:flex;gap:10px;align-items:center;color:var(--ink)}
 label.check input{width:20px;height:20px;accent-color:var(--glow)}
