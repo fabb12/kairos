@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '24', APP_DATE = '5 dicembre 2026', APP_NEWS = 'fotocamera posteriore di default, frontale solo quando la domanda riguarda te (emozioni, aspetto)';
+const APP_VERSION = '25', APP_DATE = '5 dicembre 2026', APP_NEWS = 'aggiornamenti più sicuri; fotocamera posteriore di default, frontale solo quando la domanda riguarda te (emozioni, aspetto)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -3130,6 +3130,8 @@ const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
+// un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
+for (const k in f) if (!f[k]) { warn('impostazioni', 'campo mancante', k); delete f[k]; }
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
   for (const k in f) { const n = f[k]; if (n.type === 'checkbox') n.checked = !!S[k]; else n.value = S[k] ?? ''; }
