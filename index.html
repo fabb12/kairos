@@ -309,6 +309,39 @@
       <p class="hint" id="lipCalOut">Fa qualche clic e dice una parola, e con il microfono misura quanto ritardo hanno davvero le casse o le cuffie (il telefono spesso lo dichiara sbagliato, soprattutto con il Bluetooth). Tieni il volume alto, in un posto tranquillo. Rifallo se cambi cuffie o casse.</p>
     </section>
 
+    <section id="tlSection">
+      <h3>Osservazione (foto a intervalli)</h3>
+      <p class="hint">Lascia il telefono fermo in un punto (appoggiato o su un supporto) e Kairos scatta da solo una foto a intervalli regolari, confrontandola con la precedente per misurare cosa è cambiato e dove. Alla fine chiedigli "cosa è successo?": guarda le foto in ordine di tempo, studia le differenze e ti racconta cosa è successo, con gli orari. A voce: "osserva ogni 5 minuti", "fai una foto ogni ora", "ferma l'osservazione", "cosa è successo mentre ero via?", "cancella le foto dell'osservazione".</p>
+      <label>Una foto
+        <select id="sTlEvery">
+          <option value="1">Ogni minuto</option>
+          <option value="2">Ogni 2 minuti</option>
+          <option value="5">Ogni 5 minuti</option>
+          <option value="60">Ogni ora</option>
+          <option value="180">Ogni 3 ore</option>
+          <option value="300">Ogni 5 ore</option>
+        </select>
+      </label>
+      <label>Fotocamera
+        <select id="sTlCam">
+          <option value="environment">Posteriore (guarda la stanza davanti al telefono)</option>
+          <option value="user">Frontale (guarda dal lato dello schermo)</option>
+        </select>
+      </label>
+      <label>Foto conservate al massimo
+        <select id="sTlMax">
+          <option value="24">24</option>
+          <option value="48">48</option>
+          <option value="96">96</option>
+          <option value="200">200</option>
+        </select>
+      </label>
+      <span class="row tl-row"><button type="button" class="ghost" id="btnTlStart">● Avvia l'osservazione</button><button type="button" class="ghost small" id="btnTlAsk">Cosa è successo?</button><button type="button" class="ghost small" id="btnTlClear">Cancella foto</button></span>
+      <p class="hint" id="tlOut"></p>
+      <div class="tl-strip" id="tlStrip"></div>
+      <p class="hint">La fotocamera si accende solo per lo scatto (circa 2 secondi) e le foto restano solo in questo browser. Tieni Kairos aperto in primo piano e il telefono in carica: con l'app in secondo piano o lo schermo bloccato il browser non permette di scattare (la foto mancata viene fatta appena torni). Se il telefono viene mosso, le foto lo segnalano. Quando le foto superano il massimo, vengono tolte quelle dove non era cambiato niente. Per l'analisi al modello arrivano fino a 10 foto (la prima, l'ultima e quelle prima e dopo i cambiamenti più grandi): serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
+    </section>
+
     <section>
       <h3>Assistente del telefono</h3>
       <p class="hint">Chiedigli "metti un timer di 10 minuti per la pasta", "svegliami domani alle 7", "ricordami tra un'ora di chiamare Luca", "aggiungi dentista giovedì alle 15", "cosa ho domani?", "chiama mamma", "scrivi a Giulia su WhatsApp che arrivo", "portami in Piazza Duomo", "accendi la torcia", "accendi il Wi-Fi". Di' "annulla il timer" per toglierlo e "basta" o "rimanda di 5 minuti" quando suona.</p>
@@ -386,6 +419,7 @@
 <div class="scrim" id="scrim"></div>
 <div class="fs-hint" id="fsHint">Tocca per parlare · doppio tocco per i comandi</div>
 <div class="toast" id="toast" role="status"></div>
+<button type="button" class="tl-badge" id="tlBadge" hidden aria-label="Osservazione in corso: apri le impostazioni">◉ <b>Osservo</b> · <span></span></button>
 <div class="cam-view" id="camView" hidden><video id="camVideo" playsinline muted autoplay></video><div class="cam-flash" id="camFlash"></div><p class="cam-label">Sto guardando…</p></div>
 <img class="cam-thumb" id="camThumb" alt="Foto scattata" hidden>
 <div class="img-view" id="imgView" hidden><img id="imgViewImg" alt=""><small id="imgCredit"></small></div>
