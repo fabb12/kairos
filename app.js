@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '29', APP_DATE = '5 dicembre 2026', APP_NEWS = 'agente di ricerca online con qualsiasi modello ("cerca online…"); "cancella la memoria" a voce; labbra sincronizzate; conosce il dispositivo';
+const APP_VERSION = '30', APP_DATE = '5 dicembre 2026', APP_NEWS = 'le emozioni si sentono nella voce: ride, sospira, sbuffa, piange; tono e velocità seguono l\'emozione; agente di ricerca online; "cancella la memoria"';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1249,11 +1249,15 @@ function systemPrompt() {
     `- MAI felice, divertito o entusiasta su una frase che critica, prende in giro o offende.\n` +
     `- Se il tono cambia a metà risposta, cambia tag (es. "[emo:empatico:0.6] Capisco, è una bella domanda. [emo:sarcastico:0.8] Peccato che la risposta fosse nella domanda.").\n` +
     (P.tones ? `- ${P.tones}\n` : '') +
+    `VOCE (le emozioni si devono anche SENTIRE): puoi mettere nel testo dei suoni che la tua voce fa davvero: [ride] (risata), [risatina], [sospira], [sbuffa], ` +
+    `[piange], [sorpresa] (sussulto), [schiarisce] (schiarirsi la voce), [sbadiglia], nel punto esatto in cui li fai. Usali quando l'emozione è vera e forte, non in ogni frase: ` +
+    `[ride] quando qualcosa ti fa davvero ridere, [sospira] per rassegnazione o sollievo, [sbuffa] per fastidio o sarcasmo, [piange] se sei commosso o disperato. ` +
+    `Esempio: "[emo:divertito:0.9] [ride] Questa è bellissima! [emo:sarcastico:0.7] [sbuffa] Certo, come no."\n` +
     `- Se l'utente ti chiede una faccia o un'emozione ("fai la faccia arrabbiata", "sii triste"), usa quel tag con intensità alta in tutta la risposta, anche se non è nel tuo carattere.\n` +
     `AZIONI: hai un corpo virtuale e il tuo volto le recita davvero. Se l'utente ti chiede di fare qualcosa di fisico, NON dire mai che non puoi perché sei un robot: ` +
     `rispondi a tono con il tuo carattere e metti il tag [azione:NOME] nel punto in cui lo fai. NOME è uno tra: ${Object.keys(ACTIONS).join(', ')}. ` +
     `Esempi: "vai a letto" → [emo:assonnato:0.8] Finalmente, buonanotte! [azione:dormi]; "spegniti" → [azione:spegniti]; "urla" → [azione:urla] [emo:furioso:1] AAAAH!; ` +
-    `"vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
+    `"ridi" → [azione:ridi] [ride] Che ridere!; "piangi" → [azione:piangi] [piange] Che tristezza…; "vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
     `VISTA: hai una fotocamera. Quando l'utente ti chiede cosa vedi, l'app scatta una foto e te la allega al messaggio: è ciò che vedi in questo momento. ` +
     `Descrivi quello che vedi in modo naturale, nel tuo carattere e con poche frasi (persone, oggetti, colori, testo leggibile), rispondendo a ciò che ha chiesto. ` +
     `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera posteriore e ti manda la foto. ` +
@@ -1689,7 +1693,7 @@ function makeSegmenter(emit) {
   const TAG = new RegExp('^' + TAG_SRC, 'i');
   let buf = '', emo = null, inten = 1, count = 0, actions = 0;
   const out = (txt) => {
-    const clean = txt.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim();
+    const clean = markSounds(txt).replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim();
     if (!clean || !/[\p{L}\p{N}]/u.test(clean)) return;
     emit(toneCheck(emo, emo ? inten : .7, clean)); count++;
   };
@@ -1703,6 +1707,8 @@ function makeSegmenter(emit) {
         const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
         const cm = CAM_TAG.exec(whole);
         if (cm) { emit({ look: camOfTag(cm[1]) }); actions++; buf = buf.slice(close + 1); continue; }
+        const snd = soundOf(whole);
+        if (snd) { buf = MK(snd) + ' ' + buf.slice(close + 1); continue; }   // suono nella voce: resta attaccato alla frase che segue
         const sm = SEARCH_TAG.exec(whole);
         if (sm) { emit({ search: sm[1].trim().slice(0, 120) }); actions++; buf = buf.slice(close + 1); continue; }
         if (SYS_TAG.test(whole)) { emit({ sys: true }); actions++; buf = buf.slice(close + 1); continue; }
@@ -1739,6 +1745,69 @@ function makeSegmenter(emit) {
   return { feed(t) { buf += t; pump(false); }, flush() { pump(true); }, get count() { return count; }, get actions() { return actions; } };
 }
 
+/* ---------- emozioni nella voce ----------
+   Il modello mette nel testo dei suoni non verbali ([ride], [sospira], [sbuffa]…) e ogni motore li rende a modo suo:
+   - Cartesia Sonic-3: risata vera ([laughter]); gli altri suoni come interiezioni pronunciate
+   - ElevenLabs v3: tag audio veri ([laughs], [sighs], [crying], [gasps]…)
+   - ElevenLabs Flash/Multilingual e voce del dispositivo: interiezioni ("Ah ah ah!", "Pff!", "Ahh…")
+   Anche le risate scritte dal modello ("ahahah") diventano una risata vera. In più tono, velocità e volume
+   cambiano con l'emozione della frase (voce del dispositivo e Cartesia) e il volto ride o piange insieme alla voce. */
+const SOUNDS = {
+  ride:       { txt: 'Ah ah ah!', el3: '[laughs]',          ca3: '[laughter]', face: 'ridi' },
+  risatina:   { txt: 'Eh eh.',    el3: '[chuckles]',        ca3: '[laughter]' },
+  sospira:    { txt: 'Ahh…',      el3: '[sighs]' },
+  sbuffa:     { txt: 'Pff!',      el3: '[exhales sharply]' },
+  piange:     { txt: 'Uh uh uh…', el3: '[crying]',          face: 'piangi' },
+  sorpresa:   { txt: 'Oh!',       el3: '[gasps]' },
+  schiarisce: { txt: 'Ehm.',      el3: '[clears throat]' },
+  sbadiglia:  { txt: 'Aaah…',     el3: '[yawns]',           yawn: true },
+  sussurra:   { txt: '',          el3: '[whispers]' }
+};
+const SOUND_ALIAS = { risata: 'ride', ridere: 'ride', ridi: 'ride', laugh: 'ride', laughs: 'ride', laughter: 'ride', ahah: 'ride', haha: 'ride', rido: 'ride',
+  ridacchia: 'risatina', chuckle: 'risatina', chuckles: 'risatina', sorriso: 'risatina', sospiro: 'sospira', sigh: 'sospira', sighs: 'sospira',
+  sbuffo: 'sbuffa', scoffs: 'sbuffa', pianto: 'piange', piangere: 'piange', singhiozzo: 'piange', singhiozza: 'piange', cry: 'piange', crying: 'piange', sobs: 'piange',
+  gasp: 'sorpresa', gasps: 'sorpresa', stupore: 'sorpresa', sussulto: 'sorpresa', ehm: 'schiarisce', tossisce: 'schiarisce', tosse: 'schiarisce',
+  sbadiglio: 'sbadiglia', yawn: 'sbadiglia', yawns: 'sbadiglia', sussurro: 'sussurra', whispers: 'sussurra', bisbiglia: 'sussurra' };
+const soundOf = (tag) => {
+  const m = /^\[\s*(?:suono\s*[:=]\s*)?([a-zà-ù]+)\s*\]$/i.exec(tag); if (!m) return null;
+  const k = m[1].toLowerCase(); return SOUNDS[k] ? k : SOUND_ALIAS[k] || null;
+};
+const MK = (n) => '' + n + '', MK_RX = /(\w+)/g;
+// suoni nel testo → segnaposto invisibili (le parentesi verrebbero tolte) + risate scritte → risata vera
+function markSounds(t) {
+  return t.replace(/\[[^\]]{1,24}\]/g, (x) => { const s = soundOf(x); return s ? MK(s) : x; })
+    .replace(/(^|[\s,.!?…(])(?:a?h?ah(?:ah)+h?|ah ah(?: ah)*|ha ?ha(?: ?ha)+|hi ?hi(?: ?hi)+|ih ih(?: ih)*)[!.…,]*(?=$|[\s,.!?…)])/gi, (_, p) => p + MK('ride'))
+    .replace(/(^|[\s,.!?…(])(?:eh eh(?: eh)*|eheh(?:eh)*|he ?he(?: ?he)*)[!.…,]*(?=$|[\s,.!?…)])/gi, (_, p) => p + MK('risatina'));
+}
+const stripSounds = (t) => t.replace(MK_RX, ' ').replace(/\s+/g, ' ').replace(/^\s*[,.]\s*/, '').trim();
+const soundsIn = (t) => [...t.matchAll(MK_RX)].map(m => m[1]);
+// il testo da far pronunciare a questo motore
+function sayText(t, engine) {
+  if (!MK_RX.test(t)) return t;
+  MK_RX.lastIndex = 0;
+  const v3 = engine === 'eleven' && /v3/.test(S.elModel), ca3 = engine === 'cartesia' && !/sonic-2/.test(S.caModel) && !caPlain;
+  return t.replace(MK_RX, (_, n) => { const s = SOUNDS[n]; if (!s) return ' '; return ' ' + (v3 ? s.el3 : ca3 && s.ca3 ? s.ca3 : s.txt) + ' '; })
+    .replace(/\s+/g, ' ').replace(/([!?.…\]])\s*,/g, '$1').trim();
+}
+// tono, velocità e volume per emozione (scalati con l'intensità)
+const EMO_PROS = { felice: [1.04, 1.06], divertito: [1.07, 1.1], entusiasta: [1.12, 1.14], stupito: [1.05, 1.15], sorpreso: [1.06, 1.14], innamorato: [.95, 1.05, .9],
+  triste: [.86, .88, .8], deluso: [.9, .92, .9], commosso: [.88, .95, .85], empatico: [.94, .98, .9], sereno: [.96, 1], assonnato: [.82, .9, .75], annoiato: [.88, .92, .85],
+  arrabbiato: [1.08, .94], furioso: [1.15, .9], infastidito: [1.04, .96], spaventato: [1.15, 1.18], preoccupato: [1.03, 1.04, .9], imbarazzato: [.96, 1.04, .85],
+  sarcastico: [.94, .96], scettico: [.95, .95], perplesso: [.97, 1.03], curioso: [1.02, 1.05], pensieroso: [.93, .98, .9] };
+function emoProsody(emo, i) {
+  const p = EMO_PROS[emo], k = clamp(i ?? .7, 0, 1);
+  if (!p) return { r: 1, p: 1, v: 1 };
+  return { r: 1 + (p[0] - 1) * k, p: 1 + (p[1] - 1) * k, v: 1 + ((p[2] ?? 1) - 1) * k };
+}
+// il volto ride, piange o sbadiglia insieme al suono
+function soundFace(sounds) {
+  for (const n of sounds) {
+    const s = SOUNDS[n]; if (!s) continue;
+    if (s.face && !act.kind) startAction(s.face);
+    if (s.yawn) yawnStart = performance.now();
+  }
+}
+
 /* ---------- voice ---------- */
 const synth = window.speechSynthesis;
 let voices = [];
@@ -1763,12 +1832,12 @@ const ttsRate = () => clamp(+S.rate * (persona().rate || 1), .5, 2);
 const ttsPitch = () => clamp(+S.pitch * (persona().pitch || 1), .3, 2);
 
 // una frase con la voce del dispositivo; risolve con true se è stata davvero pronunciata
-function speakOne(text, onStart) {
+function speakOne(text, onStart, emo, inten) {
   return new Promise((resolve) => {
     if (!synth) { resolve(false); return; }
     const u = new SpeechSynthesisUtterance(text);
     u.lang = S.lang || 'it-IT'; const voice = pickVoice(); if (voice) u.voice = voice;
-    const rate = ttsRate(); u.rate = rate; u.pitch = ttsPitch();
+    const pr = emoProsody(emo, inten), rate = clamp(ttsRate() * pr.r, .5, 2); u.rate = rate; u.pitch = clamp(ttsPitch() * pr.p, .3, 2); u.volume = clamp(pr.v, .4, 1);
     let started = false, fin = false, wd = 0;
     const lead = ttsLead(), tok = ++lipTok, later = (fn) => setTimeout(() => { if (!fin && tok === lipTok) fn(); }, lead * 1000);
     const end = (ok, now) => {
@@ -1822,6 +1891,7 @@ function makeSpeaker(opts = {}) {
     bargeArm();
     setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
     setPhase('speaking');
+    if (it.sounds?.length) soundFace(it.sounds);
     shown += (shown ? ' ' : '') + it.text;
     if (opts.bubble !== false) { showBubble(shown); bubble.scrollTop = 1e6; }
   }
@@ -1853,7 +1923,7 @@ function makeSpeaker(opts = {}) {
     if (S.tts && synth && !ttsBroken) {
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
       setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
-      const ok = await speakOne(it.text, () => begin(it));
+      const ok = await speakOne(sayText(it.raw, 'browser'), () => begin(it), it.emo, opts.raw ? it.i : pI(it.i));
       if (ok || !alive()) return;
       ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
       warn('tts', 'la voce del dispositivo non è partita: mostro solo il testo');
@@ -1873,7 +1943,7 @@ function makeSpeaker(opts = {}) {
   function startJobs() {
     while (inflight < 2 && elWait.length) {
       const it = elWait.shift(); inflight++;
-      it.job = it.eng.job(it.text, it.emo, it.i, gen);
+      it.job = it.eng.job(sayText(it.raw, it.eng.id), it.emo, it.i, gen);
       it.job.finished.finally(() => { inflight--; startJobs(); });
       it.jobOk();
     }
@@ -1889,6 +1959,8 @@ function makeSpeaker(opts = {}) {
       if (!alive() || finished) return;
       if (seg.action) { q.push({ action: seg.action }); run(); return; }
       const it = { ...seg };
+      it.raw = it.text; it.text = stripSounds(it.text); it.sounds = soundsIn(it.raw);   // suoni nella voce, non nel fumetto
+      if (!/[\p{L}\p{N}]/u.test(sayText(it.raw, 'browser'))) return;   // solo un suono senza parole (es. [sussurra]): niente da dire
       // l'utente ha chiesto una faccia precisa ("fai la faccia arrabbiata"): vince su tutto
       if (opts.forceEmo) { it.emo = opts.forceEmo; it.i = Math.max(it.i ?? .7, .85); }
       const c = useCloud();
@@ -2294,6 +2366,7 @@ const EXPRESSIVE = new Set(['divertito', 'entusiasta', 'stupito', 'innamorato', 
 function voiceSettings(emo, i) {
   const strong = S.elExpr && EXPRESSIVE.has(emo) && i >= .6;
   const st = persona().stab ?? .5;
+  if (/v3/.test(S.elModel)) return { stability: strong ? 0 : .5, similarity_boost: .75, use_speaker_boost: true };   // v3 accetta solo 0 / 0,5 / 1
   return { stability: strong ? Math.min(st, .3) : st, similarity_boost: .75, style: 0, use_speaker_boost: true };
 }
 const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
@@ -2483,7 +2556,8 @@ function caVoiceCfg(emo, i) {
   const speed = +clamp(persona().rate || 1, .7, 1.4).toFixed(2);
   const strong = S.caExpr && (i ?? .7) >= .3;
   if (/sonic-2/.test(S.caModel)) return { v2: strong && CA2_EMO[emo] ? [CA2_EMO[emo]] : null, speed };
-  return { emotion: strong ? CA_EMO[emo] || '' : '', speed };
+  // la velocità segue anche l'emozione (più lenta se triste, più svelta se entusiasta)
+  return { emotion: strong ? CA_EMO[emo] || '' : '', speed: +clamp(speed * (1 + (emoProsody(emo, i).r - 1) * .7), .6, 1.5).toFixed(2) };
 }
 // labiale stimato dal testo: serve finché non arrivano i tempi delle parole (o se non arrivano mai)
 function estTimeline(text, speed) {
