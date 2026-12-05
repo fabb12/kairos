@@ -152,6 +152,7 @@
       </label>
       <input id="sModelFilter" type="search" placeholder="Cerca tra i modelli…" hidden>
       <p class="hint" id="modelOut"></p>
+      <label class="check"><input id="sWebSearch" type="checkbox"> Ricerca web quando non sa qualcosa (Claude e Gemini; ogni ricerca ha un piccolo costo)</label>
       <details id="advBox">
         <summary>Avanzate</summary>
         <label>ID modello (puoi scriverlo a mano) <input id="sModel" type="text" spellcheck="false" autocapitalize="off"></label>
@@ -276,6 +277,13 @@
         <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
         <label>Tono <span class="val" id="vPitch"></span><input id="sPitch" type="range" min="0.5" max="2" step="0.05"></label>
       </div>
+    </section>
+
+    <section>
+      <h3>Consumi e voce</h3>
+      <p class="hint">Token del modello, caratteri delle voci, richieste di riconoscimento musicale e ricerche web, oggi e in totale. In fondo: quante volte Kairos ha usato la voce del dispositivo invece di quella scelta, e perché.</p>
+      <pre class="usage" id="usageOut"></pre>
+      <span class="row"><button type="button" class="ghost small" id="btnUsage">Aggiorna (crediti ElevenLabs)</button><button type="button" class="ghost small" id="btnUsageReset">Azzera</button></span>
     </section>
 
     <section>

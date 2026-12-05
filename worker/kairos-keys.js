@@ -99,6 +99,10 @@ export default {
     }
     const out = new Headers(cors(origin));
     for (const h of ['content-type', 'cache-control', 'retry-after']) { const v = upstream.headers.get(h); if (v) out.set(h, v); }
+    // limiti al minuto (token e richieste rimasti): l'app li mostra in Impostazioni → Consumi e voce
+    const lim = [];
+    upstream.headers.forEach((v, k) => { if (/ratelimit/i.test(k)) { out.set(k, v); lim.push(k); } });
+    if (lim.length) out.set('access-control-expose-headers', lim.join(', '));
     return new Response(upstream.body, { status: upstream.status, headers: out });
   }
 };
