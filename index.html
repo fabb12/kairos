@@ -189,6 +189,20 @@
       <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero (doppio tocco per i comandi)</label>
       <label class="check"><input id="sMotion" type="checkbox"> Reagisce ai movimenti del telefono (giroscopio e accelerometro)</label>
       <p class="hint" id="motionOut"></p>
+      <label class="check"><input id="sNudge" type="checkbox"> Richiama la mia attenzione se non lo uso (si sente solo, racconta barzellette)</label>
+      <div id="nudgeBox">
+        <label>Ogni quanto, più o meno
+          <select id="sNudgeMin">
+            <option value="3">Circa ogni 3 minuti</option>
+            <option value="5">Circa ogni 5 minuti</option>
+            <option value="10">Circa ogni 10 minuti</option>
+            <option value="20">Circa ogni 20 minuti</option>
+            <option value="30">Circa ogni 30 minuti</option>
+            <option value="60">Circa ogni ora</option>
+          </select>
+        </label>
+        <p class="hint">Se dorme per noia si sveglia, parla e si riappisola; non disturba se l'hai messo a letto o spento a comando. Con l'app in secondo piano manda una notifica, se l'hai permessa.</p>
+      </div>
     </section>
 
     <section>

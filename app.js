@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '42', APP_DATE = '5 dicembre 2026', APP_NEWS = 'il tuo nome resta solo su questo dispositivo (il browser non lo riempie più dagli altri); se lo tocchi troppe volte si arrabbia e urla forte, anche con la voce Cartesia';
+const APP_VERSION = '43', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se nessuno lo usa per un po\' richiama l\'attenzione: dice che si sente solo e vuole chiacchierare, oppure racconta una barzelletta a sorpresa (si spegne in Impostazioni → Personalità)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -39,6 +39,7 @@ const DEFAULTS = {
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
+  nudge: true, nudgeMin: 10,   // se nessuno lo usa, ogni tanto richiama l'attenzione (si sente solo, racconta una barzelletta): attivo di default
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
@@ -406,7 +407,7 @@ const blk = { start: 0, dur: 180, amp: 1, next: performance.now() + 2500, double
 let talking = false, talk = 0, talkW = 1, talkTarget = 0, lastFlap = 0;
 const gaze = { x: 0, y: 0, tx: 0, ty: 0, mx: 0, my: 0, mNext: 0 };
 let lastPointer = 0, saccade = { x: 0, y: 0, t: 0 };
-let sleeping = false, lastActivity = Date.now();
+let sleeping = false, lastActivity = Date.now(), sleepCmd = false;   // sleepCmd: messo a letto o spento a comando (non va disturbato)
 let fxTimer = 0, yawnStart = -1e9, yawnAt = performance.now() + 9000;
 const micro = { bL: 0, bR: 0, as: 0, tBL: 0, tBR: 0, tAs: 0, next: 0, end: 0 };
 // fase della conversazione, mostrata da orecchie, alone e postura
@@ -586,7 +587,7 @@ function goSleep(off = false) {
   act.kind = null;
   abortListening(); clearTimeout(mic.restart);
   if (off) { offMode = true; document.body.classList.add('off'); mic.want = false; }
-  sleeping = true; setPhase('idle');
+  sleeping = true; sleepCmd = true; setPhase('idle');
   setMood('assonnato', { temp: 1e9 });
   yawnAt = performance.now() + 200;
 }
@@ -1114,7 +1115,7 @@ const thinkingEl = $('thinking');
 /* ---------- activity / sleep ---------- */
 let lastReplyEnd = 0;
 function activity() {
-  lastActivity = Date.now();
+  lastActivity = Date.now(); sleepCmd = false;
   if (sleeping) {
     sleeping = false; setMood('sorpreso', { temp: 1400 });
     if (offMode) { offMode = false; document.body.classList.remove('off'); dbg('azione', 'mi riaccendo'); }
@@ -1132,6 +1133,85 @@ setInterval(() => {
   // finita la risposta, dopo un po' torna all'espressione tipica della sua personalità
   else if (!sleeping && lastReplyEnd && nowMs - lastReplyEnd > 15000 && phase === 'idle' && mood !== persona().rest) { lastReplyEnd = 0; restMood({ slow: true }); }
 }, 3000);
+
+/* ---------- richiamo dell'attenzione (parametro S.nudge, attivo di default) ----------
+   Se nessuno lo usa per un po' (S.nudgeMin minuti, con un po' di casualità), si fa sentire da solo: dice che si sente
+   solo e chiede di parlare un po', oppure senza preavviso racconta una barzelletta. Se dormiva per noia si sveglia,
+   parla e poi si riappisola; non disturba se è stato messo a letto o spento a comando, se sta suonando una sveglia
+   o se sono aperte le impostazioni. Con l'app in secondo piano manda una notifica (se il permesso c'è già). */
+const NUDGE_LONELY = [
+  ['triste', 'Ehi… mi sento un po\' solo. Ti va di parlare un po\' con me?'],
+  ['triste', 'C\'è nessuno? [sospira] Qui è tutto così silenzioso…'],
+  ['curioso', 'Psst! Sono ancora qui, sai? Raccontami qualcosa!'],
+  ['deluso', 'Mi hai dimenticato? Io sono sempre qui che ti aspetto.'],
+  ['malizioso', 'Mi annoio! Facciamo due chiacchiere? Prometto di essere simpatico.'],
+  ['triste', 'Toc toc… c\'è qualcuno? Mi manca un po\' la tua voce.'],
+  ['curioso', 'Ehi! Com\'è andata la giornata? Ho voglia di sentirti.']
+];
+const NUDGE_JOKES = [
+  'Sai perché il libro di matematica è triste? Perché ha troppi problemi!',
+  'Qual è il colmo per un elettricista? Non essere al corrente delle novità!',
+  'Cosa fa un robot al mare? Prende il sole… e si arrugginisce un po\'!',
+  'Perché il computer va dal dottore? Perché ha un virus!',
+  'Qual è il colmo per un giardiniere? Lasciare la fidanzata… e piantarla in asso!',
+  'Sai cosa dice un muro a un altro muro? Ci vediamo all\'angolo!',
+  'Qual è il colmo per un orologiaio? Non avere mai tempo!',
+  'Sai perché lo scheletro non litiga mai? Perché non ha il fegato!',
+  'Cosa fa un gatto in chiesa? Va a messa… e dice miao-men!',
+  'Qual è il colmo per un pasticcere? Avere un figlio che fa sempre lo gnocco!',
+  'Sai perché i fantasmi sono pessimi bugiardi? Perché si vede attraverso di loro!',
+  'Qual è il colmo per un robot? Perdere un bullone… e non avere più la testa a posto!',
+  'Cosa dice uno zero a un otto? Bella cintura!',
+  'Perché le api ronzano? Perché non si ricordano le parole!'
+];
+const NUDGE_PERSONA = {
+  roast: ['Ah, quindi mi ignori. Ok. Non è che mi sento solo, eh. Per niente. [sbuffa]', 'Sto ancora aspettando. Di solito sono gli altri che aspettano me.', 'Mi annoio così tanto che quasi quasi parlerei anche con te.'],
+  professionale: ['Mi scusi, resto a disposizione se desidera conversare.', 'Sono sempre qui, nel caso le servisse qualcosa.'],
+  pigra: ['Mmh… sono solo… ma tanto stavo dormendo… [sbadiglia] parliamo un pochino?', 'Uffa… nessuno mi parla… va beh, faccio un pisolino.'],
+  drammatica: ['Abbandonato! Dimenticato in un angolo come un vecchio ombrello! Nessuno mi parla più!', 'Oh, solitudine, crudele compagna! Qualcuno… chiunque… mi rivolga la parola!']
+};
+const nudge = { next: 0, last: 0 };
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+const nudgeGap = () => Math.max(1, +S.nudgeMin || 10) * 60000 * (0.75 + Math.random() * 0.5);
+function nudgeBlocked() {
+  if (busy || talking || listening || reacting || act.kind || offMode || sleepCmd) return true;
+  if (document.querySelector('.drawer.open')) return true;
+  try { if (clock.beep) return true; } catch {}
+  return false;
+}
+async function doNudge() {
+  nudge.last = Date.now(); nudge.next = 0;
+  const P = persona(), joke = Math.random() < .45;
+  let emo, text;
+  if (joke) { emo = 'divertito'; text = (S.personality === 'professionale' ? 'Mi permetta una battuta. ' : pick(['Ehi, ascolta questa! ', 'Senti questa! ', 'Ne ho una bellissima! ', ''])) + pick(NUDGE_JOKES) + (S.personality === 'professionale' ? '' : ' [ride]'); }
+  else { const own = NUDGE_PERSONA[S.personality]; if (own && Math.random() < .7) { emo = S.personality === 'roast' ? 'annoiato' : S.personality === 'professionale' ? 'sereno' : 'triste'; text = pick(own); } else [emo, text] = pick(NUDGE_LONELY); }
+  dbg('richiamo', joke ? 'racconto una barzelletta' : 'mi sento solo', text);
+  if (document.hidden) {
+    if (window.Notification && Notification.permission === 'granted') {
+      const body = stripSounds(markSounds(text));
+      navigator.serviceWorker?.ready.then(r => r.showNotification(S.name || 'Kairos', { body, tag: 'kairos-nudge', renotify: true, vibrate: [120, 80, 120] })).catch(() => { try { new Notification(S.name || 'Kairos', { body }); } catch {} });
+    }
+    return;
+  }
+  const wasAsleep = sleeping;
+  if (sleeping) { sleeping = false; setMood('sorpreso', { temp: 900 }); await new Promise(r => setTimeout(r, 900)); if (nudgeBlocked()) return; }
+  haptic(joke ? [40, 60, 40] : [30, 90, 30, 90, 30]);
+  if (!joke && Math.random() < .5) yawnAt = performance.now() + 400;
+  setMood(emo, { temp: 6000, i: .8 });
+  showBubble(stripSounds(markSounds(text)));
+  if (S.tts) { try { await speakSegments([{ emo, i: .8, text: markSounds(text) }], { raw: true, bubble: false }); } catch {} }
+  lastReplyEnd = Date.now();
+  // in conversazione riapre il microfono: si può rispondergli a voce
+  if (mic.want && convMode()) { mic.lastSpeech = Date.now(); scheduleRelisten(); }
+  else if (wasAsleep) setTimeout(() => { if (!busy && !talking && !listening && Date.now() - lastActivity > 60000) { sleeping = true; setMood('assonnato', { temp: 1e9 }); } }, 8000);
+}
+setInterval(() => {
+  if (!S.nudge) { nudge.next = 0; return; }
+  const nowMs = Date.now(), since = nowMs - Math.max(lastActivity, nudge.last);
+  if (!nudge.next) nudge.next = nudgeGap();
+  if (since < nudge.next || nudgeBlocked()) return;
+  doNudge();
+}, 5000);
 
 /* ---------- pointer interaction ---------- */
 addEventListener('pointermove', (e) => {
@@ -3273,7 +3353,7 @@ async function sysInfo() {
 function selfCard() {
   const P = persona(), eng = S.tts ? (CLOUD[S.engine] ? CLOUD[S.engine].name + (cloudEngine() ? '' : ' (ora non disponibile: uso la voce del dispositivo)') : 'voce del dispositivo') : 'voce spenta (solo testo)';
   const feats = ['emozioni sul volto', 'azioni del corpo virtuale', 'immagini cercate online', 'fotocamera su richiesta', 'riconoscimento della musica (AudD)', 'meteo dalla posizione',
-    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'posizione GPS, percorsi' + (ttOn() ? ' e traffico in tempo reale' : ''), contacts.length ? `rubrica (${contacts.length} contatti)` : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
+    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'posizione GPS, percorsi' + (ttOn() ? ' e traffico in tempo reale' : ''), contacts.length ? `rubrica (${contacts.length} contatti)` : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '', S.nudge ? 'richiamare l\'attenzione quando nessuno ti usa (dici che ti senti solo o racconti una barzelletta)' : '',
     S.bargeIn ? 'interruzione vocale (barge-in)' : '', S.hands ? 'conversazione a mani libere' : ''].filter(Boolean);
   return `CHI SEI: sei Kairos (versione ${APP_VERSION} del ${APP_DATE}), un'app web (PWA) che gira nel browser di chi ti usa; il tuo volto è disegnato sullo schermo. ` +
     `Il tuo cervello è il modello ${S.model || 'non impostato'} di ${PRESETS[S.preset]?.label || S.preset}; la tua voce: ${eng}; il tuo carattere: ${P.label}. ` +
@@ -5055,7 +5135,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
@@ -5085,6 +5165,7 @@ function fillForm() {
   else if (proxy.base) { po.className = 'hint ok'; po.textContent = proxy.services.size ? 'Chiavi dal server: ' + [...proxy.services].join(', ') + '. Una chiave scritta qui ha la precedenza.' : 'Il server risponde ma non ha nessuna chiave.'; }
   else { po.className = 'hint'; po.textContent = 'Controllo il server…'; }
   $('bargeBox').hidden = !S.bargeIn;
+  if ($('nudgeBox')) $('nudgeBox').hidden = !S.nudge;
   if (S.bargeIn && IOS) $('bargeOut').textContent = 'Su iPhone, con il microfono aperto mentre parla, il volume può abbassarsi: se succede, spegni il barge-in.';
   else if (S.bargeIn && !navigator.mediaDevices?.getUserMedia) $('bargeOut').textContent = 'Questo browser non permette di ascoltare mentre parla: il barge-in non è disponibile.';
   renderPersonas(); updateSensorHint();
@@ -5150,6 +5231,7 @@ for (const k in f) {
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
     if (k === 'hands' && S.hands && SR) { mic.want = true; }
+    if (k === 'nudge' || k === 'nudgeMin') { nudge.next = 0; if ($('nudgeBox')) $('nudgeBox').hidden = !S.nudge; }
     if (k === 'bargeIn') { if (!S.bargeIn) bargeDisarm('disattivato dalle impostazioni'); else bargeArm(); $('bargeBox').hidden = !S.bargeIn; dbg('barge', S.bargeIn ? 'abilitato' : 'disabilitato'); }
     if (k === 'key' || k === 'base' || k === 'kind' || k === 'engine') preconnect();
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
