@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '44', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se nessuno lo usa per un po\' richiama l\'attenzione: dice che si sente solo e vuole chiacchierare, oppure racconta una barzelletta a sorpresa (ora spento di default: si attiva in Impostazioni → Personalità)';
+const APP_VERSION = '45', APP_DATE = '5 dicembre 2026', APP_NEWS = 'osservazione a intervalli: con il telefono fermo scatta da solo una foto ogni 1, 2 o 5 minuti, ogni ora, ogni 3 o 5 ore («osserva ogni 5 minuti»), misura le differenze tra una foto e l\'altra e alla domanda «cosa è successo?» ricostruisce gli eventi con gli orari (Impostazioni → Osservazione)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -43,6 +43,7 @@ const DEFAULTS = {
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
+  tlEvery: 5, tlCam: 'environment', tlMax: 48,   // osservazione a intervalli: minuti tra una foto e l'altra, fotocamera, foto conservate
   camMode: 'auto',  // fotocamera per "cosa vedi?": auto = posteriore, frontale solo quando riguarda l'utente (emozioni, aspetto…)
   auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
   musicApp: 'spotify',  // dove mettere la musica richiesta a voce: spotify, youtube, ytmusic, apple, amazon
@@ -1421,6 +1422,8 @@ function detectGestures(now, dt, raw) {
 
   // muovere il telefono conta come "presenza": lo sveglia se dorme
   if ((m > 1.6 || rm > 50) && now - mot.lastAct > 1000) { mot.lastAct = now; if (!mot.faceDown) activity(); }
+  // durante l'osservazione il telefono deve restare fermo: un movimento vero viene segnato sulla foto successiva
+  if (tl.on && (m > 2.5 || rm > 80)) tlMoved();
 
   // giravolte (giroscopio) → stordito, occhi a spirale
   mot.spin = mot.spin * Math.exp(-dt / 1.4) + rm * dt;
@@ -1676,18 +1679,21 @@ async function callLLMRaw(messages, opt, U) {
   const search = searchOn();
   const sys = systemPrompt() + (search ? '\n' + SEARCH_RULE : '') + '\nDATA E ORA: ogni domanda dell\'utente termina con l\'ora del suo telefono tra parentesi quadre: usala per rispondere a "che ore sono", "che giorno è" e simili.' + (opt.nudge ? '\n\n' + opt.nudge : '');
   // con boost diamo molto più spazio: serve ai modelli che "ragionano" e finiscono i token prima di rispondere
-  const maxTok = () => opt.boost ? Math.max(1500, lenCfg().tokens * 4) : lenCfg().tokens;
+  // long: risposte che devono essere più articolate (il racconto dell'osservazione)
+  const maxTok = () => opt.boost ? Math.max(1500, lenCfg().tokens * 4) : opt.long ? Math.max(900, lenCfg().tokens) : lenCfg().tokens;
   messages = cleanMessages(messages);
   if (!messages.length) throw llmErr('Nessun messaggio da inviare al modello.', 'other');
   // foto dalla fotocamera: va allegata all'ultimo messaggio dell'utente, nel formato di ogni fornitore
-  const photo = opt.image || null, lastIdx = messages.length - 1;
+  // più foto (serie dell'osservazione): ognuna con la sua etichetta (ora dello scatto), in ordine di tempo
+  const photos = opt.images?.length ? opt.images : opt.image ? [opt.image] : [], photo = photos[0] || null, lastIdx = messages.length - 1;
+  const capOf = (p, k) => p.label || (photos.length > 1 ? `Foto ${k + 1}` : '');
   if (messages[lastIdx]?.role === 'user') messages[lastIdx] = { ...messages[lastIdx], content: messages[lastIdx].content + '\n' + nowCtx() };
   const model = (S.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
   needKey();
   const base = baseUrl();
   if (S.kind === 'anthropic') {
-    if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'image', source: { type: 'base64', media_type: photo.mime, data: photo.b64 } }, { type: 'text', text: messages[lastIdx].content }] };
+    if (photo) messages[lastIdx] = { role: 'user', content: [...photos.flatMap((p, k) => [...(capOf(p, k) ? [{ type: 'text', text: capOf(p, k) }] : []), { type: 'image', source: { type: 'base64', media_type: p.mime, data: p.b64 } }]), { type: 'text', text: messages[lastIdx].content }] };
     const body = { model, max_tokens: maxTok(), system: sys, messages };
     // Claude 5 (e Opus 4.7/4.8, Fable, Mythos): niente temperature (la rifiutano) e ragionamento al minimo,
     // perché la risposta va detta subito ad alta voce. Dove il ragionamento non si può spegnere, sforzo "low"
@@ -1750,7 +1756,7 @@ async function callLLMRaw(messages, opt, U) {
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: messages.map((m, k) => ({ role: m.role === 'assistant' ? 'model' : 'user',
-        parts: photo && k === lastIdx ? [{ inlineData: { mimeType: photo.mime, data: photo.b64 } }, { text: m.content }] : [{ text: m.content }] })),
+        parts: photo && k === lastIdx ? [...photos.flatMap((p, j) => [...(capOf(p, j) ? [{ text: capOf(p, j) }] : []), { inlineData: { mimeType: p.mime, data: p.b64 } }]), { text: m.content }] : [{ text: m.content }] })),
       generationConfig: gen,
       // filtri meno rigidi: le personalità sarcastiche venivano bloccate per "molestie" e la risposta arrivava vuota
       safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
@@ -1789,7 +1795,7 @@ async function callLLMRaw(messages, opt, U) {
   if (!base) throw new Error('Imposta l\'URL base nelle impostazioni (Avanzate).');
   const official = /api\.openai\.com/.test(base);
   const reasoning = /^(openai\/)?(o\d|gpt-5)/.test(model);
-  if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'text', text: messages[lastIdx].content }, { type: 'image_url', image_url: { url: `data:${photo.mime};base64,${photo.b64}` } }] };
+  if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'text', text: messages[lastIdx].content }, ...photos.flatMap((p, k) => [...(capOf(p, k) ? [{ type: 'text', text: capOf(p, k) }] : []), { type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.b64}` } }])] };
   const body = { model, messages: [{ role: 'system', content: sys }, ...messages] };
   if (official) body.max_completion_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
   else body.max_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
@@ -3245,6 +3251,298 @@ function hideThumb(delay = 0) {
 camThumb.addEventListener('pointerup', (e) => { e.stopPropagation(); hideThumb(); });
 camThumb.addEventListener('pointerdown', (e) => e.stopPropagation());
 
+/* ---------- osservazione a intervalli (time-lapse) ----------
+   "osserva ogni 5 minuti", "fai una foto ogni ora": con il telefono fermo in un punto, Kairos scatta da solo una foto
+   a intervalli regolari (1, 2, 5 minuti, 1, 3 o 5 ore: Impostazioni → Osservazione), la confronta con la precedente
+   e misura quanto e dove è cambiata l'immagine (griglia 40×30 in scala di grigi, con la luminosità generale compensata).
+   Le foto restano solo nel browser (IndexedDB). Alla domanda "cosa è successo?" il modello riceve le foto più
+   significative (la prima, l'ultima, quelle prima e dopo i cambiamenti più grandi) con l'ora dello scatto e la
+   cronologia delle differenze, e ricostruisce cosa è successo. La fotocamera si accende solo per lo scatto;
+   con l'app in secondo piano il browser non permette di scattare: la foto si recupera appena torna visibile. */
+const TL_EVERY = { 1: 'ogni minuto', 2: 'ogni 2 minuti', 5: 'ogni 5 minuti', 60: 'ogni ora', 180: 'ogni 3 ore', 300: 'ogni 5 ore' };
+const TL_SEND = 10;   // foto mandate al modello per l'analisi (le altre contano solo nella cronologia delle differenze)
+const TL_W = 40, TL_H = 30;
+const TL_ZONES = ['in alto a sinistra', 'in alto al centro', 'in alto a destra', 'a sinistra', 'al centro', 'a destra', 'in basso a sinistra', 'in basso al centro', 'in basso a destra'];
+const tl = { on: false, start: 0, next: 0, every: 5, shots: [], busy: false, err: '', lock: null, video: null, movedT: 0, movedToast: 0, flash: 0 };
+const tlEvery = () => Math.max(1, +S.tlEvery || 5);
+const tlLabel = (m = tlEvery()) => TL_EVERY[m] || (m % 60 ? `ogni ${m} minuti` : m === 60 ? 'ogni ora' : `ogni ${m / 60} ore`);
+const hhmm = (t) => new Date(t).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+const dayHm = (t) => { const d = new Date(t), today = new Date().toDateString() === d.toDateString();
+  return (today ? '' : d.toLocaleDateString('it-IT', { weekday: 'short', day: 'numeric', month: 'short' }) + ' ') + hhmm(t); };
+const tlState = () => store.set('kairos.tl', { on: tl.on, start: tl.start, next: tl.next, every: tl.every });
+// archivio delle foto nel browser: sopravvive a un ricaricamento della pagina durante un'osservazione lunga
+const tlDb = {
+  p: null,
+  open() {
+    if (!this.p) this.p = new Promise((ok, ko) => { if (!window.indexedDB) return ko(new Error('IndexedDB non disponibile'));
+      const r = indexedDB.open('kairos-tl', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('shots', { keyPath: 't' });
+      r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+    return this.p;
+  },
+  async run(mode, fn) { try { const db = await this.open(); return await new Promise((ok, ko) => { const tx = db.transaction('shots', mode), st = tx.objectStore('shots'), r = fn(st);
+    tx.oncomplete = () => ok(r?.result); tx.onerror = () => ko(tx.error); }); } catch (err) { warn('osserva', 'archivio non disponibile', err.message); return null; } },
+  put(x) { return this.run('readwrite', st => st.put(x)); },
+  del(t) { return this.run('readwrite', st => st.delete(t)); },
+  all() { return this.run('readonly', st => st.getAll()); },
+  clear() { return this.run('readwrite', st => st.clear()); }
+};
+// firma dell'immagine: 40×30 in scala di grigi
+function tlSig(src) {
+  const c = document.createElement('canvas'); c.width = TL_W; c.height = TL_H;
+  const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0, TL_W, TL_H);
+  const d = g.getImageData(0, 0, TL_W, TL_H).data, out = new Uint8Array(TL_W * TL_H);
+  for (let i = 0; i < out.length; i++) out[i] = Math.round(d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114);
+  return out;
+}
+// differenza tra due firme: quota di celle cambiate, cambio di luce generale, quota cambiata in ogni zona (3×3)
+function tlDiff(a, b) {
+  const n = a.length; let sa = 0, sb = 0;
+  for (let i = 0; i < n; i++) { sa += a[i]; sb += b[i]; }
+  const light = (sb - sa) / n, z = new Array(9).fill(0), zn = new Array(9).fill(0); let ch = 0;
+  for (let i = 0; i < n; i++) {
+    const x = i % TL_W, y = (i / TL_W) | 0, k = Math.min(2, (y * 3 / TL_H) | 0) * 3 + Math.min(2, (x * 3 / TL_W) | 0);
+    zn[k]++;
+    if (Math.abs(b[i] - a[i] - light) > 28) { ch++; z[k]++; }
+  }
+  return { diff: ch / n, light, zones: z.map((c, k) => c / zn[k]) };
+}
+function tlWhere(sh) {
+  if (!sh.zones) return '';
+  if (sh.diff > .55 && sh.zones.every(v => v > .25)) return 'quasi tutta l\'immagine';
+  return sh.zones.map((v, k) => [v, k]).filter(([v]) => v > .12).sort((a, b) => b[0] - a[0]).slice(0, 3).map(([, k]) => TL_ZONES[k]).join(', ');
+}
+function tlDescribe(sh) {
+  const bits = [];
+  if (sh.diff != null) bits.push(sh.diff < .015 ? 'nessun cambiamento visibile' : `cambia il ${Math.round(sh.diff * 100)}% dell'immagine` + (tlWhere(sh) ? ' (' + tlWhere(sh) + ')' : ''));
+  if (sh.light > 18) bits.push('più luminosa'); else if (sh.light < -18) bits.push('più buia');
+  if (sh.moved) bits.push('il telefono è stato mosso prima di questa foto');
+  if (sh.gap) bits.push('foto in ritardo: l\'app era in secondo piano');
+  return bits.join(', ');
+}
+// scatto silenzioso: fotocamera accesa solo per qualche secondo, nessuna schermata sopra il volto
+async function tlGrab() {
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('questo browser non permette di usare la fotocamera');
+  const facing = S.tlCam === 'user' ? 'user' : 'environment';
+  const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: facing }, width: { ideal: 1280 }, height: { ideal: 960 } }, audio: false });
+  let v = tl.video;
+  if (!v) { v = tl.video = document.createElement('video'); v.muted = true; v.playsInline = true; v.setAttribute('playsinline', ''); v.autoplay = true; v.className = 'tl-video'; document.body.appendChild(v); }
+  try {
+    v.srcObject = stream; await v.play().catch(() => {});
+    for (let k = 0; k < 60 && !v.videoWidth; k++) await new Promise(r => setTimeout(r, 50));
+    if (!v.videoWidth) throw new Error('la fotocamera non manda immagini');
+    await new Promise(r => setTimeout(r, 1500));   // esposizione e messa a fuoco
+    const sc = Math.min(1, 768 / Math.max(v.videoWidth, v.videoHeight));
+    const cv = document.createElement('canvas'); cv.width = Math.round(v.videoWidth * sc); cv.height = Math.round(v.videoHeight * sc);
+    cv.getContext('2d').drawImage(v, 0, 0, cv.width, cv.height);
+    return { url: cv.toDataURL('image/jpeg', .72), sig: tlSig(cv) };
+  } finally { stream.getTracks().forEach(t => t.stop()); v.srcObject = null; }
+}
+// troppe foto: tolgo quella (né la prima né l'ultima) che aggiunge meno informazione e ricalcolo la differenza della successiva
+function tlTrim() {
+  const max = Math.max(12, +S.tlMax || 48);
+  while (tl.shots.length > max) {
+    let best = 1;
+    for (let i = 1; i < tl.shots.length - 1; i++) if ((tl.shots[i].diff || 0) + (tl.shots[i + 1].diff || 0) < (tl.shots[best].diff || 0) + (tl.shots[best + 1].diff || 0)) best = i;
+    const [gone] = tl.shots.splice(best, 1), nx = tl.shots[best];
+    if (nx && tl.shots[best - 1]) { Object.assign(nx, tlDiff(tl.shots[best - 1].sig, nx.sig)); nx.moved = nx.moved || gone.moved; nx.gap = nx.gap || gone.gap; tlDb.put(nx); }
+    tlDb.del(gone.t);
+  }
+}
+async function tlShot() {
+  if (tl.busy) return;
+  tl.busy = true;
+  const every = tlEvery() * 60000, now = Date.now();
+  try {
+    const g = await tlGrab();
+    if (!tl.on) return;
+    const prev = tl.shots[tl.shots.length - 1], t = Date.now();
+    const sh = { t, url: g.url, sig: g.sig, diff: null, light: 0, zones: null, moved: !!(prev && tl.movedT > prev.t), gap: !!(prev && t - prev.t > every * 1.5) };
+    if (prev) Object.assign(sh, tlDiff(prev.sig, g.sig));
+    tl.shots.push(sh); tlTrim(); tlDb.put(sh);
+    tl.err = '';
+    dbg('osserva', 'foto ' + tl.shots.length, { diff: sh.diff == null ? '-' : Math.round(sh.diff * 100) + '%', dove: tlWhere(sh), luce: Math.round(sh.light) });
+    tl.flash = performance.now();
+    // un'occhiata incuriosita quando qualcosa è cambiato parecchio (se non sta facendo altro)
+    if (sh.diff > .08 && !busy && !talking && !listening && !sleeping && !offMode) setMood('curioso', { temp: 1500, i: .6 });
+  } catch (err) {
+    tl.err = err.message || String(err);
+    warn('osserva', 'foto non riuscita', tl.err);
+    if (/NotAllowed|Security|permission/i.test((err.name || '') + tl.err)) { tlStop(); tl.err = 'serve il permesso della fotocamera'; toast('📷 Osservazione fermata: serve il permesso della fotocamera.'); }
+  } finally {
+    tl.busy = false;
+    // il prossimo scatto resta agganciato al ritmo scelto (se è saltato, riparte da adesso)
+    if (tl.on) { tl.next += every; if (tl.next < Date.now()) tl.next = now + every; tlState(); }
+    tlRender();
+  }
+}
+async function tlWake() {
+  if (!tl.on || document.hidden || tl.lock) return;
+  try { tl.lock = await navigator.wakeLock?.request('screen'); tl.lock?.addEventListener('release', () => { tl.lock = null; }); } catch {}
+}
+function tlStart(min) {
+  if (min) { S.tlEvery = min; save(); if (f?.tlEvery) f.tlEvery.value = String(min); }
+  tl.on = true; tl.every = tlEvery(); tl.start = Date.now(); tl.next = Date.now() + 2500; tl.err = ''; tl.movedT = 0;
+  tl.shots = []; tlDb.clear();
+  tlState(); tlWake(); tlRender();
+  dbg('osserva', 'avviata', tlLabel());
+}
+function tlStop() {
+  if (!tl.on) return;
+  tl.on = false; tlState();
+  try { tl.lock?.release(); } catch {} tl.lock = null;
+  tlRender(); dbg('osserva', 'fermata', { foto: tl.shots.length });
+}
+function tlClear() { tl.shots = []; tlDb.clear(); tlRender(); }
+// il telefono si è mosso durante l'osservazione: le foto non sono più confrontabili
+function tlMoved() {
+  if (!tl.on) return;
+  tl.movedT = Date.now();
+  if (Date.now() - tl.movedToast > 30000) { tl.movedToast = Date.now(); toast('📷 Sto osservando: tieni il telefono fermo, se no le foto non si possono confrontare.'); }
+}
+// riprende un'osservazione in corso dopo un ricaricamento della pagina
+(async () => {
+  const st = store.get('kairos.tl', null);
+  const all = await tlDb.all();
+  if (all?.length) tl.shots = all.sort((a, b) => a.t - b.t).map(x => ({ ...x, sig: x.sig instanceof Uint8Array ? x.sig : new Uint8Array(x.sig || []) }));
+  if (st?.on) { tl.on = true; tl.start = st.start || Date.now(); tl.every = st.every || tlEvery(); tl.next = Math.max(Date.now() + 3000, st.next || 0); tlWake(); dbg('osserva', 'ripresa dopo il ricaricamento', { foto: tl.shots.length }); }
+  tlRender();
+})();
+setInterval(() => {
+  if (!tl.on) return;
+  tlBadge();
+  if (tl.busy || Date.now() < tl.next || document.hidden) return;
+  // fotocamera già in uso (foto su richiesta, torcia, riconoscimento musica): riprovo tra poco
+  if (!camView.hidden || torch.stream) { tl.next = Date.now() + 10000; return; }
+  tlShot();
+}, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { tlWake(); tlBadge(); } });
+const fmtLeft = (ms) => { const s = Math.max(0, Math.round(ms / 1000)), h = (s / 3600) | 0, m = ((s % 3600) / 60) | 0, x = s % 60;
+  return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`; };
+function tlBadge() {
+  const b = $('tlBadge'); if (!b) return;
+  b.hidden = !tl.on;
+  if (!tl.on) return;
+  b.querySelector('span').textContent = `${tl.shots.length} foto · ` + (tl.busy ? 'scatto…' : 'prossima ' + fmtLeft(tl.next - Date.now()));
+  b.classList.toggle('snap', performance.now() - tl.flash < 1200);
+}
+function tlRender() {
+  tlBadge();
+  const btn = $('btnTlStart'); if (!btn) return;
+  btn.textContent = tl.on ? '■ Ferma l\'osservazione' : '● Avvia l\'osservazione';
+  $('btnTlAsk').disabled = tl.shots.length < 2; $('btnTlClear').disabled = !tl.shots.length || tl.on;
+  const out = $('tlOut');
+  const first = tl.shots[0], last = tl.shots[tl.shots.length - 1];
+  out.className = 'hint' + (tl.err ? ' bad' : tl.on ? ' ok' : '');
+  out.textContent = (tl.on ? `In corso: una foto ${tlLabel(tl.every)}, ${tl.shots.length} finora.` : tl.shots.length ? `Ferma. ${tl.shots.length} foto salvate.` : 'Nessuna osservazione.')
+    + (first ? ` Dalle ${dayHm(first.t)}` + (last !== first ? ` alle ${dayHm(last.t)}.` : '.') : '') + (tl.err ? ' Ultimo errore: ' + tl.err + '.' : '');
+  const strip = $('tlStrip');
+  strip.innerHTML = tl.shots.slice(-12).map(sh => `<figure data-t="${sh.t}"><img src="${sh.url}" alt=""><figcaption>${hhmm(sh.t)}${sh.diff > .015 ? ' · ' + Math.round(sh.diff * 100) + '%' : ''}</figcaption></figure>`).join('');
+}
+$('tlStrip')?.addEventListener('click', (e) => {
+  const fg = e.target.closest('[data-t]'); if (!fg) return;
+  const sh = tl.shots.find(x => String(x.t) === fg.dataset.t); if (!sh) return;
+  closeDrawers(); showImage({ url: sh.url, q: 'Foto delle ' + hhmm(sh.t), credit: 'Osservazione · ' + dayHm(sh.t) + (tlDescribe(sh) ? ' · ' + tlDescribe(sh) : '') });
+});
+$('btnTlStart')?.addEventListener('click', () => { if (tl.on) { tlStop(); toast('Osservazione fermata.'); } else { tlStart(); toast(`📷 Osservo: una foto ${tlLabel()}. Lascia il telefono fermo.`); } });
+$('btnTlClear')?.addEventListener('click', () => { tlClear(); toast('Foto dell\'osservazione cancellate.'); });
+$('btnTlAsk')?.addEventListener('click', () => { closeDrawers(); send('Cosa è successo durante l\'osservazione?'); });
+$('tlBadge')?.addEventListener('pointerdown', (e) => e.stopPropagation());
+$('tlBadge')?.addEventListener('pointerup', (e) => { e.stopPropagation(); openDrawer('settings'); setTimeout(() => $('tlSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300); });
+
+// comandi a voce: avvia, ferma, cancella
+const TL_NUM = { un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, dieci: 10, quindici: 15, venti: 20, trenta: 30, mezz: 30, mezza: 30 };
+function tlParseEvery(t) {
+  const m = /\bogni\s+(?:(\d+|un[oa]?|due|tre|quattro|cinque|sei|dieci|quindici|venti|trenta|mezz'|mezza)\s*)?(minut\w*|or[ae]\b|oretta)/.exec(t);
+  if (!m) return 0;
+  const n = m[1] ? (+m[1] || TL_NUM[m[1].replace(/'$/, '')] || 1) : 1;
+  const min = /^or/.test(m[2]) ? (m[1] && /^mezz/.test(m[1]) ? 30 : n * 60) : n;
+  // gli intervalli disponibili: il più vicino a quello chiesto
+  return Object.keys(TL_EVERY).map(Number).reduce((a, b) => Math.abs(Math.log(b / min)) < Math.abs(Math.log(a / min)) ? b : a);
+}
+const TL_OBJ = String.raw`(?:l'|la |il |lo |una |un )?(?:osservazion\w*|sorveglianz\w*|time[\s-]?lapse|timelapse|monitoraggio|foto a intervalli|scatti a intervalli)`;
+const TL_START_RX = new RegExp(String.raw`\b(?:(?:inizia|comincia|avvia|attiva|fai partire|accendi|parti con|metti in)\s+(?:a\s+)?${TL_OBJ}|(?:inizia|comincia)\s+a\s+(?:osservare|sorvegliare|monitorare|fotografare)|(?:osserva|sorveglia|monitora|tieni d'occhio|controlla)\s+(?:la stanza|la casa|il posto|questo posto|qui|qua|l'ambiente|cosa succede|quello che succede|cosa accade)|(?:fai|scatta|fammi|scattami)\s+(?:una\s+)?(?:foto|fotografia)\s+ogni\b|(?:osserva|sorveglia|fotografa)\s+ogni\b)`, 'i');
+const TL_STOP_RX = new RegExp(String.raw`\b(?:(?:ferma|fermare|smetti|smettila|basta|interrompi|stop|termina|spegni|disattiva|finisci|chiudi)\s+(?:di\s+|con\s+)?(?:${TL_OBJ}|osservare|sorvegliare|monitorare|fare (?:le )?foto|scattare|fotografare))`, 'i');
+const TL_CLEAR_RX = /\b(?:cancell\w*|elimin\w*|butta\w*|svuot\w*)\s+(?:tutte\s+)?(?:le\s+)?foto\s+(?:dell'osservazione|della sorveglianza|del time[\s-]?lapse|scattate|a intervalli|fatte)/i;
+function detectTlCmd(text) {
+  const t = cmdText(text);
+  if (TL_CLEAR_RX.test(t)) return { op: 'clear' };
+  if (TL_STOP_RX.test(t)) return { op: 'stop' };
+  if (TL_START_RX.test(t)) return { op: 'start', every: tlParseEvery(t) };
+  if (tl.on && /\b(?:adesso|ora|invece|cambia|passa a)\b.*\bogni\b/.test(t) && tlParseEvery(t)) return { op: 'start', every: tlParseEvery(t), change: true };
+  return null;
+}
+function tlCommand(c, said) {
+  youSaid.textContent = '“' + said + '”'; input.value = ''; activity(); stopSpeech();
+  let emo = 'felice', line;
+  if (c.op === 'start') {
+    if (c.change && tl.on) { S.tlEvery = c.every; save(); if (f?.tlEvery) f.tlEvery.value = String(c.every); tl.every = c.every; tl.next = Math.min(tl.next, Date.now() + c.every * 60000); tlState(); tlRender(); line = `Va bene, da adesso una foto ${tlLabel(c.every)}.`; }
+    else {
+      const old = tl.shots.length; tlStart(c.every || 0);
+      emo = 'concentrato';
+      line = `Ok, comincio a osservare: una foto ${tlLabel()}. Lascia il telefono fermo in questo punto e tienimi in primo piano.` + (old ? ' Ho tolto le foto della volta scorsa.' : '') + ' Quando vuoi, chiedimi cosa è successo.';
+    }
+  } else if (c.op === 'stop') {
+    if (!tl.on) { emo = 'perplesso'; line = tl.shots.length ? `Non stavo osservando. Ho ancora ${tl.shots.length} foto: chiedimi cosa è successo.` : 'Non stavo osservando niente.'; }
+    else { tlStop(); line = `Fatto, ho smesso di osservare. Ho ${tl.shots.length} foto` + (tl.shots[0] ? ` dalle ${hhmm(tl.shots[0].t)}` : '') + ': chiedimi cosa è successo.'; }
+  } else { tlClear(); emo = 'sereno'; line = 'Fatto, ho cancellato tutte le foto dell\'osservazione.'; }
+  dbg('osserva', 'comando a voce', c);
+  showBubble(line, { typing: !S.tts });
+  if (S.tts) speakSegments([{ emo, i: .7, text: line }], { raw: true }).catch?.(() => {});
+  else setMood(emo, { temp: 2000 });
+  relisten();
+}
+// "cosa è successo?" quando c'è una serie di foto (o se la domanda parla esplicitamente dell'osservazione)
+const TL_ASK_RX = /\b(?:(?:cosa|che cosa|che|cos')\s*(?:è|e'|e|é)?\s*(?:success\w*|accadut\w*|cambiat\w*|capitat\w*)|(?:cosa|che cosa)\s+(?:hai|avete)\s+(?:visto|osservato|notato|fotografato|registrato)|chi\s+(?:è|e')\s+(?:passat\w*|entrat\w*|venut\w*|stat\w*)|(?:analizza|confronta|studia|guarda|riassumi|racconta\w*)\s+(?:le\s+|l'|la\s+)?(?:foto|osservazion\w*|time[\s-]?lapse|sorveglianz\w*|differenze))/i;
+const TL_HERE_RX = /\b(?:qui|qua|mentre|nel frattempo|in mia assenza|quando non c'ero|ero via|sono stat[oa] via|ero fuori|foto|osserv\w*|sorvegli\w*|time[\s-]?lapse|stanza|casa|periodo|ultim[ei] or[ae]|stanotte|oggi pomeriggio|stamattina|fotocamera|hai visto|hai notato|hai osservato)\b/i;
+function detectTlAsk(text) {
+  // ("è entrato qualcuno?" a parte: \b non funziona davanti alle lettere accentate)
+  const t = cmdText(text), m = TL_ASK_RX.exec(t) || /(?:^|\s)(?:è|e')\s+(?:passat|entrat|venut|arrivat|uscit)\w*\s+qualcuno/.exec(t);
+  if (!m) return false;
+  const explicit = /\b(?:foto|osserv\w*|sorvegli\w*|time[\s-]?lapse)\b/.test(t);
+  if (!tl.shots.length && !tl.on) return explicit;
+  // "cosa è successo a Roma?" non riguarda le foto: serve un riferimento a qui/ora, oppure la domanda nuda
+  const rest = t.slice(m.index + m[0].length).replace(/[?!.,]/g, ' ').trim().split(/\s+/).filter(w => w && !/^(?:qui|qua|poi|allora|intanto|ora|adesso|oggi|nel|frattempo|in|questo|periodo|di|nuovo|alla fine|insomma)$/.test(w));
+  return explicit || TL_HERE_RX.test(t) || !rest.length;
+}
+function tlPick() {
+  const S_ = tl.shots, n = S_.length;
+  if (n <= TL_SEND) return S_.slice();
+  const take = new Set([0, n - 1]);
+  // le coppie prima/dopo dei cambiamenti più grandi
+  const big = S_.map((sh, i) => [sh.diff || 0, i]).filter(([d, i]) => i && d > .02).sort((a, b) => b[0] - a[0]);
+  for (const [, i] of big) { if (take.size >= TL_SEND) break; take.add(i); if (take.size < TL_SEND) take.add(i - 1); }
+  // il resto distribuito nel tempo
+  for (let k = 1; take.size < TL_SEND && k < TL_SEND; k++) take.add(Math.round(k * (n - 1) / TL_SEND));
+  return [...take].sort((a, b) => a - b).map(i => S_[i]);
+}
+function tlContext() {
+  const n = tl.shots.length;
+  if (n < 2) return { note: tl.on
+    ? `\n(OSSERVAZIONE: stai osservando con una foto ${tlLabel(tl.every)}, ma finora hai solo ${n} foto: non c'è ancora niente da confrontare. Dillo all'utente e digli quando arriva la prossima, alle ${hhmm(tl.next)}.)`
+    : '\n(OSSERVAZIONE: non hai nessuna serie di foto da confrontare. Spiega all\'utente che può dirti "osserva ogni 5 minuti" (oppure ogni minuto, 2 minuti, ogni ora, 3 o 5 ore) lasciando il telefono fermo, e poi chiederti cosa è successo.)', images: [] };
+  const pick = tlPick(), idx = new Map(tl.shots.map((sh, i) => [sh, i + 1]));
+  const first = tl.shots[0], last = tl.shots[n - 1];
+  const lines = [];
+  let quietFrom = null;
+  for (let i = 1; i < n; i++) {
+    const sh = tl.shots[i], d = tlDescribe(sh), calm = (sh.diff || 0) < .015 && !sh.moved && !sh.gap && Math.abs(sh.light) <= 18;
+    if (calm) { if (!quietFrom) quietFrom = tl.shots[i - 1]; continue; }
+    if (quietFrom) { lines.push(`- dalle ${hhmm(quietFrom.t)} alle ${hhmm(tl.shots[i - 1].t)}: nessun cambiamento`); quietFrom = null; }
+    lines.push(`- ${hhmm(sh.t)} (foto ${i + 1}${pick.includes(sh) ? ', allegata' : ''}): ${d}`);
+  }
+  if (quietFrom) lines.push(`- dalle ${hhmm(quietFrom.t)} alle ${hhmm(last.t)}: nessun cambiamento`);
+  const images = pick.map(sh => ({ mime: 'image/jpeg', b64: sh.url.split(',')[1], url: sh.url, label: `Foto ${idx.get(sh)} di ${n}, scattata alle ${dayHm(sh.t)}:` }));
+  const note = `\n(OSSERVAZIONE: con il telefono fermo nello stesso punto hai scattato una foto ${tlLabel(tl.every)} con la fotocamera ${S.tlCam === 'user' ? 'frontale' : 'posteriore'}, ` +
+    `dalle ${dayHm(first.t)} alle ${dayHm(last.t)}: ${n} foto in tutto${tl.on ? ', e stai ancora osservando' : ''}. ` +
+    `Qui allegate ci sono ${images.length} foto in ordine di tempo, ognuna preceduta dall'ora dello scatto` + (images.length < n ? ' (la prima, l\'ultima e quelle subito prima e subito dopo i cambiamenti più grandi)' : '') + '. ' +
+    `Misura automatica delle differenze tra ogni foto e la precedente:\n${lines.slice(-40).join('\n')}\n` +
+    `Confronta le foto una dopo l'altra: cosa compare, cosa sparisce, cosa si sposta o cambia (persone, animali, oggetti, porte, finestre, luci accese o spente, luce del giorno, tempo atmosferico). ` +
+    `Poi ricostruisci cosa è successo in quel periodo con un piccolo racconto in ordine di tempo, citando gli orari. Distingui quello che vedi da quello che deduci, non inventare dettagli che nelle foto non ci sono, ` +
+    `e se il telefono è stato mosso o la luce è cambiata dillo. Per questa risposta puoi parlare più a lungo del solito, sempre in tono parlato e nel tuo carattere.)`;
+  return { note, images };
+}
+
 /* ---------- riconoscimento della musica (AudD) ----------
    "che canzone è?", "cosa sto ascoltando?", "chi canta?": Kairos ascolta qualche secondo con il microfono
    (senza filtri per la voce, che rovinerebbero la musica), manda l'audio ad AudD e commenta il risultato nel suo carattere. */
@@ -3355,7 +3653,7 @@ async function sysInfo() {
 function selfCard() {
   const P = persona(), eng = S.tts ? (CLOUD[S.engine] ? CLOUD[S.engine].name + (cloudEngine() ? '' : ' (ora non disponibile: uso la voce del dispositivo)') : 'voce del dispositivo') : 'voce spenta (solo testo)';
   const feats = ['emozioni sul volto', 'azioni del corpo virtuale', 'immagini cercate online', 'fotocamera su richiesta', 'riconoscimento della musica (AudD)', 'meteo dalla posizione',
-    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'posizione GPS, percorsi' + (ttOn() ? ' e traffico in tempo reale' : ''), contacts.length ? `rubrica (${contacts.length} contatti)` : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '', S.nudge ? 'richiamare l\'attenzione quando nessuno ti usa (dici che ti senti solo o racconti una barzelletta)' : '',
+    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', spLinked() ? 'controllo di Spotify' : '', 'posizione GPS, percorsi' + (ttOn() ? ' e traffico in tempo reale' : ''), contacts.length ? `rubrica (${contacts.length} contatti)` : '', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '', 'osservazione a intervalli con la fotocamera (con il telefono fermo scatti una foto ogni 1, 2 o 5 minuti, ogni ora, ogni 3 o 5 ore e poi ricostruisci cosa è successo confrontando le differenze tra le foto; si avvia dicendo «osserva ogni 5 minuti», si ferma con «ferma l\'osservazione» e poi si chiede «cosa è successo?»)' + (tl.on ? ` (ora stai osservando: una foto ${tlLabel(tl.every)}, ${tl.shots.length} finora)` : ''), S.nudge ? 'richiamare l\'attenzione quando nessuno ti usa (dici che ti senti solo o racconti una barzelletta)' : '',
     S.bargeIn ? 'interruzione vocale (barge-in)' : '', S.hands ? 'conversazione a mani libere' : ''].filter(Boolean);
   return `CHI SEI: sei Kairos (versione ${APP_VERSION} del ${APP_DATE}), un'app web (PWA) che gira nel browser di chi ti usa; il tuo volto è disegnato sullo schermo. ` +
     `Il tuo cervello è il modello ${S.model || 'non impostato'} di ${PRESETS[S.preset]?.label || S.preset}; la tua voce: ${eng}; il tuo carattere: ${P.label}. ` +
@@ -4720,13 +5018,16 @@ async function send(text, opts = {}) {
   // senza Spotify collegato, "avanti" o "pausa" da soli possono voler dire altro: decide il modello
   if (spc && (spLinked() || spc.explicit)) { spQuick(spc, text).finally(relisten); return; }
   // "cancella la memoria": subito, senza modello
+  // "osserva ogni 5 minuti", "ferma l'osservazione": subito, senza modello
+  const tlc = !opts.internal && detectTlCmd(text);
+  if (tlc) { tlCommand(tlc, text); return; }
   const forget = !opts.internal && detectForget(text);
   if (forget) { forgetAll(text, forget); return; }
   // primo avvio: la prima risposta alla domanda "come ti chiami?" è il nome dell'utente
   if (!opts.internal) {
     const first = nameUnknown();
     // finché non sa il nome, una risposta breve è il nome, a meno che non sia un comando ("balla", "mostrami…")
-    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text) || detectSearch(text) || detectSystem(text) || detectPhone(text));
+    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text) || detectSearch(text) || detectSystem(text) || detectPhone(text) || detectTlCmd(text));
     const n = nameFrom(text, first && !cmd);
     if (n && n !== S.userName) {
       setUserName(n);
@@ -4764,18 +5065,20 @@ async function send(text, opts = {}) {
   else history.push({ role: 'user', content: text });
   renderLog();
   // comandi fisici ("vai a letto", "urla") e facce richieste ("fai la faccia triste"), riconosciuti già nella frase
-  const wantMusic = !opts.internal && !opts.camera && detectMusic(text);
-  const wantCam = wantMusic ? null : opts.camera || detectCamera(text);
+  // "cosa è successo?" dopo un'osservazione a intervalli: niente nuova foto, si confrontano quelle scattate
+  const wantTl = !opts.internal && !opts.camera && detectTlAsk(text);
+  const wantMusic = !opts.internal && !opts.camera && !wantTl && detectMusic(text);
+  const wantCam = wantMusic || wantTl ? null : opts.camera || detectCamera(text);
   // "apri WhatsApp", "metti dei Queen": l'app si apre quando ha finito di parlare (vince sulle azioni: "metti una canzone" non è "canta")
   // timer, sveglie, torcia…: riconosciuti anche senza il modello (vincono su "apri l'orologio")
-  const wantPhone = wantMusic || wantCam || opts.internal ? null : detectPhone(text);
-  const wantOpen = wantMusic || wantCam || wantPhone || opts.internal ? null : detectPlay(text) || detectOpen(text);
+  const wantPhone = wantMusic || wantCam || wantTl || opts.internal ? null : detectPhone(text);
+  const wantOpen = wantMusic || wantCam || wantTl || wantPhone || opts.internal ? null : detectPlay(text) || detectOpen(text);
   const phoneReqs = [], spReqs = [], geoReqs = [];
   // "dove sono?", "quanto ci metto ad arrivare a…", "com'è il traffico?"
-  const wantGeo = !opts.internal && !wantMusic && !wantCam ? detectGeo(text) : null;
+  const wantGeo = !opts.internal && !wantMusic && !wantCam && !wantTl ? detectGeo(text) : null;
   let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
   const step = opts.agentStep || 0;
-  const wantImg = wantCam || wantMusic || wantOpen || wantPhone ? null : detectImage(text), wantAct = wantImg || wantOpen || wantPhone ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
+  const wantImg = wantCam || wantTl || wantMusic || wantOpen || wantPhone ? null : detectImage(text), wantAct = wantImg || wantOpen || wantPhone ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
   if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen || wantPhone) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen, telefono: wantPhone });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
   // Se il modello indica un soggetto diverso con [immagine:…], lo proviamo se la prima ricerca non trova nulla
@@ -4811,6 +5114,14 @@ async function send(text, opts = {}) {
       if (u?.role === 'user') u.content += '\n(Foto appena scattata con la tua fotocamera ' + (photo.facing === 'environment' ? 'posteriore (guarda davanti al telefono)' : 'frontale (guarda l\'utente)') + ': è ciò che vedi ora.)';
     }
     setMood('curioso', { temp: 1e9, i: .8 });
+  }
+  // osservazione: le foto scelte, con l'ora dello scatto, e la cronologia delle differenze misurate
+  let tlPics = null, tlNote = '';
+  if (wantTl) {
+    const c = tlContext(); tlNote = c.note;
+    const u = history[history.length - 1]; if (u?.role === 'user') u.content += c.note;
+    if (c.images.length) { tlPics = c.images; showThumb(c.images[c.images.length - 1].url); toast(`📷 Confronto ${c.images.length} foto dell'osservazione…`); setMood('concentrato', { temp: 1e9, i: .8 }); }
+    dbg('osserva', 'analisi', { foto: tl.shots.length, allegate: c.images.length });
   }
   // "che canzone è?": prima ascolta la musica e la riconosce, poi il modello la commenta nel suo carattere
   let song = null;
@@ -4852,7 +5163,7 @@ async function send(text, opts = {}) {
   // Cartesia/ElevenLabs e si sentiva la voce del dispositivo. Lo richiediamo prima di parlare (al massimo ogni 20 s)
   if (proxyBase() && proxy.err && Date.now() - (loadProxy.t || 0) > 20000) { loadProxy.t = Date.now(); await loadProxy(); if (!alive()) return; }
   // meteo: dati veri dalla posizione del telefono (neve compresa)
-  if (!opts.internal && !wantMusic && !wantCam && detectWeather(text)) {
+  if (!opts.internal && !wantMusic && !wantCam && !wantTl && detectWeather(text)) {
     try {
       const w = await Promise.race([weatherCtx(), new Promise((_, rej) => setTimeout(() => rej(new Error('meteo troppo lento')), 7000))]);
       if (!alive()) return;
@@ -4862,7 +5173,7 @@ async function send(text, opts = {}) {
   }
   // agente: risultati della ricerca (passo automatico) o ricerca chiesta direttamente ("cerca online…")
   let agentMsg = null, searched = opts.searchRes || null;
-  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantOpen && !wantImg ? detectSearch(text) : null;
+  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && !wantImg ? detectSearch(text) : null;
   if (!searched && askSearch) {
     thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
     searched = await research(askSearch);   // non lancia mai errori e ha un tempo massimo
@@ -4874,7 +5185,7 @@ async function send(text, opts = {}) {
     if (agentMsg?.role === 'user') agentMsg.content += searchNote(searched, Math.max(1, step));
   }
   // "che cellulare ho?", "quanta batteria?", "chi sei?": informazioni lette adesso dal dispositivo
-  if (opts.sys || (!opts.internal && !wantMusic && !wantCam && !wantOpen && detectSystem(text))) {
+  if (opts.sys || (!opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && detectSystem(text))) {
     try {
       const info = await withTimeout(sysInfo(), 5000);
       if (!alive()) return;
@@ -4896,7 +5207,7 @@ async function send(text, opts = {}) {
   }
   // "cosa ho domani?": gli appuntamenti del calendario Google arrivano insieme alla domanda
   let agendaDone = false;
-  if (opts.agenda || (!opts.internal && !wantMusic && !wantCam && AGENDA_RX.test(text))) {
+  if (opts.agenda || (!opts.internal && !wantMusic && !wantCam && !wantTl && AGENDA_RX.test(text))) {
     const [from, to] = opts.agenda ? [opts.agenda.from, opts.agenda.to] : agendaRange(text);
     const note = (await withTimeout(agendaCtx(from, to), 9000)) || '(Il calendario non ha risposto in tempo.)';
     if (!alive()) return;
@@ -4926,7 +5237,7 @@ async function send(text, opts = {}) {
     watch(attempt ? 20000 : 25000);
     try {
       await callLLM(history.slice(-Math.max(2, +S.histLen || 12)), {
-        signal: ctrl.signal, meta, nudge, boost, image: photo,
+        signal: ctrl.signal, meta, nudge, boost, image: photo, images: tlPics, long: !!tlPics,
         onAlive: () => { if (alive()) watch(15000); },
         onDelta: (d) => {
           if (!alive()) return;
@@ -4951,7 +5262,7 @@ async function send(text, opts = {}) {
       kind = stalled ? 'timeout' : errKind(err);
       lastErr = stalled ? llmErr('Il modello non risponde: riprova tra poco.', 'timeout') : err;
       // il modello scelto non accetta immagini: inutile riprovare
-      if (photo && kind === 'config' && /image|vision|multimodal|multi-modal|content must be a string|image_url|picture/i.test(err.message || '')) {
+      if ((photo || tlPics) && kind === 'config' && /image|vision|multimodal|multi-modal|content must be a string|image_url|picture/i.test(err.message || '')) {
         kind = 'novision'; lastErr = llmErr(`Il modello ${S.model} non vede le immagini: scegline uno con la vista (es. GPT-4o mini, Claude, Gemini).`, 'novision');
       }
       warn('llm', 'errore: ' + kind, netMsg(lastErr));
@@ -5054,13 +5365,15 @@ async function send(text, opts = {}) {
   const agendaReq = phoneReqs.find(p => p.type === 'agenda');
   if (geoDone) geoCard();   // pulsante per avviare la navigazione
   dbg('turno', `fine turno (${ms()} ms)`);
-  if (photo) hideThumb(5000);
+  if (photo || tlPics) hideThumb(5000);
+  // nello storico resta solo un promemoria breve: la cronologia completa costerebbe token a ogni turno successivo
+  if (tlPics) for (const m of history) if (m.role === 'user' && m.content.includes(tlNote)) m.content = m.content.replace(tlNote, `\n(Hai analizzato ${tlPics.length} foto dell'osservazione ${tlLabel(tl.every)}.)`);
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
   // nello storico i risultati completi della ricerca diventano un riassunto (non servono più e costano token)
   if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
   // il modello ha promesso di cercare senza il tag, o la ricerca web di Claude si è fermata a metà (pause_turn):
   // cerchiamo noi con la domanda dell'utente, invece di lasciarlo "in attesa" per sempre
-  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !spReqs.length && !wantGeo && !geoReqs.length && !geoDone && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
+  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !tlPics && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !spReqs.length && !wantGeo && !geoReqs.length && !geoDone && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
     wantSearch = llmMeta.searchQ || lastUserQuestion() || text;
     dbg('agente', llmMeta.finish === 'pause_turn' ? 'ricerca di Claude in pausa: continuo io' : 'il modello ha promesso di cercare senza il tag: cerco io', wantSearch);
   }
@@ -5137,7 +5450,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
@@ -5233,6 +5546,8 @@ for (const k in f) {
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
     if (k === 'hands' && S.hands && SR) { mic.want = true; }
+    if (k === 'tlEvery' && tl.on) { S.tlEvery = +S.tlEvery || 5; tl.every = S.tlEvery; tl.next = Math.min(tl.next, Date.now() + tl.every * 60000); tlState(); tlRender(); }
+    if (k === 'tlMax') { S.tlMax = +S.tlMax || 48; tlTrim(); tlRender(); }
     if (k === 'nudge' || k === 'nudgeMin') { nudge.next = 0; if ($('nudgeBox')) $('nudgeBox').hidden = !S.nudge; }
     if (k === 'bargeIn') { if (!S.bargeIn) bargeDisarm('disattivato dalle impostazioni'); else bargeArm(); $('bargeBox').hidden = !S.bargeIn; dbg('barge', S.bargeIn ? 'abilitato' : 'disabilitato'); }
     if (k === 'key' || k === 'base' || k === 'kind' || k === 'engine') preconnect();
