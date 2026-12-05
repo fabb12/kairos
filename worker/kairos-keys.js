@@ -4,6 +4,9 @@
 
    Richieste:   GET  /config                → quali servizi hanno una chiave + impostazioni predefinite per l'app
                 ANY  /<servizio>/<percorso>   → inoltrata a https://<api del servizio>/<percorso>
+                GET  /search?q=…&n=6          → ricerca web per l'agente di Kairos (Brave o Tavily se hanno la chiave,
+                                                altrimenti DuckDuckGo, gratis e senza chiave)
+                GET  /read?url=…              → testo leggibile di una pagina web (per leggere i risultati)
 
    Protezioni:  - solo i siti in ALLOWED_ORIGINS (es. https://tuonome.github.io)
                 - solo i percorsi che servono a Kairos (niente gestione account, file, cancellazioni…)
@@ -25,6 +28,67 @@ const SERVICES = {
 const PASS_HEADERS = ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access', 'cartesia-version', 'http-referer', 'x-title'];
 // impostazioni predefinite per chi apre l'app la prima volta: variabile del Worker → impostazione dell'app
 const DEFAULTS = { DEFAULT_PRESET: 'preset', DEFAULT_MODEL: 'model', DEFAULT_ENGINE: 'engine', DEFAULT_CARTESIA_VOICE: 'caVoice', DEFAULT_CARTESIA_MODEL: 'caModel', DEFAULT_ELEVEN_VOICE: 'elVoice', DEFAULT_PERSONALITY: 'personality' };
+
+/* ---------- agente di ricerca: cerca sul web e legge le pagine ---------- */
+const UA = 'Mozilla/5.0 (compatible; KairosAgent/1.0; +https://github.com/fabb12/kairos)';
+const decodeHtml = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#x27;|&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
+async function searchBrave(q, n, key) {
+  const r = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${n}&search_lang=it&country=IT`, { headers: { 'x-subscription-token': key, accept: 'application/json' } });
+  if (!r.ok) throw new Error('Brave ' + r.status);
+  const d = await r.json();
+  return (d.web?.results || []).map(x => ({ title: decodeHtml(x.title), url: x.url, snippet: decodeHtml(x.description), date: x.age || '' }));
+}
+async function searchTavily(q, n, key) {
+  const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({ query: q, max_results: n, search_depth: 'basic' }) });
+  if (!r.ok) throw new Error('Tavily ' + r.status);
+  const d = await r.json();
+  return (d.results || []).map(x => ({ title: x.title, url: x.url, snippet: x.content || '', text: x.content || '' }));
+}
+async function searchDdg(q, n) {
+  const r = await fetch('https://html.duckduckgo.com/html/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA, 'accept-language': 'it-IT,it;q=0.9' },
+    body: 'q=' + encodeURIComponent(q) + '&kl=it-it' });
+  if (!r.ok) throw new Error('DuckDuckGo ' + r.status);
+  const html = await r.text(), out = [];
+  // ogni risultato: il link del titolo e, prima del risultato successivo, il suo estratto
+  const parts = html.split(/(?=<a[^>]+class="result__a")/).slice(1);
+  for (const part of parts) {
+    if (out.length >= n) break;
+    const m = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>(?:[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div|td)>)?/.exec(part);
+    if (!m) continue;
+    let url = m[1].replace(/&amp;/g, '&');
+    const u = /[?&]uddg=([^&]+)/.exec(url); if (u) url = decodeURIComponent(u[1]);
+    if (url.startsWith('//')) url = 'https:' + url;
+    if (!/^https?:\/\//.test(url) || /duckduckgo\.com\/y\.js|ad_provider/.test(url)) continue;
+    out.push({ title: decodeHtml(m[2]), url, snippet: decodeHtml(m[3] || '') });
+  }
+  return out;
+}
+// solo siti pubblici: niente indirizzi interni
+function publicUrl(raw) {
+  let u; try { u = new URL(raw); } catch { return null; }
+  if (!/^https?:$/.test(u.protocol) || u.username || u.password) return null;
+  const h = u.hostname.toLowerCase();
+  if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal') || /^(\d+\.){3}\d+$/.test(h) || h.includes(':')) return null;
+  return u;
+}
+async function readPage(raw) {
+  const u = publicUrl(raw); if (!u) throw new Error('indirizzo non permesso');
+  const r = await fetch(u, { headers: { 'user-agent': UA, accept: 'text/html,text/plain', 'accept-language': 'it-IT,it;q=0.9' }, redirect: 'follow', cf: { cacheTtl: 600 } });
+  if (!r.ok) throw new Error('HTTP ' + r.status);
+  const type = r.headers.get('content-type') || '';
+  if (!/text\/html|text\/plain|xhtml/.test(type)) throw new Error('non è una pagina di testo');
+  let html = '';
+  const reader = r.body.getReader(), dec = new TextDecoder();
+  while (html.length < 1500000) { const { done, value } = await reader.read(); if (done) break; html += dec.decode(value, { stream: true }); }
+  try { reader.cancel(); } catch {}
+  const title = decodeHtml((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || '');
+  const body = html.replace(/<head[\s\S]*?<\/head>/i, ' ').replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|iframe)[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>|<br\s*\/?>/gi, '\n');
+  const text = body.split('\n').map(decodeHtml).filter(l => l.length > 40).join('\n').slice(0, 12000);
+  return { title, url: u.href, text };
+}
 
 const hits = new Map();   // limite al minuto per IP (per istanza del Worker: un freno, non una garanzia)
 
@@ -70,7 +134,25 @@ export default {
     if (url.pathname === '/' || url.pathname === '/config') {
       const defaults = {};
       for (const [envName, setting] of Object.entries(DEFAULTS)) if (env[envName]) defaults[setting] = env[envName];
-      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD }, 200, origin);
+      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'DuckDuckGo' }, 200, origin);
+    }
+
+    // agente di ricerca (non usa le chiavi dei servizi a pagamento, salvo Brave/Tavily se impostate)
+    if (url.pathname === '/search' || url.pathname === '/read') {
+      const ip = request.headers.get('cf-connecting-ip') || 'x';
+      if (!rateOk(ip + ':agent', +(env.RATE_PER_MINUTE || 120))) return json({ error: 'troppe richieste, riprova tra un minuto' }, 429, origin);
+      if (!(await dailyOk(env, 'agent'))) return json({ error: 'limite giornaliero delle ricerche raggiunto' }, 429, origin);
+      try {
+        if (url.pathname === '/read') return json(await readPage(url.searchParams.get('url') || ''), 200, origin);
+        const q = (url.searchParams.get('q') || '').slice(0, 200), n = Math.min(10, +url.searchParams.get('n') || 6);
+        if (!q) return json({ error: 'manca la domanda' }, 400, origin);
+        let results = [], engine = '';
+        for (const [name, fn] of [['Brave', env.BRAVE_API_KEY && (() => searchBrave(q, n, env.BRAVE_API_KEY))], ['Tavily', env.TAVILY_API_KEY && (() => searchTavily(q, n, env.TAVILY_API_KEY))], ['DuckDuckGo', () => searchDdg(q, n)]]) {
+          if (!fn) continue;
+          try { results = await fn(); engine = name; if (results.length) break; } catch (err) { engine = name + ' (errore: ' + err.message + ')'; }
+        }
+        return json({ engine, results }, 200, origin);
+      } catch (err) { return json({ error: err.message }, 502, origin); }
     }
 
     const m = url.pathname.match(/^\/([a-z]+)(\/.*)?$/);

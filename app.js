@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '28', APP_DATE = '5 dicembre 2026', APP_NEWS = 'labbra sincronizzate con la voce; conosce se stesso e il dispositivo ("che cellulare ho?", "quanta batteria ho?"); apre le app e mette la musica';
+const APP_VERSION = '29', APP_DATE = '5 dicembre 2026', APP_NEWS = 'agente di ricerca online con qualsiasi modello ("cerca online…"); "cancella la memoria" a voce; labbra sincronizzate; conosce il dispositivo';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1265,6 +1265,9 @@ function systemPrompt() {
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
     `Non dire mai che non puoi aprire app o mettere musica.\n` +
+    `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
+    `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
+    `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1700,6 +1703,8 @@ function makeSegmenter(emit) {
         const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
         const cm = CAM_TAG.exec(whole);
         if (cm) { emit({ look: camOfTag(cm[1]) }); actions++; buf = buf.slice(close + 1); continue; }
+        const sm = SEARCH_TAG.exec(whole);
+        if (sm) { emit({ search: sm[1].trim().slice(0, 120) }); actions++; buf = buf.slice(close + 1); continue; }
         if (SYS_TAG.test(whole)) { emit({ sys: true }); actions++; buf = buf.slice(close + 1); continue; }
         const om = OPEN_TAG.exec(whole), pm = PLAY_TAG.exec(whole);
         if (pm) { emit({ open: { music: pm[1].replace(/[?!.…]+$/, '').replace(/^(?:il|lo|la|i|gli|le|un|uno|una)\s+/i, '').trim().slice(0, 80), svc: svcOfName(pm[2]) } }); actions++; buf = buf.slice(close + 1); continue; }
@@ -2890,6 +2895,79 @@ function selfCard() {
     `Non puoi eseguire comandi del sistema operativo né leggere i file: lo fai solo tramite il browser.\n`;
 }
 
+/* ---------- agente di ricerca online ----------
+   Funziona con qualsiasi cervello (anche quelli senza ricerca web propria, come OpenAI o Groq):
+   1. il modello, quando gli serve un'informazione aggiornata o che non sa, scrive [cerca:DOMANDA] e una frase breve;
+      oppure l'utente lo chiede direttamente ("cerca online…", "ultime notizie su…")
+   2. l'app cerca sul web (server delle chiavi: Brave o Tavily se hanno la chiave, altrimenti DuckDuckGo;
+      senza server: Wikipedia), legge le pagine migliori e ne estrae i passaggi utili
+   3. i risultati tornano al modello in un turno automatico; se non bastano può cercare ancora (fino a 3 passi),
+      poi risponde citando le fonti. Nello storico resta solo un riassunto, per non consumare token. */
+const AGENT_MAX = 3;
+const proxyHeaders = () => S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {};
+const SEARCH_TAG = /^\[\s*(?:cerca|search|ricerca|web|google)\s*[:=]\s*([^\]]+?)\s*\]$/i;
+const SEARCH_RX = /(?:^|\b)(?:cerca(?:mi|re)?|ricerca|trova(?:mi)?|guarda|controlla|verifica)\s+(?:su\s+(?:internet|google|web|la rete)|online|in rete|sul web)\s+(.+)|(?:^|\b)(?:cerca(?:mi)?|trova(?:mi)?)\s+(.+?)\s+(?:su\s+(?:internet|google|web)|online|in rete|sul web)\b|(?:^|\b)(?:ultime notizie|novità|news)\s+(?:su|di|del|della|dello|sul|sulla|riguardo)\s+(.+)|(?:^|\b)(?:che notizie ci sono|cosa è successo oggi|ultime notizie|notizie di oggi)\b/i;
+function detectSearch(text) {
+  const t = cmdText(text), m = SEARCH_RX.exec(t);
+  if (!m) return null;
+  const q = (m[1] || m[2] || (m[3] ? 'ultime notizie ' + m[3] : '') || '').replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|subito)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return q || (/notizie|successo|news/.test(t) ? 'notizie di oggi Italia' : null);
+}
+const agentFetch = (u, opt = {}) => fetch(u, { ...opt, signal: AbortSignal.timeout ? AbortSignal.timeout(opt.ms || 9000) : undefined });
+let searchSrv = null;   // il server delle chiavi sa cercare? (serve la versione aggiornata del Worker)
+async function srvSearch(q) {
+  if (!proxyBase() || searchSrv === false) return null;
+  try {
+    const r = await agentFetch(proxyBase() + '/search?q=' + enc(q) + '&n=6', { headers: proxyHeaders() });
+    if (r.status === 404) { searchSrv = false; warn('agente', 'il server delle chiavi non sa ancora cercare: aggiorna il Worker'); return null; }
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json(); searchSrv = true;
+    return { engine: d.engine || 'web', results: (d.results || []).filter(x => x.url) };
+  } catch (err) { warn('agente', 'ricerca dal server non riuscita', err.message); return null; }
+}
+async function srvRead(url) {
+  if (!searchSrv) return null;
+  try {
+    const r = await agentFetch(proxyBase() + '/read?url=' + enc(url), { headers: proxyHeaders(), ms: 8000 });
+    if (!r.ok) return null;
+    return await r.json();
+  } catch { return null; }
+}
+async function wikiSearch(q) {
+  const lang = (S.lang || 'it').slice(0, 2);
+  const d = await agentFetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${enc(q)}&gsrlimit=4&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exchars=1200`).then(r => r.json());
+  return { engine: 'Wikipedia', results: Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).map(p => ({ title: p.title, url: p.fullurl, snippet: p.extract || '', text: p.extract || '' })) };
+}
+// i passaggi della pagina che parlano della domanda (le pagine intere sono troppo lunghe)
+function bestPassages(text, q, max = 1400) {
+  const words = normName(q).split(' ').filter(w => w.length > 3);
+  const paras = String(text || '').split(/\n+|(?<=[.!?])\s{2,}/).map(p => p.trim()).filter(p => p.length > 60);
+  const score = (p) => { const n = normName(p); return words.reduce((s, w) => s + (n.includes(w) ? 1 : 0), 0) + (/\d/.test(p) ? .3 : 0); };
+  const top = paras.map((p, i) => ({ p, i, s: score(p) })).sort((a, b) => b.s - a.s || a.i - b.i).slice(0, 4).sort((a, b) => a.i - b.i);
+  let out = ''; for (const x of top) { if (out.length + x.p.length > max) break; out += (out ? ' … ' : '') + x.p; }
+  return out || String(text || '').slice(0, max);
+}
+// cerca, legge le pagine migliori e prepara il riassunto per il modello: non lancia mai errori
+async function research(q) {
+  const t0 = performance.now();
+  let res = await srvSearch(q);
+  if (!res || !res.results.length) { try { res = await wikiSearch(q); } catch (err) { warn('agente', 'Wikipedia non raggiungibile', err.message); } }
+  if (!res || !res.results.length) return { q, text: `Nessun risultato trovato per «${q}» (ricerca non disponibile o senza risultati).`, sources: [] };
+  const top = res.results.slice(0, 5);
+  // legge le prime pagine in parallelo (solo con il server: il browser non può leggere gli altri siti)
+  const pages = await Promise.all(top.slice(0, 3).map(r => r.text ? null : srvRead(r.url)));
+  const lines = top.map((r, i) => {
+    const body = pages[i]?.text ? bestPassages(pages[i].text, q) : (r.text || r.snippet || '');
+    return `[${i + 1}] ${r.title}${r.date ? ' (' + r.date + ')' : ''} — ${new URL(r.url).hostname.replace(/^www\./, '')}\n${body.slice(0, i < 3 ? 1400 : 300)}`;
+  });
+  bump('ricerca web', 'ricerche');
+  dbg('agente', `ricerca «${q}» con ${res.engine}: ${top.length} risultati, ${pages.filter(Boolean).length} pagine lette (${Math.round(performance.now() - t0)} ms)`);
+  return { q, engine: res.engine, text: lines.join('\n\n'), sources: top.map(r => new URL(r.url).hostname.replace(/^www\./, '')) };
+}
+const searchNote = (r, step) => `\n(Risultati della ricerca online per «${r.q}», fatta adesso${r.engine ? ' con ' + r.engine : ''}:\n${r.text}\n` +
+  `Rispondi alla domanda dell'utente usando questi risultati: dai i fatti precisi (numeri, date, nomi) e cita a voce la fonte principale in modo naturale (es. "secondo l'ANSA"). ` +
+  (step < AGENT_MAX ? 'Se i risultati non bastano puoi cercare ancora scrivendo solo [cerca:ALTRA DOMANDA] e una frase brevissima.' : 'Non puoi più cercare: rispondi con quello che hai, e se non basta dillo onestamente.') + ')';
+
 const WEATHER_RX = /\b(meteo|(?<!quanto )tempo fa|che tempo (?:c.è|ci sar)|previsioni|piov|pioggia|nevic|neve|nevica|grandin|temporal|temperatura|quanti gradi|fa freddo|fa caldo|ombrello|vento|nebbia|sole oggi|giacca)/i;
 const detectWeather = (text) => WEATHER_RX.test(cmdText(text));
 const WMO = { 0: 'sereno', 1: 'quasi sereno', 2: 'parzialmente nuvoloso', 3: 'coperto', 45: 'nebbia', 48: 'nebbia con brina', 51: 'pioviggine leggera', 53: 'pioviggine', 55: 'pioviggine fitta',
@@ -3229,6 +3307,31 @@ function greetUser(said, n) {
   if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
 }
 
+/* ---------- "cancella la memoria" ----------
+   Cancella davvero tutto lo storico della conversazione (anche quello salvato nel browser), subito e senza
+   chiedere al modello. "Dimenticati di me" / "anche il mio nome" cancella anche il nome. */
+const FORGET_RX = /(?:^|\b)(?:cancell\w*|svuot\w*|azzer\w*|resett\w*|reset|elimin\w*|pulisc\w*|pulir\w*|cancellare|dimentic\w*|scord\w*)\s+(?:pure\s+|anche\s+|subito\s+)?(?:tutt[ao]\s+|tutte\s+|tutti\s+)?(?:la\s+|le\s+|lo\s+|il\s+|i\s+|quello che\s+|quel che\s+|ci[oò] che\s+)?(?:tua\s+|mia\s+|nostra\s+|tue\s+|nostre\s+)?(?:memoria|memorie|cronologia|storico|storia|conversazion\w*|chat|messaggi|discorsi|tutto|ti ho detto|abbiamo detto|ci siamo detti)\b|(?:^|\b)dimenticati (?:tutto|di me|ogni cosa)\b|(?:^|\b)(?:ricominciamo|ripartiamo) da (?:capo|zero)\b/i;
+function detectForget(text) {
+  const t = cmdText(text);
+  if (!FORGET_RX.test(t)) return null;
+  return { name: /\b(?:di me|(?:anche|pure) (?:il )?(?:mio )?nome|chi sono|come mi chiamo|tutto quanto|ogni cosa)\b/.test(t) };
+}
+function forgetAll(said, opt) {
+  youSaid.textContent = '“' + said + '”'; input.value = '';
+  activity(); stopSpeech(); hideImage?.();
+  const n = history.length;
+  history = []; store.set('kairos.history', []); botSaid.text = ''; renderLog();
+  if (opt.name) { setUserName(''); }
+  dbg('memoria', 'cancellata a voce', { messaggi: n, nome: !!opt.name });
+  const a = opt.name ? 'Fatto: ho cancellato tutta la memoria, anche il tuo nome.' : 'Fatto: ho cancellato tutta la memoria della nostra conversazione.';
+  const b = opt.name ? 'Piacere, io sono ' + S.name + '. Tu come ti chiami?' : 'Ricominciamo da capo!';
+  showBubble(a + ' ' + b, { typing: !S.tts });
+  if (S.tts) speakSegments([{ emo: 'stordito', i: .6, text: a }, { emo: 'felice', i: .7, text: b }], { raw: true });
+  else setMood('sorpreso', { temp: 2000 });
+  toast('Memoria cancellata.');
+  if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
+}
+
 /* ---------- conversation ---------- */
 let busy = false, turnId = 0, llmAbort = null;
 // interrompere mentre parla o pensa: si ferma subito (e, a seconda del carattere, sbuffa)
@@ -3261,11 +3364,14 @@ async function send(text, opts = {}) {
   if (busy || talking) interrupt();
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
+  // "cancella la memoria": subito, senza modello
+  const forget = !opts.internal && detectForget(text);
+  if (forget) { forgetAll(text, forget); return; }
   // primo avvio: la prima risposta alla domanda "come ti chiami?" è il nome dell'utente
   if (!opts.internal) {
     const first = nameUnknown();
     // finché non sa il nome, una risposta breve è il nome, a meno che non sia un comando ("balla", "mostrami…")
-    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text));
+    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text) || detectSearch(text) || detectSystem(text));
     const n = nameFrom(text, first && !cmd);
     if (n && n !== S.userName) {
       setUserName(n);
@@ -3305,7 +3411,8 @@ async function send(text, opts = {}) {
   const wantCam = wantMusic ? null : opts.camera || detectCamera(text);
   // "apri WhatsApp", "metti dei Queen": l'app si apre quando ha finito di parlare (vince sulle azioni: "metti una canzone" non è "canta")
   const wantOpen = wantMusic || wantCam || opts.internal ? null : detectPlay(text) || detectOpen(text);
-  let modelOpen = null, wantSys = false, sysDone = false;
+  let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
+  const step = opts.agentStep || 0;
   const wantImg = wantCam || wantMusic || wantOpen ? null : detectImage(text), wantAct = wantImg || wantOpen ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
   if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
@@ -3380,6 +3487,18 @@ async function send(text, opts = {}) {
       dbg('meteo', 'dati aggiunti', w.slice(0, 160));
     } catch (err) { if (!alive()) return; warn('meteo', 'non disponibile', err.message); usageErr('meteo (Open-Meteo)', err.message); }
   }
+  // agente: risultati della ricerca (passo automatico) o ricerca chiesta direttamente ("cerca online…")
+  let agentMsg = null, searched = opts.searchRes || null;
+  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantOpen && !wantImg ? detectSearch(text) : null;
+  if (!searched && askSearch) {
+    thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
+    searched = await research(askSearch);
+    if (!alive()) return;
+  }
+  if (searched) {
+    agentMsg = history[history.length - 1];
+    if (agentMsg?.role === 'user') agentMsg.content += searchNote(searched, Math.max(1, step));
+  }
   // "che cellulare ho?", "quanta batteria?", "chi sei?": informazioni lette adesso dal dispositivo
   if (opts.sys || (!opts.internal && !wantMusic && !wantCam && !wantOpen && detectSystem(text))) {
     try {
@@ -3406,7 +3525,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -3524,6 +3643,19 @@ async function send(text, opts = {}) {
   dbg('turno', `fine turno (${ms()} ms)`);
   if (photo) hideThumb(5000);
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
+  // nello storico i risultati completi della ricerca diventano un riassunto (non servono più e costano token)
+  if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
+  // agente: il modello vuole cercare online ([cerca:…]): cerchiamo e gli mandiamo i risultati in un turno automatico
+  if (wantSearch && step < AGENT_MAX) {
+    busy = true; setPhase('thinking'); thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 });
+    toast('🔎 Cerco online: ' + wantSearch);
+    dbg('agente', `passo ${step + 1}: il modello vuole cercare`, wantSearch);
+    const r = await research(wantSearch);
+    busy = false;
+    if (!alive()) return;
+    send('Ecco cosa ho trovato cercando online.', { internal: true, agentStep: step + 1, searchRes: r });
+    return;
+  }
   // il modello ha chiesto le informazioni del dispositivo ([sistema]): gliele mandiamo in un turno automatico
   if (wantSys && !sysDone && !opts.internal) {
     dbg('sistema', 'il modello vuole le informazioni del dispositivo');
