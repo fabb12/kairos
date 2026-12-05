@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '36', APP_DATE = '5 dicembre 2026', APP_NEWS = 'posizione GPS, tempi di percorso, traffico e viabilità ("quanto ci metto ad arrivare a…", "com\'è il traffico?"); "chiama mamma" con i contatti importati in Kairos; reazioni ai tocchi e vibrazione';
+const APP_VERSION = '38', APP_DATE = '5 dicembre 2026', APP_NEWS = 'labbra sincronizzate con la voce: la bocca si apre solo quando si sente davvero la voce, calibrazione automatica con il microfono (Impostazioni → Voce); resta a schermo intero quando apre altre app';
 
 /* ---------- storage ---------- */
 const store = {
@@ -35,7 +35,7 @@ const DEFAULT_PERSONA =
 const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
   name: 'Kairos', userName: '', persona: '', memory: true,   // userName: il nome dell'utente, chiesto al primo avvio
-  tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0,
+  tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0, ttsLeadMs: null,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
@@ -714,7 +714,7 @@ function audibleTime() {
 }
 const lipNow = () => audibleTime() - lipUser();
 // anticipo con cui la voce del dispositivo segnala inizio e parole rispetto all'audio vero
-const ttsLead = () => Math.max(0, (/Android/i.test(navigator.userAgent) ? .25 : .1) + lipUser());
+const ttsLead = () => Math.max(0, (S.ttsLeadMs != null ? +S.ttsLeadMs / 1000 : /Android/i.test(navigator.userAgent) ? .25 : .1) + lipUser());
 function lipSample() {
   if (!lip.tl || !lip.tl.length) return null;
   const now = lip.clock === 'audio' && actx ? lipNow() : performance.now() / 1000;
@@ -723,10 +723,97 @@ function lipSample() {
   while (k < tl.length - 1 && tl[k].e <= t) k++;
   lip.k = k;
   const v = tl[k];
-  if (t < tl[0].s - .03 || t > tl[tl.length - 1].e + .08) return { o: 0, w: 1 };
+  // voce cloud: volume vero dell'audio in questo istante (dall'inviluppo calcolato sui campioni)
+  const env = lip.job?.env, e = env ? clamp((env[Math.floor(t * 100)] || 0) * 5.5, 0, 1) : -1;
+  if (t < tl[0].s - .03 || t > tl[tl.length - 1].e + .08) return { o: 0, w: 1, e };
+  if (e >= 0) { const nx0 = tl[k + 1], f0 = nx0 ? clamp((t - v.s) / Math.max(.01, v.e - v.s), 0, 1) : 0;
+    const b = f0 > .6 && nx0 ? { o: lerp(v.o, nx0.o, (f0 - .6) * 1.5), w: lerp(v.w, nx0.w, (f0 - .6) * 1.5) } : v;
+    return { o: lip.job.est ? Math.max(b.o, .35) : b.o, w: b.w, e }; }
   // anticipa leggermente il visema successivo (coarticolazione)
   const nx = tl[k + 1], f = nx ? clamp((t - v.s) / Math.max(.01, v.e - v.s), 0, 1) : 0;
   return f > .6 && nx ? { o: lerp(v.o, nx.o, (f - .6) * 1.5), w: lerp(v.w, nx.w, (f - .6) * 1.5) } : v;
+}
+
+/* ---------- calibrazione automatica della sincronia labbra-voce (Impostazioni → Voce) ----------
+   Il telefono dice al browser quanto ritardo hanno le casse, ma spesso sbaglia (cuffie Bluetooth, alcuni Android):
+   le labbra partivano prima della voce. Qui lo misuriamo davvero con il microfono:
+   1. Kairos fa 6 "clic" e ascolta quando arrivano al microfono → ritardo vero di casse/cuffie per le voci cloud
+   2. dice una parola con la voce del dispositivo e misura quanto dopo l'inizio segnalato si sente davvero
+   e regola da solo la sincronia (si può sempre ritoccare a mano). Da rifare se cambi cuffie o casse. */
+async function lipCalibrate(out) {
+  const say = (m) => { if (out) out.textContent = m; dbg('sincronia', m); };
+  ensureAudio(); if (!actx) throw new Error('audio non disponibile');
+  await actx.resume().catch(() => {});
+  abortListening(); bargeDisarm('calibrazione'); stopSpeech();
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const track = stream.getAudioTracks()[0], inLat = +(track.getSettings?.().latency) || (PLAT === 'and' ? .03 : .012);
+  const src = actx.createMediaStreamSource(stream), an = actx.createAnalyser(); an.fftSize = 2048; src.connect(an);
+  const N = an.fftSize, buf = new Float32Array(N), sr = actx.sampleRate;
+  const onsets = []; let prev = actx.currentTime, thr = .03, floor = 0, lastOn = -1, poll = 0;
+  const sample = (learn) => {
+    an.getFloatTimeDomainData(buf);
+    const now = actx.currentTime, pnow = performance.now(), n = Math.min(N, Math.max(0, Math.round((now - prev) * sr))); prev = now;
+    for (let i = N - n; i < N; i++) {
+      const v = Math.abs(buf[i]);
+      if (learn) { floor = Math.max(floor, v); continue; }
+      const tc = now - (N - i) / sr;
+      if (v > thr && tc - lastOn > .3) { lastOn = tc; onsets.push({ c: tc, p: pnow - (now - tc) * 1000 }); }
+    }
+  };
+  const listen = (ms, learn) => new Promise(res => { const t0 = performance.now(); poll = setInterval(() => { sample(learn); if (performance.now() - t0 > ms) { clearInterval(poll); res(); } }, 8); });
+  try {
+    say('Silenzio un attimo: ascolto il rumore di fondo…');
+    await listen(500, true);
+    thr = Math.max(.03, floor * 3);
+    // 1. clic attraverso l'audio dell'app (lo stesso percorso di Cartesia ed ElevenLabs)
+    say('Ascolta: faccio qualche clic…');
+    audioWarm(); await new Promise(r => setTimeout(r, 350));
+    const T0 = actx.currentTime + .3, clicks = [];
+    for (let k = 0; k < 6; k++) {
+      const T = T0 + k * .5, o = actx.createOscillator(), g = actx.createGain();
+      o.type = 'square'; o.frequency.value = 1600; g.gain.setValueAtTime(0, T); g.gain.linearRampToValueAtTime(.8, T + .001); g.gain.setValueAtTime(.8, T + .012); g.gain.linearRampToValueAtTime(0, T + .016);
+      o.connect(g); g.connect(actx.destination); o.start(T); o.stop(T + .03); clicks.push(T);
+    }
+    const assumed = actx.currentTime - audibleTime();   // ritardo che il browser dichiara (e che già compensiamo)
+    onsets.length = 0; lastOn = -1;
+    await listen((T0 - actx.currentTime) * 1000 + 3200);
+    const d = clicks.map(T => onsets.find(o => o.c >= T && o.c < T + .45)).map((o, k) => o ? o.c - clicks[k] : null).filter(x => x != null).sort((a, b) => a - b);
+    if (d.length < 3) throw new Error('non ho sentito i clic: alza il volume, togli il silenzioso e riprova in un posto tranquillo');
+    const mid = d.slice(Math.floor(d.length / 4), Math.ceil(d.length * 3 / 4) || 1);
+    if (mid[mid.length - 1] - mid[0] > .08) throw new Error('misura instabile (troppo rumore intorno): riprova in un posto più silenzioso');
+    const loop = d[Math.floor(d.length / 2)], real = Math.max(0, loop - inLat);
+    const lipMs = Math.round(clamp((real - assumed) * 1000, -300, 500) / 10) * 10;
+    dbg('sincronia', 'clic', { misurati_ms: d.map(x => Math.round(x * 1000)), microfono_ms: Math.round(inLat * 1000), dichiarato_ms: Math.round(assumed * 1000) });
+    S.lipDelay = lipMs; save(); fillForm();
+    let msg = `Casse/cuffie: ritardo vero ${Math.round(real * 1000)} ms, il telefono ne dichiarava ${Math.round(assumed * 1000)} → labbra ${lipMs > 0 ? '+' : ''}${lipMs} ms.`;
+    // 2. voce del dispositivo: tra "inizio" segnalato e voce che si sente passa del tempo
+    if (synth) {
+      say(msg + '\nOra provo la voce del dispositivo…');
+      const leads = [];
+      for (let k = 0; k < 2; k++) {
+        onsets.length = 0; lastOn = -1;
+        let pStart = 0;
+        const u = new SpeechSynthesisUtterance(k ? 'Pronto.' : 'Prova.'); u.lang = S.lang || 'it-IT'; const v = pickVoice(); if (v) u.voice = v; u.rate = ttsRate();
+        const done = new Promise(r => { u.onend = r; u.onerror = r; setTimeout(r, 5000); });
+        u.onstart = () => { pStart = performance.now(); };
+        const l = listen(2600); synth.speak(u); await l; await done;
+        const on = onsets.find(o => pStart && o.p > pStart - 50);
+        if (pStart && on) leads.push(on.p - pStart - inLat * 1000);
+        await new Promise(r => setTimeout(r, 300));
+      }
+      if (leads.length) {
+        const lead = Math.round(clamp(leads.sort((a, b) => a - b)[0], 0, 1500));
+        S.ttsLeadMs = Math.max(0, lead - lipMs); save();
+        msg += `\nVoce del dispositivo: si sente ${lead} ms dopo l'inizio segnalato → compensato.`;
+      } else msg += '\nVoce del dispositivo: non sono riuscito a misurarla (resta la regolazione predefinita).';
+    }
+    say(msg + '\nFatto! Se cambi cuffie o casse, rifai la calibrazione.');
+    return msg;
+  } finally {
+    clearInterval(poll);
+    try { src.disconnect(); } catch {}
+    stream.getTracks().forEach(t => t.stop());
+  }
 }
 
 /* qualità adattiva: se il telefono non regge i 60 fps alleggerisce il bagliore */
@@ -891,7 +978,8 @@ function render(now) {
     const v = lipSample(), lvl = curSrc && analyser ? audioLevelSynced() : -1;
     // voce cloud senza audio in riproduzione (non ancora partito o rete in ritardo): bocca chiusa, mai labiale "a vuoto"
     if (lip.clock === 'audio' && !curSrc) talkTarget = 0;
-    else if (v) { talkTarget = v.o; tw = v.w; if (lvl >= 0) talkTarget *= lvl < .03 ? .15 : .5 + .7 * lvl; }
+    // la bocca si apre solo se in quell'istante si sente davvero la voce (inviluppo dell'audio o volume misurato)
+    else if (v) { const g = v.e != null && v.e >= 0 ? v.e : lvl; talkTarget = v.o; tw = v.w; if (g >= 0) talkTarget *= g < .04 ? 0 : .5 + .7 * g; }
     else if (lvl >= 0) talkTarget = lvl;
     else if (lip.clock === 'type') { if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; } }   // solo testo scritto, senza voce
     else talkTarget = 0;   // voce non ancora uscita: bocca ferma
@@ -2514,6 +2602,13 @@ function pushPcm(job, bytes) {
   const n = bytes.length / 2, dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.length), f = new Float32Array(n);
   for (let k = 0; k < n; k++) f[k] = dv.getInt16(k * 2, true) / 32768;
   job.chunks.push(f); job.dur += n / (job.sr || EL_SR);
+  // inviluppo del volume ogni 10 ms, calcolato dall'audio vero: la bocca si apre solo dove c'è davvero voce
+  const FL = Math.round((job.sr || EL_SR) / 100), env = job.env || (job.env = []);
+  let s = job.envS || 0, c = job.envN || 0;
+  for (let k = 0; k < n; k++) { s += f[k] * f[k]; if (++c === FL) { env.push(Math.sqrt(s / c)); s = 0; c = 0; } }
+  job.envS = s; job.envN = c;
+  // labiale stimato (niente tempi delle parole ancora): parte quando parte la voce, non dal silenzio iniziale
+  if (job.est && !job.onset) { const i = env.findIndex(x => x > .02); if (i > 0) { job.onset = i / 100; for (const x of job.tl) { x.s += job.onset; x.e += job.onset; } } else if (i === 0) job.onset = .001; }
 }
 // tempi dei caratteri: a seconda dell'endpoint sono relativi al pezzo o all'inizio della frase
 function addAlign(job, al, before) {
@@ -2637,8 +2732,8 @@ function playStream(job, gen) {
         if (!started) {
           // uscita appena riaccesa: un piccolo margine perché non si perda l'inizio
           const lead = Math.max(0, WARM_LEAD - warmAge()) / 1000;
-          started = true; nextT = now + .06 + lead; lip = { tl: job.tl, t0: nextT, clock: 'audio', k: 0 }; lvlHist.length = 0;
-          dbg('tts', 'parte l\'audio', { stato: actx.state, attesa_ms: Math.round(performance.now() - t0), margine_ms: Math.round(lead * 1000), uscita_ms: Math.round((actx.outputLatency || actx.baseLatency || 0) * 1000), bargeIn: !!barge.stream });
+          started = true; nextT = now + .06 + lead; lip = { tl: job.tl, t0: nextT, clock: 'audio', k: 0, job }; lvlHist.length = 0;
+          dbg('tts', 'parte l\'audio', { compensato_ms: Math.round((actx.currentTime - audibleTime()) * 1000 + lipUser() * 1000), labiale: job.est ? 'stimato' : 'tempi veri', stato: actx.state, attesa_ms: Math.round(performance.now() - t0), margine_ms: Math.round(lead * 1000), uscita_ms: Math.round((actx.outputLatency || actx.baseLatency || 0) * 1000), bargeIn: !!barge.stream });
         }
         else if (nextT < now + .01) { const sh = now + .02 - nextT; nextT += sh; lip.t0 += sh; }   // la rete è rimasta indietro: le labbra aspettano
         src.start(nextT); nextT += b.duration;
@@ -2795,7 +2890,7 @@ function cartesiaJob(text, emo, i, gen) {
       if (ended) { try { reader.cancel(); } catch {} }
       if (!job.chunks.length) throw new Error('Cartesia non ha mandato audio');
       // niente tempi delle parole: adatta il labiale stimato alla durata vera dell'audio
-      if (job.est && job.tl.length) { const f = job.dur / job.tl[job.tl.length - 1].e; for (const x of job.tl) { x.s *= f; x.e *= f; } }
+      if (job.est && job.tl.length) { const o = job.onset || 0, f = Math.max(.1, job.dur - o) / Math.max(.1, job.tl[job.tl.length - 1].e - o); for (const x of job.tl) { x.s = o + (x.s - o) * f; x.e = o + (x.e - o) * f; } }
       addUsage(text.length, 'cartesia'); bump('cartesia', 'frasi'); bump('cartesia', 'caratteri', text.length);
       dbg('tts', `Cartesia: frase completa in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s di audio)`, vc);
       if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), tl: job.tl }), { headers: { 'content-type': 'application/json' } })); } catch {} }
@@ -4892,6 +4987,11 @@ $('btnGcal')?.addEventListener('click', async () => {
 });
 f.gClientId?.addEventListener('change', gcalInfo);
 $('btnClockList')?.addEventListener('click', clockList);
+$('btnLipCal')?.addEventListener('click', async () => {
+  const out = $('lipCalOut'), b = $('btnLipCal'); b.disabled = true; out.className = 'hint';
+  try { await lipCalibrate(out); out.className = 'hint ok'; } catch (err) { out.className = 'hint bad'; out.textContent = 'Calibrazione non riuscita: ' + (/NotAllowed|Permission/i.test(err.name + err.message) ? 'serve il permesso del microfono' : err.message); }
+  finally { b.disabled = false; }
+});
 $('btnSp')?.addEventListener('click', async () => {
   S.spClientId = f.spClientId.value.trim(); save();
   if (!S.spClientId) { toast('Inserisci prima il Client ID della tua app Spotify.'); return; }
@@ -5180,7 +5280,14 @@ function exitFs() {
   nativeFs = false; try { wakeLock?.release(); } catch {} wakeLock = null;
 }
 $('btnFull').addEventListener('click', () => enterFs());
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && nativeFs) exitFs(); });
+// il browser esce dallo schermo intero quando si apre un'altra app (Orologio, Calendario, Telefono, Maps…), la rubrica,
+// un permesso o l'accesso a Google/Spotify: Kairos resta comunque a schermo intero (solo il volto) e al primo tocco
+// torna anche lo schermo intero del browser. Si esce solo con doppio tocco, trascinando in giù o con il pulsante
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) return;
+  if (nativeFs) { nativeFs = false; triedNative = false; dbg('ui', 'schermo intero del browser chiuso: resto a schermo intero, si ripristina al prossimo tocco'); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && isFs() && !document.fullscreenElement) triedNative = false; });
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && isFs() && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
 });
@@ -5193,9 +5300,11 @@ addEventListener('pointerup', (e) => {
 document.addEventListener('pointerup', (e) => {
   if (!isFs() || swipeExit) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // pulsanti sopra il volto (apri l'app, ferma la sveglia, timer attivi, immagini): non sono tocchi per parlare
+  if (e.target.closest?.('.launch-card,.clock-chip,.img-view,.cam-view,.cam-thumb,.drawer,.scrim,button,a,input,select,textarea')) return;
+  if (!triedNative) { triedNative = true; goNative(); }   // anche dopo essere tornato da un'altra app
   if (held) { held = false; return; }                 // era una coccola
   if (pokeTap) { pokeTap = false; return; }            // ha toccato occhi, naso, bocca o guance: ha già reagito
-  if (!triedNative) { triedNative = true; goNative(); }
   const now = Date.now();
   if (now - lastTapAt < 330) {                         // doppio tocco
     clearTimeout(tapTimer); lastTapAt = 0;
