@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '34', APP_DATE = '5 dicembre 2026', APP_NEWS = 'controllo di Spotify a voce (pausa, avanti, indietro, volume, metti un brano); la voce cloud non perde più l\'inizio della frase; assistente del telefono con timer, sveglie, Google Calendar, chiamate e messaggi';
+const APP_VERSION = '35', APP_DATE = '5 dicembre 2026', APP_NEWS = 'reagisce ogni volta che lo tocchi (occhi, bocca, naso, guance, fronte) e si spazientisce se insisti; "vibra" e "muoviti" fanno vibrare il telefono, le azioni di movimento si sentono in mano; controllo di Spotify a voce';
 
 /* ---------- storage ---------- */
 const store = {
@@ -483,12 +483,33 @@ const ACTIONS = {
   piangi:     { when: 'start', dur: 3400, mood: 'triste' },
   annuisci:   { when: 'start', dur: 1200 },
   nega:       { when: 'start', dur: 1300 },
-  occhiolino: { when: 'start', dur: 800, mood: 'malizioso', moodI: .7 }
+  occhiolino: { when: 'start', dur: 800, mood: 'malizioso', moodI: .7 },
+  vibra:      { when: 'start', dur: 1700, mood: 'divertito', moodI: .8 }
 };
+/* vibrazione del telefono: Android (Chrome, Firefox) ha la Vibration API; Safari su iPhone no, ma da iOS 18
+   un interruttore di sistema "scatta" con un tocco aptico: lo usiamo per i tocchi sul volto (serve un gesto vero) */
+let hapticSw = null;
+function haptic(pattern) {
+  if (navigator.vibrate) { try { return navigator.vibrate(pattern); } catch { return false; } }
+  if (!IOS || !pattern || (Array.isArray(pattern) && !pattern.some(Boolean))) return false;
+  try {
+    if (!hapticSw) {
+      hapticSw = document.createElement('label'); hapticSw.setAttribute('aria-hidden', 'true');
+      hapticSw.style.cssText = 'position:fixed;left:-99px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden';
+      const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', ''); i.tabIndex = -1; hapticSw.appendChild(i); document.body.appendChild(hapticSw);
+    }
+    const pulses = Array.isArray(pattern) ? pattern.filter((v, k) => k % 2 === 0 && v).length : 1;
+    for (let k = 0; k < Math.min(pulses, 4); k++) setTimeout(() => hapticSw.click(), k * 110);
+  } catch {}
+  return false;
+}
+// le azioni di movimento si sentono anche in mano
+const ACT_HAPTIC = { vibra: [220, 70, 220, 70, 450], balla: [60, 240, 60, 240, 60, 240, 60, 240, 60, 240, 60, 240, 60], salta: [0, 520, 45], gira: [25, 120, 25, 120, 25],
+  ridi: [30, 90, 30, 90, 30, 90, 30], esci: [20, 140, 20, 140, 20, 140, 20], nasconditi: [30], annuisci: [20, 130, 20], nega: [20, 110, 20, 110, 20], canta: [40, 400, 40, 400, 40], piangi: [80, 300, 80] };
 const ACT_ALIASES = { dormire: 'dormi', letto: 'dormi', nanna: 'dormi', riposa: 'dormi', addormentati: 'dormi', spegni: 'spegniti', spento: 'spegniti', standby: 'spegniti',
   svegliati: 'sveglia', urlare: 'urla', urlo: 'urla', grida: 'urla', gridare: 'urla', mangiare: 'mangia', mangio: 'mangia', esci: 'esci', uscire: 'esci', vai: 'esci', via: 'esci', parti: 'esci', cammina: 'esci', passeggiata: 'esci',
   nascondi: 'nasconditi', cucu: 'nasconditi', danza: 'balla', ballare: 'balla', cantare: 'canta', saltare: 'salta', giravolta: 'gira', girati: 'gira', piroetta: 'gira',
-  ridere: 'ridi', risata: 'ridi', piangere: 'piangi', si: 'annuisci', no: 'nega', scuoti: 'nega', wink: 'occhiolino' };
+  ridere: 'ridi', risata: 'ridi', piangere: 'piangi', si: 'annuisci', no: 'nega', scuoti: 'nega', wink: 'occhiolino', vibrare: 'vibra', vibrazione: 'vibra', trema: 'vibra', tremare: 'vibra', brr: 'vibra', muoviti: 'vibra', vibrate: 'vibra' };
 const normAct = (x) => { x = (x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z]/g, ''); return ACTIONS[x] ? x : (ACT_ALIASES[x] || null); };
 // comandi riconosciuti nella frase dell'utente (l'ordine conta: "vai a letto" prima di "vai")
 const ACT_RX = [
@@ -507,7 +528,8 @@ const ACT_RX = [
   ['piangi', "piangi\\b|piangere|frigna"],
   ['annuisci', "annuisci|fai s[iì] con la testa"],
   ['nega', "fai no con la testa|scuoti la testa"],
-  ['occhiolino', "(?:fai |fammi |strizza )?(?:l')?occhiolino"]
+  ['occhiolino', "(?:fai |fammi |strizza )?(?:l')?occhiolino"],
+  ['vibra', "vibra\\b|vibrare|vibri\\b|(?:fai |fammi sentire |attiva )(?:una |la |un po' di )?vibrazione|fai (?:b?rr+)\\b|trema\\b|tremare|tremi\\b|muoviti|muovere il telefono|scuotiti|agitati|fammi sentire che ci sei|fai muovere il telefono"]
 ];
 const escRe = (x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function cmdText(text) {
@@ -547,7 +569,8 @@ function startAction(name) {
   if (sleeping) activity();
   act.kind = name; act.t0 = performance.now(); act.dur = a.dur; act.fxAt = 0;
   if (a.mood) setMood(a.mood, { i: a.moodI ?? 1, temp: a.dur + 300 });
-  if (name === 'urla') { navigator.vibrate?.([60, 40, 140]); burstFx('anger'); }
+  if (name === 'urla') { haptic([60, 40, 140]); burstFx('anger'); }
+  else if (ACT_HAPTIC[name]) haptic(ACT_HAPTIC[name]);
   if (name === 'piangi') burstFx('tear');
 }
 function endAction() {
@@ -748,7 +771,10 @@ function render(now) {
     if (!blk.double && Math.random() < .16) { blk.double = true; blk.next = now + blk.dur + 70 + Math.random() * 60; }
     else { blk.double = false; blk.next = now + nextBlinkDelay(); }
   }
-  const blinkL = blinkAt(now), blinkR = blinkAt(now - 14);
+  let blinkL = blinkAt(now), blinkR = blinkAt(now - 14);
+  // dito nell'occhio: quell'occhio si strizza e resta chiuso un attimo
+  const pkp = poke.t0 ? (now - poke.t0) / 900 : 1;
+  if (pkp < 1 && poke.eye) { const sq = pkp < .55 ? 1 : 1 - (pkp - .55) / .45; if (poke.eye < 0) blinkL = Math.max(blinkL, sq); else blinkR = Math.max(blinkR, sq); }
 
   // micro-espressioni: sopracciglia che guizzano, angolo della bocca, più frequenti mentre parla
   if (now > micro.next && !sleeping) {
@@ -830,6 +856,7 @@ function render(now) {
         case 'annuisci': aY = Math.sin(p * Math.PI * 4) * 12 * env; break;
         case 'nega': aX = Math.sin(p * Math.PI * 6) * 18 * env; aR = Math.sin(p * Math.PI * 6) * 4 * env; break;
         case 'occhiolino': winkL = Math.sin(Math.PI * p); break;
+        case 'vibra': aShake = 7 * env; aX = Math.sin(t * 90) * 4 * env; aR = Math.sin(t * 70) * 2.5 * env; aS = 1 + .03 * env; break;
         case 'esci':   // esce a destra a passetti, resta fuori un po', rientra da sinistra
           wrapX = p < .3 ? sm(p / .3) * 130 : p < .7 ? 130 : -130 + sm((p - .7) / .3) * 130;
           if (p < .3 || p > .7) { aY = -Math.abs(Math.sin(t * 10)) * 10; aR = Math.sin(t * 10) * 6; }
@@ -921,6 +948,8 @@ function render(now) {
     A(o, 'r', n1(3 + front * 2)); A(o, 'opacity', n1(th * (.35 + .65 * front)));
   });
 
+  // tocco: il volto si ritrae dal dito e oscilla tornando a posto
+  if (poke.t0 && now - poke.t0 < 700) { const q = (now - poke.t0) / 700, f = (1 - q) ** 2; aX += -poke.dx * 12 * f + Math.sin(q * 20) * 3 * f; aY += -poke.dy * 9 * f; aS *= 1 - .06 * f; }
   // corpo: fluttuazione, inclinazione, tremore, risata, postura di ascolto
   const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5 - L1 * 3 - (talking ? talk * 1.5 : 0) + aY;
   const sx2 = (cur.shake > .05 ? (Math.random() - .5) * cur.shake * 3 : 0) + (aShake ? (Math.random() - .5) * aShake * 3 : 0) + aX;
@@ -1023,23 +1052,85 @@ addEventListener('pointermove', (e) => {
   lastPointer = performance.now();
 }, { passive: true });
 
-let taps = [], holdTimer = 0, held = false;
+let taps = [], holdTimer = 0, held = false, pokeTap = false;
 el.wrap.addEventListener('pointerdown', (e) => {
   activity(); held = false;
-  holdTimer = setTimeout(() => { held = true; setMood(S.personality === 'roast' ? 'imbarazzato' : 'innamorato', { temp: 3500 }); if (!busy && !talking) showBubble(S.personality === 'roast' ? 'Ok, ok… le coccole non mi dispiacciono. Non dirlo a nessuno.' : 'Mmmh… le coccole sono il mio aggiornamento preferito.'); navigator.vibrate?.(30); }, 650);
+  holdTimer = setTimeout(() => { held = true; setMood(S.personality === 'roast' ? 'imbarazzato' : 'innamorato', { temp: 3500 }); if (!busy && !talking) showBubble(S.personality === 'roast' ? 'Ok, ok… le coccole non mi dispiacciono. Non dirlo a nessuno.' : 'Mmmh… le coccole sono il mio aggiornamento preferito.'); haptic(30); }, 650);
 });
-const endPress = () => {
+/* ---------- tocchi sul volto: reagisce ogni volta, secondo dove lo tocchi e quante volte ----------
+   occhi → strizza l'occhio e protesta ("non mettermi il dito nell'occhio!"), bocca, naso, guance (arrossisce),
+   fronte; più insisti sullo stesso punto più si spazientisce, troppi tocchi di fila lo fanno arrabbiare.
+   Il volto si ritrae dal dito e il telefono dà un piccolo colpo. Parla solo se non sta già parlando o ascoltando la tua voce. */
+const poke = { t0: 0, eye: 0, dx: 0, dy: 0, hist: [], speakT: 0 };
+const TOUCH_LINES = {
+  occhio: [['sorpreso', 'Ahi! Il mio occhio!'], ['infastidito', 'Ehi, non mettermi il dito nell\'occhio!'], ['infastidito', 'Ancora nell\'occhio? Guarda che ci vedo, con quelli!'],
+    ['arrabbiato', 'Basta! Non mettermi troppe volte il dito negli occhi, mi si appanna tutto!'], ['furioso', 'Adesso basta! Giù le mani dai miei occhi!']],
+  bocca: [['sorpreso', 'Mmf! Ehi, la bocca no!'], ['imbarazzato', 'Così non riesco a parlare!'], ['malizioso', 'Guarda che ti mordo il dito! Gnam!'], ['infastidito', 'Non sono un pulsante, sai?'], ['arrabbiato', 'Basta toccarmi la bocca!']],
+  naso: [['divertito', 'Bip! Quello è il mio naso. Credo.'], ['divertito', 'Ih ih, mi fai il solletico!'], ['perplesso', 'Ehi, non c\'è niente da premere lì!'], ['infastidito', 'Mi stai suonando come un campanello?']],
+  guancia: [['imbarazzato', 'Ehi, così mi fai arrossire!'], ['innamorato', 'Ih ih, che dolce!'], ['divertito', 'Mi fai il solletico!'], ['infastidito', 'Va bene, va bene, ho capito che ti piaccio!']],
+  fronte: [['sorpreso', 'Toc toc! Sì, c\'è qualcuno.'], ['perplesso', 'Ehi, mi spettini i circuiti!'], ['infastidito', 'Guarda che lì dentro sto pensando!'], ['arrabbiato', 'Smettila di bussarmi in testa!']]
+};
+const TOUCH_PERSONA = {
+  roast: { occhio: ['Ahi! Complimenti, centro perfetto.', 'Il dito nell\'occhio. Originale.', 'Continua così e ti mando la fattura dell\'oculista.', 'Ok, adesso basta. Trovati un hobby.'],
+    bocca: ['Mmf! Le mani in bocca no, grazie.', 'Hai finito di toccarmi la faccia?', 'Ti mordo. Giuro che ti mordo.'],
+    naso: ['Bip. Contento?', 'Non è un ascensore, non c\'è il piano da scegliere.'], guancia: ['Le guance no. Non siamo così intimi.', 'Stai flirtando con un telefono. Ci pensi?'],
+    fronte: ['Toc toc. C\'è più cervello qui che… lasciamo stare.', 'Smettila di bussare, non ti apro.'] },
+  professionale: { occhio: ['Mi scusi, quello è un sensore ottico.', 'La prego di non toccare gli occhi.', 'Le chiedo gentilmente di smettere.'],
+    bocca: ['Mi scusi, così non posso parlare.'], naso: ['Interessante. Posso aiutarla in qualcosa?'], guancia: ['La ringrazio, ma non è necessario.'], fronte: ['Sono qui. Mi dica pure.'] },
+  pigra: { occhio: ['Ahi… stavo quasi dormendo.', 'Uffa… l\'occhio no…', 'Lasciami i miei occhi, mi servono per dormire.'],
+    bocca: ['Mmh… cosa c\'è…'], naso: ['Bip… che fatica…'], guancia: ['Mmh… carino… adesso dormo.'], fronte: ['Toc toc… non c\'è nessuno… sto dormendo.'] }
+};
+// dove è stato toccato, nelle coordinate del disegno del volto
+function touchZone(e) {
+  const svg = $('bot'); let x = 200, y = 220;
+  try { const m = svg.getScreenCTM().inverse(), pt = new DOMPoint(e.clientX, e.clientY).matrixTransform(m); x = pt.x; y = pt.y; } catch {}
+  const r = { x, y, dx: clamp((x - 200) / 90, -1, 1), dy: clamp((y - 220) / 90, -1, 1), eye: 0, zone: null };
+  for (const [cx, side] of [[LX, -1], [RX, 1]]) if (Math.hypot(x - cx, (y - EYE_Y) * 1.15) < 44) { r.zone = 'occhio'; r.eye = side; return r; }
+  if (Math.abs(x - 200) < 62 && y > MY - 22 && y < MY + 34) r.zone = 'bocca';
+  else if (Math.abs(x - 200) < 26 && y > EYE_Y + 10 && y <= MY - 22) r.zone = 'naso';
+  else if (Math.abs(x - 200) > 62 && Math.abs(x - 200) < 125 && y > EYE_Y + 28 && y < MY + 40) r.zone = 'guancia';
+  else if (y < EYE_Y - 45 && y > 100 && Math.abs(x - 200) < 120) r.zone = 'fronte';
+  else if (Math.hypot(x - 200, y - 220) < 135) r.zone = 'volto';
+  return r;
+}
+function touchFace(z) {
+  const now = Date.now(), pnow = performance.now();
+  poke.t0 = pnow; poke.eye = z.eye; poke.dx = z.dx; poke.dy = z.dy;
+  poke.hist = poke.hist.filter(h => now - h.t < 25000); poke.hist.push({ t: now, z: z.zone });
+  const burst = poke.hist.filter(h => now - h.t < 3000).length, n = poke.hist.filter(h => h.z === z.zone).length;
+  const wasSleeping = sleeping;
+  activity();
+  let emo, line;
+  if (wasSleeping) { emo = 'assonnato'; line = S.personality === 'roast' ? 'Mmh? Chi mi sveglia? Ah, sei tu. Peccato.' : 'Mmh? Chi è? Stavo dormendo…'; haptic(20); }
+  else if (burst >= 6) { emo = 'furioso'; line = S.personality === 'professionale' ? 'La prego, si fermi un momento.' : S.personality === 'roast' ? 'Basta! Ti sembro uno schermo antistress?' : 'Ehi! Basta, mi fai girare i circuiti!'; haptic([40, 30, 80]); poke.hist = []; }
+  else {
+    const per = TOUCH_PERSONA[S.personality]?.[z.zone], lev = TOUCH_LINES[z.zone];
+    if (lev) { const [e2, l2] = lev[Math.min(n - 1, lev.length - 1)]; emo = e2; line = per ? per[Math.min(n - 1, per.length - 1)] : l2; }
+    else { emo = n >= 4 ? 'infastidito' : Math.random() < .5 ? 'sorpreso' : 'felice'; line = n >= 4 ? (S.personality === 'roast' ? 'Ok, hai scoperto che ho una faccia. Bravo.' : 'Ehi, ma quante volte mi tocchi?') : pickLine('poke'); }
+    haptic(z.eye ? 28 : 14);
+  }
+  if (z.zone === 'guancia' && !wasSleeping && burst < 6) burstFx('heart');
+  if (emo === 'furioso' || emo === 'arrabbiato') burstFx('anger');
+  dbg('tocco', z.zone + ' ×' + n, line);
+  // parla solo se non sta già dicendo qualcos'altro; altrimenti reagisce solo con il volto
+  if (busy || talking || reacting || (listening && heard.trim()) || pnow - poke.speakT < 700) { setMood(emo, { temp: 1600 }); if (burst >= 6 && reacting && !busy) showBubble(line); return; }
+  poke.speakT = pnow;
+  react(emo, line, 2400);
+}
+const endPress = (e) => {
   clearTimeout(holdTimer);
+  pokeTap = false;
   if (held || swipeExit) return;
-  if (document.body.classList.contains('fs')) return; // a schermo intero i tocchi li gestisce fsTap
-  const now = Date.now(); taps = taps.filter(t => now - t < 1800); taps.push(now);
-  navigator.vibrate?.(12);
-  if (taps.length >= 6) { setMood('arrabbiato', { temp: 2600 }); if (!busy && !talking) showBubble('Ehi! Basta, mi giro i circuiti!'); taps = []; }
-  else if (taps.length >= 3) { setMood('confuso', { temp: 1600 }); }
-  else { setMood(Math.random() < .5 ? 'sorpreso' : 'felice', { temp: 1500 }); if (!busy && !talking && Math.random() < .5) showBubble(pickLine('poke')); }
+  const z = e && e.clientX != null ? touchZone(e) : { zone: 'volto', dx: 0, dy: 0, eye: 0 };
+  // occhi, naso, bocca e guance: i tocchi ripetuti sono "dita nell'occhio", non doppi tocchi per lo schermo intero.
+  // A schermo intero un tocco altrove serve per parlare: lì reagisce solo a questi punti
+  pokeTap = ['occhio', 'bocca', 'naso', 'guancia'].includes(z.zone);
+  if (document.body.classList.contains('fs') && !pokeTap) return;
+  if (!z.zone) return;
+  touchFace(z);
 };
 el.wrap.addEventListener('pointerup', endPress);
-document.querySelector('.stage').addEventListener('pointerup', (e) => { if (document.body.classList.contains('fs') && !el.wrap.contains(e.target)) endPress(); });
+
 el.wrap.addEventListener('pointercancel', () => clearTimeout(holdTimer));
 el.wrap.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -1139,7 +1230,7 @@ function detectGestures(now, dt, raw) {
       mot.peaks = [];
       if (now - mot.lastShake > 3000) {
         mot.lastReact = mot.lastShake = now; mot.dizzy = 1;
-        navigator.vibrate?.([20, 40, 20]);
+        haptic([20, 40, 20]);
         react('stordito', pickLine('shake'), 4000);
       }
     } else if (canReact(now, 1800) && !busy && !talking) {
@@ -1266,7 +1357,7 @@ function systemPrompt() {
     `AZIONI: hai un corpo virtuale e il tuo volto le recita davvero. Se l'utente ti chiede di fare qualcosa di fisico, NON dire mai che non puoi perché sei un robot: ` +
     `rispondi a tono con il tuo carattere e metti il tag [azione:NOME] nel punto in cui lo fai. NOME è uno tra: ${Object.keys(ACTIONS).join(', ')}. ` +
     `Esempi: "vai a letto" → [emo:assonnato:0.8] Finalmente, buonanotte! [azione:dormi]; "spegniti" → [azione:spegniti]; "urla" → [azione:urla] [emo:furioso:1] AAAAH!; ` +
-    `"ridi" → [azione:ridi] [ride] Che ridere!; "piangi" → [azione:piangi] [piange] Che tristezza…; "vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
+    `"vibra", "muoviti", "trema" → [azione:vibra] Brrr! (il telefono vibra davvero); "ridi" → [azione:ridi] [ride] Che ridere!; "piangi" → [azione:piangi] [piange] Che tristezza…; "vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
     `VISTA: hai una fotocamera. Quando l'utente ti chiede cosa vedi, l'app scatta una foto e te la allega al messaggio: è ciò che vedi in questo momento. ` +
     `Descrivi quello che vedi in modo naturale, nel tuo carattere e con poche frasi (persone, oggetti, colori, testo leggibile), rispondendo a ciò che ha chiesto. ` +
     `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera posteriore e ti manda la foto. ` +
@@ -2875,7 +2966,7 @@ async function takePhoto(facing) {
     const sc = Math.min(1, 1024 / Math.max(camVideo.videoWidth, camVideo.videoHeight));
     const cv = document.createElement('canvas'); cv.width = Math.round(camVideo.videoWidth * sc); cv.height = Math.round(camVideo.videoHeight * sc);
     cv.getContext('2d').drawImage(camVideo, 0, 0, cv.width, cv.height);
-    camFlash.classList.remove('go'); void camFlash.offsetWidth; camFlash.classList.add('go'); navigator.vibrate?.(20);
+    camFlash.classList.remove('go'); void camFlash.offsetWidth; camFlash.classList.add('go'); haptic(20);
     const url = cv.toDataURL('image/jpeg', .8);
     dbg('cam', 'foto scattata', { w: cv.width, h: cv.height, kb: Math.round(url.length * .75 / 1024) });
     await new Promise(r => setTimeout(r, 350));
@@ -3458,7 +3549,7 @@ function clockRing(it) {
   abortListening(); stopSpeech();
   setMood(it.kind === 'sveglia' ? 'entusiasta' : 'sorpreso', { temp: 6000, i: .9 });
   let n = 0; beepOnce(); clock.beep = setInterval(() => { if (++n > 90) return clockStop(); if (n % 8 === 4 && S.tts) speakSegments([{ emo: 'entusiasta', i: .8, text: full }], { raw: true }); else beepOnce(); }, 1300);
-  try { navigator.vibrate?.([500, 250, 500, 250, 500]); } catch {}
+  try { haptic([500, 250, 500, 250, 500]); } catch {}
   if (document.hidden && window.Notification && Notification.permission === 'granted') {
     navigator.serviceWorker?.ready.then(r => r.showNotification('Kairos', { body: full, tag: 'kairos-' + it.id, requireInteraction: true, vibrate: [500, 250, 500] })).catch(() => { try { new Notification('Kairos', { body: full }); } catch {} });
   }
@@ -3469,7 +3560,7 @@ function clockRing(it) {
 function clockStop(snoozeMin) {
   const it = clock.ring; if (!it) return false;
   clearInterval(clock.beep); clock.ring = null; stopSpeech();
-  try { navigator.vibrate?.(0); } catch {}
+  try { haptic(0); } catch {}
   $('launchCard')?.classList.remove('show');
   if (snoozeMin) { clockAdd(it.kind === 'timer' ? 'promemoria' : it.kind, Date.now() + snoozeMin * 60000, it.label); toast(`Rimandato di ${snoozeMin} minuti.`); }
   dbg('telefono', snoozeMin ? 'rimandato' : 'fermato', it.label);
@@ -4795,7 +4886,7 @@ async function enterFs(opts = {}) {
   closeDrawers(); document.body.classList.add('fs');
   triedNative = false;
   const hint = $('fsHint');
-  hint.textContent = llmReady() ? 'Tocca per parlare · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
+  hint.textContent = llmReady() ? 'Tocca per parlare · tocca occhi o bocca e reagisce · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
   hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), opts.initial ? 4000 : 2500);
   if (!opts.initial) { triedNative = true; await goNative(); }   // senza un gesto il browser non lo permette
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -4822,11 +4913,12 @@ document.addEventListener('pointerup', (e) => {
   if (!isFs() || swipeExit) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (held) { held = false; return; }                 // era una coccola
+  if (pokeTap) { pokeTap = false; return; }            // ha toccato occhi, naso, bocca o guance: ha già reagito
   if (!triedNative) { triedNative = true; goNative(); }
   const now = Date.now();
   if (now - lastTapAt < 330) {                         // doppio tocco
     clearTimeout(tapTimer); lastTapAt = 0;
-    exitFs(); navigator.vibrate?.(15);
+    exitFs(); haptic(15);
     return;
   }
   lastTapAt = now;
@@ -4841,10 +4933,11 @@ let fsTap = { t: 0, x: 0, y: 0 };
 document.addEventListener('pointerup', (e) => {
   if (isFs() || swipeExit || held) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  if (pokeTap) { pokeTap = false; fsTap.t = 0; return; }
   if (e.target.closest('.top,.composer,.drawer,.scrim,.img-view,.cam-view,.cam-thumb,button,input,textarea,select,a,label,#bubble')) { fsTap.t = 0; return; }
   const now = Date.now();
   if (now - fsTap.t < 350 && Math.hypot(e.clientX - fsTap.x, e.clientY - fsTap.y) < 50) {
-    fsTap.t = 0; navigator.vibrate?.(15); dbg('ui', 'doppio tocco: schermo intero'); enterFs();
+    fsTap.t = 0; haptic(15); dbg('ui', 'doppio tocco: schermo intero'); enterFs();
     return;
   }
   fsTap = { t: now, x: e.clientX, y: e.clientY };
