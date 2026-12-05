@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '31', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se la voce Cartesia non parte dice perché; "Prova la voce" controlla chiave, voce e crediti passo per passo; emozioni nella voce';
+const APP_VERSION = '32', APP_DATE = '5 dicembre 2026', APP_NEWS = 'ricerca online affidabile: non resta più in attesa, cerca anche se il modello si dimentica il comando, Google News come ripiego; controllo della voce Cartesia';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1277,7 +1277,8 @@ function systemPrompt() {
     `Non dire mai che non puoi aprire app o mettere musica.\n` +
     `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
     `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
-    `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte.\n` +
+    `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte. ` +
+    `IMPORTANTE: non dire mai "cerco", "faccio una ricerca" o "ti faccio sapere" senza scrivere il tag [cerca:…] nella stessa risposta: senza il tag la ricerca non parte.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1423,7 +1424,8 @@ async function callLLMRaw(messages, opt, U) {
         alive();
         const j = parseJ(d); if (!j) continue;
         if (j.type === 'message_start') use(j.message?.usage);
-        else if (j.type === 'content_block_start' && j.content_block?.type === 'server_tool_use') dbg('llm', 'ricerca web', j.content_block.name);
+        else if (j.type === 'content_block_start' && j.content_block?.type === 'server_tool_use') { dbg('llm', 'ricerca web', j.content_block.name); meta.searchJson = ''; }
+        else if (j.type === 'content_block_delta' && j.delta?.type === 'input_json_delta') { meta.searchJson = (meta.searchJson || '') + (j.delta.partial_json || ''); const q = /"query"\s*:\s*"([^"]+)/.exec(meta.searchJson); if (q) meta.searchQ = q[1]; }
         else if (j.type === 'content_block_start' && j.content_block?.type === 'text' && full) emit(' ');   // testo dopo la ricerca: non attaccarlo al precedente
         else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
         else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') meta.reasoning += (j.delta.thinking || '').length;
@@ -2986,14 +2988,19 @@ function selfCard() {
 const AGENT_MAX = 3;
 const proxyHeaders = () => S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {};
 const SEARCH_TAG = /^\[\s*(?:cerca|search|ricerca|web|google)\s*[:=]\s*([^\]]+?)\s*\]$/i;
-const SEARCH_RX = /(?:^|\b)(?:cerca(?:mi|re)?|ricerca|trova(?:mi)?|guarda|controlla|verifica)\s+(?:su\s+(?:internet|google|web|la rete)|online|in rete|sul web)\s+(.+)|(?:^|\b)(?:cerca(?:mi)?|trova(?:mi)?)\s+(.+?)\s+(?:su\s+(?:internet|google|web)|online|in rete|sul web)\b|(?:^|\b)(?:ultime notizie|novità|news)\s+(?:su|di|del|della|dello|sul|sulla|riguardo)\s+(.+)|(?:^|\b)(?:che notizie ci sono|cosa è successo oggi|ultime notizie|notizie di oggi)\b/i;
+const SEARCH_RX = /(?:^|\b)(?:cerca(?:mi|re)?|ricerca|trova(?:mi)?|guarda|controlla|verifica)\s+(?:su\s+(?:internet|google|web|la rete)|online|in rete|sul web)\s+(.+)|(?:^|\b)(?:fai|fare|facci|fammi|puoi fare|potresti fare)\s+(?:una\s+)?(?:ricerca|ricerche)\s+(?:online\s+|su internet\s+|sul web\s+)?(?:su|di|per|riguardo(?: a)?|sul|sulla|sugli|sulle|sui)\s+(.+)|(?:^|\b)(?:cercami|cerca(?:re)?|informati|documentati)\s+(?:informazioni|notizie|info)?\s*(?:su|sul|sulla|sui|sugli|sulle|riguardo(?: a)?)\s+(.+)|(?:^|\b)(?:cerca(?:mi)?|trova(?:mi)?)\s+(.+?)\s+(?:su\s+(?:internet|google|web)|online|in rete|sul web)\b|(?:^|\b)(?:ultime notizie|novità|news)\s+(?:su|di|del|della|dello|sul|sulla|riguardo)\s+(.+)|(?:^|\b)(?:che notizie ci sono|cosa è successo oggi|ultime notizie|notizie di oggi)\b/i;
 function detectSearch(text) {
   const t = cmdText(text), m = SEARCH_RX.exec(t);
   if (!m) return null;
-  const q = (m[1] || m[2] || (m[3] ? 'ultime notizie ' + m[3] : '') || '').replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|subito)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const q = (m[1] || m[2] || m[3] || m[4] || (m[5] ? 'ultime notizie ' + m[5] : '') || '').replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|subito)\b/g, ' ').replace(/\s+/g, ' ').trim();
   return q || (/notizie|successo|news/.test(t) ? 'notizie di oggi Italia' : null);
 }
-const agentFetch = (u, opt = {}) => fetch(u, { ...opt, signal: AbortSignal.timeout ? AbortSignal.timeout(opt.ms || 9000) : undefined });
+function agentFetch(u, opt = {}) {
+  // timeout vero anche sui browser senza AbortSignal.timeout (iPhone più vecchi): mai una richiesta appesa
+  const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), opt.ms || 9000);
+  return fetch(u, { ...opt, signal: ctrl.signal }).finally(() => clearTimeout(t));
+}
+const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
 let searchSrv = null;   // il server delle chiavi sa cercare? (serve la versione aggiornata del Worker)
 async function srvSearch(q) {
   if (!proxyBase() || searchSrv === false) return null;
@@ -3028,22 +3035,42 @@ function bestPassages(text, q, max = 1400) {
   return out || String(text || '').slice(0, max);
 }
 // cerca, legge le pagine migliori e prepara il riassunto per il modello: non lancia mai errori
+// l'ultima domanda vera dell'utente (non i messaggi automatici dell'agente)
+function lastUserQuestion() {
+  for (let k = history.length - 1; k >= 0; k--) {
+    const m = history[k];
+    if (m.role === 'user' && !/^(?:Ecco cosa ho trovato|Ecco le informazioni|Ecco la foto)/.test(m.content)) return m.content.split('\n')[0].slice(0, 160);
+  }
+  return '';
+}
+// la ricerca intera ha un tempo massimo e non lancia mai errori: Kairos non resta mai "appeso"
 async function research(q) {
+  const fail = (why) => ({ q, text: `La ricerca online per «${q}» non è riuscita (${why}). Dillo all'utente con sincerità e rispondi con quello che sai, avvisando che potrebbe non essere aggiornato.`, sources: [], failed: true });
+  try {
+    const r = await Promise.race([researchRun(q), new Promise(res => setTimeout(() => res(null), 22000))]);
+    if (!r) { warn('agente', 'ricerca troppo lenta: mi fermo', q); return fail('troppo lenta'); }
+    return r;
+  } catch (err) { warn('agente', 'ricerca fallita', err.message); return fail(err.message || 'errore'); }
+}
+async function researchRun(q) {
   const t0 = performance.now();
   let res = await srvSearch(q);
   if (!res || !res.results.length) { try { res = await wikiSearch(q); } catch (err) { warn('agente', 'Wikipedia non raggiungibile', err.message); } }
-  if (!res || !res.results.length) return { q, text: `Nessun risultato trovato per «${q}» (ricerca non disponibile o senza risultati).`, sources: [] };
-  const top = res.results.slice(0, 5);
+  if (!res || !res.results.length) return { q, text: `Nessun risultato trovato per «${q}» (ricerca non disponibile o senza risultati). Dillo all'utente con sincerità.`, sources: [], failed: true };
+  const top = res.results.filter(r => hostOf(r.url)).slice(0, 5), srcOf = (r) => r.source || hostOf(r.url);
+  if (!top.length) return { q, text: `Nessun risultato utilizzabile per «${q}». Dillo all'utente con sincerità.`, sources: [], failed: true };
   // legge le prime pagine in parallelo (solo con il server: il browser non può leggere gli altri siti)
   const pages = await Promise.all(top.slice(0, 3).map(r => r.text ? null : srvRead(r.url)));
   const lines = top.map((r, i) => {
     const body = pages[i]?.text ? bestPassages(pages[i].text, q) : (r.text || r.snippet || '');
-    return `[${i + 1}] ${r.title}${r.date ? ' (' + r.date + ')' : ''} — ${new URL(r.url).hostname.replace(/^www\./, '')}\n${body.slice(0, i < 3 ? 1400 : 300)}`;
+    return `[${i + 1}] ${r.title}${r.date ? ' (' + r.date + ')' : ''} — ${srcOf(r)}\n${body.slice(0, i < 3 ? 1400 : 300)}`;
   });
   bump('ricerca web', 'ricerche');
   dbg('agente', `ricerca «${q}» con ${res.engine}: ${top.length} risultati, ${pages.filter(Boolean).length} pagine lette (${Math.round(performance.now() - t0)} ms)`);
-  return { q, engine: res.engine, text: lines.join('\n\n'), sources: top.map(r => new URL(r.url).hostname.replace(/^www\./, '')) };
+  return { q, engine: res.engine, text: lines.join('\n\n'), sources: [...new Set(top.map(srcOf))] };
 }
+// il modello ha detto che cerca ("faccio una ricerca", "controllo online", "ti faccio sapere") ma senza [cerca:…]
+const SEARCH_PROMISE = /\b(?:(?:ora |adesso |subito )?(?:cerco|ricerco|controllo|verifico|guardo|vado a (?:vedere|cercare|controllare)|do un'occhiata|faccio (?:una |subito una )?(?:ricerca|verifica|controllo))(?: subito| un attimo| velocemente)?(?: (?:online|in rete|sul web|su internet|le ultime notizie|le informazioni|e ti (?:faccio sapere|dico)))?|lascia(?:mi)? (?:che )?(?:cerc|controll|verific)\w*|ti faccio sapere|un attimo che (?:cerco|controllo|verifico)|dammi un (?:attimo|secondo) (?:che|per) (?:cerc|controll|verific)\w*)\b/i;
 const searchNote = (r, step) => `\n(Risultati della ricerca online per «${r.q}», fatta adesso${r.engine ? ' con ' + r.engine : ''}:\n${r.text}\n` +
   `Rispondi alla domanda dell'utente usando questi risultati: dai i fatti precisi (numeri, date, nomi) e cita a voce la fonte principale in modo naturale (es. "secondo l'ANSA"). ` +
   (step < AGENT_MAX ? 'Se i risultati non bastano puoi cercare ancora scrivendo solo [cerca:ALTRA DOMANDA] e una frase brevissima.' : 'Non puoi più cercare: rispondi con quello che hai, e se non basta dillo onestamente.') + ')';
@@ -3572,8 +3599,9 @@ async function send(text, opts = {}) {
   const askSearch = !opts.internal && !wantMusic && !wantCam && !wantOpen && !wantImg ? detectSearch(text) : null;
   if (!searched && askSearch) {
     thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
-    searched = await research(askSearch);
+    searched = await research(askSearch);   // non lancia mai errori e ha un tempo massimo
     if (!alive()) return;
+    if (searched.failed) toast('La ricerca online non è riuscita.');
   }
   if (searched) {
     agentMsg = history[history.length - 1];
@@ -3596,7 +3624,7 @@ async function send(text, opts = {}) {
 
   /* fino a 2 tentativi: se il primo non produce nulla di dicibile (vuoto, bloccato, token finiti, rete, timeout)
      si riprova con un suggerimento mirato; se fallisce anche il secondo, Kairos dice una frase di ripiego */
-  let raw = '', seg = null, lastErr = null, kind = '';
+  let raw = '', seg = null, lastErr = null, kind = '', llmMeta = {};
   for (let attempt = 0; attempt < 2 && alive() && !camErr; attempt++) {
     if (attempt) {
       await new Promise(r => setTimeout(r, kind === 'rate' ? 1800 : 500));
@@ -3604,7 +3632,7 @@ async function send(text, opts = {}) {
       dbg('llm', 'nuovo tentativo dopo: ' + kind);
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
-    const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
+    const ctrl = llmAbort = new AbortController(), meta = llmMeta = {}, think = makeThinkFilter();
     seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
@@ -3625,7 +3653,7 @@ async function send(text, opts = {}) {
       const tail = think('', true); if (tail) { raw += tail; seg.feed(tail); }
       seg.flush();
       dbg('llm', `risposta completa in ${ms()} ms`, { fine: meta.finish, bloccata: meta.blocked, ragionamento: meta.reasoning, caratteri: raw.length, frasi: seg.count, azioni: seg.actions });
-      if (seg.count || seg.actions) break;
+      if (seg.count || seg.actions || meta.finish === 'pause_turn') break;   // pausa della ricerca di Claude: la continua l'agente
       // niente da dire: capiamo perché
       kind = meta.blocked ? 'safety' : meta.finish === 'length' ? 'length' : 'empty';
       lastErr = llmErr(kind === 'safety' ? `Il fornitore ha bloccato la risposta (${meta.blocked}).`
@@ -3725,14 +3753,21 @@ async function send(text, opts = {}) {
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
   // nello storico i risultati completi della ricerca diventano un riassunto (non servono più e costano token)
   if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
+  // il modello ha promesso di cercare senza il tag, o la ricerca web di Claude si è fermata a metà (pause_turn):
+  // cerchiamo noi con la domanda dell'utente, invece di lasciarlo "in attesa" per sempre
+  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
+    wantSearch = llmMeta.searchQ || lastUserQuestion() || text;
+    dbg('agente', llmMeta.finish === 'pause_turn' ? 'ricerca di Claude in pausa: continuo io' : 'il modello ha promesso di cercare senza il tag: cerco io', wantSearch);
+  }
   // agente: il modello vuole cercare online ([cerca:…]): cerchiamo e gli mandiamo i risultati in un turno automatico
   if (wantSearch && step < AGENT_MAX) {
     busy = true; setPhase('thinking'); thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 });
     toast('🔎 Cerco online: ' + wantSearch);
     dbg('agente', `passo ${step + 1}: il modello vuole cercare`, wantSearch);
-    const r = await research(wantSearch);
-    busy = false;
+    let r;
+    try { r = await research(wantSearch); } finally { busy = false; }
     if (!alive()) return;
+    if (r.failed) toast('La ricerca online non è riuscita: ' + (searchSrv === false ? 'aggiorna il server delle chiavi' : 'riprovo a rispondere senza'));
     send('Ecco cosa ho trovato cercando online.', { internal: true, agentStep: step + 1, searchRes: r });
     return;
   }

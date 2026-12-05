@@ -49,8 +49,10 @@ async function searchTavily(q, n, key) {
 async function searchDdg(q, n) {
   const r = await fetch('https://html.duckduckgo.com/html/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA, 'accept-language': 'it-IT,it;q=0.9' },
     body: 'q=' + encodeURIComponent(q) + '&kl=it-it' });
-  if (!r.ok) throw new Error('DuckDuckGo ' + r.status);
+  if (!r.ok || r.status === 202) throw new Error('DuckDuckGo ' + r.status);
   const html = await r.text(), out = [];
+  // DuckDuckGo a volte blocca i server (pagina "anomaly"/captcha): lo segnaliamo, così si passa a Google News
+  if (/anomaly-modal|challenge-form|captcha/i.test(html) && !/result__a/.test(html)) throw new Error('DuckDuckGo ha bloccato la richiesta');
   // ogni risultato: il link del titolo e, prima del risultato successivo, il suo estratto
   const parts = html.split(/(?=<a[^>]+class="result__a")/).slice(1);
   for (const part of parts) {
@@ -65,6 +67,22 @@ async function searchDdg(q, n) {
   }
   return out;
 }
+// Google News (RSS, gratis e senza chiave): ottimo per notizie, risultati, fatti recenti
+async function searchNews(q, n) {
+  const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=it&gl=IT&ceid=IT:it`, { headers: { 'user-agent': UA } });
+  if (!r.ok) throw new Error('Google News ' + r.status);
+  const xml = await r.text(), out = [];
+  for (const it of xml.split('<item>').slice(1)) {
+    if (out.length >= n) break;
+    const tag = (k) => decodeHtml(((new RegExp(`<${k}[^>]*>([\\s\\S]*?)<\\/${k}>`).exec(it) || [])[1] || '').replace(/^<!\[CDATA\[|\]\]>$/g, ''));
+    const title = tag('title'), url = tag('link'), src = tag('source'), date = tag('pubDate');
+    if (!title || !/^https?:/.test(url)) continue;
+    out.push({ title, url, source: src, snippet: `${title}${src ? ' (' + src + ')' : ''}`, text: `${title}${src ? ' — ' + src : ''}${date ? ', ' + date : ''}`, date: date ? new Date(date).toLocaleDateString('it-IT') : '' });
+  }
+  return out;
+}
+const NEWSY = /\b(notizi\w*|news|ultim[oaie]|oggi|ieri|stamattina|stasera|domani|risultat\w*|partit\w*|classifica|prezz\w*|quotazion\w*|borsa|elezion\w*|guerra|meteo|morto|mort[ae]|arrestat\w*|annunciat\w*|uscit[oa]|202\d)\b/i;
+
 // solo siti pubblici: niente indirizzi interni
 function publicUrl(raw) {
   let u; try { u = new URL(raw); } catch { return null; }
@@ -147,11 +165,17 @@ export default {
         const q = (url.searchParams.get('q') || '').slice(0, 200), n = Math.min(10, +url.searchParams.get('n') || 6);
         if (!q) return json({ error: 'manca la domanda' }, 400, origin);
         let results = [], engine = '';
-        for (const [name, fn] of [['Brave', env.BRAVE_API_KEY && (() => searchBrave(q, n, env.BRAVE_API_KEY))], ['Tavily', env.TAVILY_API_KEY && (() => searchTavily(q, n, env.TAVILY_API_KEY))], ['DuckDuckGo', () => searchDdg(q, n)]]) {
+        const errors = [];
+        // per notizie e fatti recenti Google News prima; poi Brave/Tavily (se hanno la chiave), DuckDuckGo e di nuovo Google News come ripiego
+        const chain = [['Brave', env.BRAVE_API_KEY && (() => searchBrave(q, n, env.BRAVE_API_KEY))], ['Tavily', env.TAVILY_API_KEY && (() => searchTavily(q, n, env.TAVILY_API_KEY))],
+          ['DuckDuckGo', () => searchDdg(q, n)], ['Google News', () => searchNews(q, n)]];
+        if (NEWSY.test(q) && !env.BRAVE_API_KEY && !env.TAVILY_API_KEY) chain.unshift(chain.pop());
+        for (const [name, fn] of chain) {
           if (!fn) continue;
-          try { results = await fn(); engine = name; if (results.length) break; } catch (err) { engine = name + ' (errore: ' + err.message + ')'; }
+          try { results = await fn(); engine = name; if (results.length) break; errors.push(name + ': nessun risultato'); }
+          catch (err) { errors.push(name + ': ' + err.message); }
         }
-        return json({ engine, results }, 200, origin);
+        return json({ engine: results.length ? engine : '', results, errors }, 200, origin);
       } catch (err) { return json({ error: err.message }, 502, origin); }
     }
 

@@ -28,7 +28,7 @@ Facoltativi:
 - `RATE_PER_MINUTE` (Text, predefinito 120): richieste al minuto per persona e per servizio;
 - limite giornaliero: crea un namespace KV (**Storage & Databases → KV**), collegalo al Worker con il nome `USAGE` (**Settings → Bindings**) e aggiungi `DAILY_LIMIT` (es. `2000` richieste al giorno per servizio) o `DAILY_LIMIT_OPENAI`, `DAILY_LIMIT_CARTESIA`…
 
-Agente di ricerca online (facoltativo): il server sa già cercare sul web gratis con DuckDuckGo. Per risultati più affidabili
+Agente di ricerca online (facoltativo): il server sa già cercare sul web gratis con DuckDuckGo e, per notizie e fatti recenti o quando DuckDuckGo blocca le richieste, con Google News. Per risultati più affidabili
 aggiungi una di queste chiavi (Secret): `BRAVE_API_KEY` (<https://brave.com/search/api/>, piano gratuito) oppure `TAVILY_API_KEY`
 (<https://tavily.com>, piano gratuito). Le ricerche contano nel limite al minuto e, se lo imposti, nel limite giornaliero (`DAILY_LIMIT_AGENT`).
 
