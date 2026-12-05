@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '30', APP_DATE = '5 dicembre 2026', APP_NEWS = 'le emozioni si sentono nella voce: ride, sospira, sbuffa, piange; tono e velocità seguono l\'emozione; agente di ricerca online; "cancella la memoria"';
+const APP_VERSION = '31', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se la voce Cartesia non parte dice perché; "Prova la voce" controlla chiave, voce e crediti passo per passo; emozioni nella voce';
 
 /* ---------- storage ---------- */
 const store = {
@@ -162,7 +162,13 @@ function bump(svc, field, n = 1) {
 // ultimo errore di un servizio (con l'ora): spiega cali di qualità, voce di ripiego, crediti finiti…
 function usageErr(svc, msg) { bump(svc, 'errori'); usage.last[svc] = { t: Date.now(), msg: String(msg || '').slice(0, 200) }; usageSave(); }
 // Kairos ha usato la voce del dispositivo invece di quella cloud: perché?
-function voiceFallback(why) { bump('ripiego', why); usage.last.ripiego = { t: Date.now(), msg: why }; usageSave(); dbg('tts', 'voce del dispositivo, motivo: ' + why); }
+const fallbackSeen = new Set();
+function voiceFallback(why) {
+  bump('ripiego', why); usage.last.ripiego = { t: Date.now(), msg: why }; usageSave(); dbg('tts', 'voce del dispositivo, motivo: ' + why);
+  // prima volta per ogni motivo: lo diciamo chiaramente, invece di cambiare voce in silenzio
+  const k = why.replace(/\d+/g, '#');
+  if (!fallbackSeen.has(k)) { fallbackSeen.add(k); setTimeout(() => toast('Uso la voce del dispositivo: ' + why.slice(0, 120) + ' (controlla in Impostazioni → Voce)'), 2800); }
+}
 // intestazioni dei limiti (token/richieste rimasti nel minuto) quando il fornitore le rende leggibili
 function readLimits(svc, res) {
   const h = {};
@@ -3943,16 +3949,51 @@ $('btnShowCaKey').addEventListener('click', () => { const sh = f.caKey.type === 
 f.caKey.addEventListener('change', () => { caPlain = false; if (S.caKey && !caVoices.length) loadCaVoices(true); });
 $('sCaPick').addEventListener('change', () => { if ($('sCaPick').value) { S.caVoice = $('sCaPick').value; save(); f.caVoice.value = S.caVoice; } else f.caVoice.focus(); });
 $('btnCaVoices').addEventListener('click', () => loadCaVoices(false));
-$('btnCaTest').addEventListener('click', async () => {
+// controllo passo per passo: perché Cartesia non parla?
+async function caDiagnose() {
   ensureAudio();
-  const out = $('caOut');
-  if (!hasKey('cartesia')) { out.className = 'hint bad'; out.textContent = 'Inserisci prima la chiave API di Cartesia.'; return; }
-  if (!S.caVoice) await loadCaVoices(false);
-  if (!S.caVoice) return;
-  const was = S.engine; S.engine = 'cartesia';
-  await speakSegments([{ emo: 'felice', i: .8, text: `Ciao! Sono ${S.name}, e questa è la mia nuova voce.` }]);
-  S.engine = was; updateCaInfo();
-});
+  const out = $('caOut'), L = [], show = (cls) => { out.className = 'hint ' + cls; out.textContent = L.join('\n'); };
+  const bad = (m) => { L.push('✗ ' + m); show('bad'); dbg('tts', 'controllo Cartesia', L.join(' | ')); return false; };
+  L.push('Controllo in corso…'); show(''); L.length = 0;
+  if (!S.tts) return bad('La voce è spenta: attiva "Parla ad alta voce".');
+  L.push(S.engine === 'cartesia' ? '✓ Motore vocale: Cartesia' : `✗ Motore vocale: ${S.engine === 'eleven' ? 'ElevenLabs' : 'voce del dispositivo'} → scegli "Cartesia Sonic" qui sopra`);
+  const own = !!ownKey('cartesia');
+  if (own) L.push(`✓ Chiave Cartesia inserita nell'app (…${S.caKey.trim().slice(-4)})`);
+  else if (proxyHas('cartesia')) L.push('✓ Chiave Cartesia dal server delle chiavi');
+  else if (proxyBase() && proxy.err) return bad(`Nessuna chiave nell'app e il server delle chiavi non risponde (${proxy.err}). Inserisci qui la tua chiave Cartesia.`);
+  else if (proxyBase()) return bad("Nessuna chiave nell'app e il server delle chiavi non ha CARTESIA_API_KEY. Inserisci qui la tua chiave Cartesia (play.cartesia.ai → API Keys).");
+  else return bad('Manca la chiave API di Cartesia: creala su play.cartesia.ai → API Keys e incollala qui.');
+  if (!S.caVoice) { await loadCaVoices(true); if (!S.caVoice) return bad('Nessuna voce scelta: premi "Carica le voci italiane" o incolla l\'ID di una voce.'); }
+  L.push(`✓ Voce: ${(caVoices.find(v => v[0] === S.caVoice) || [, S.caVoice])[1]}`);
+  if (S.caCap && usedToday('cartesia') >= S.caCap) return bad(`Limite giornaliero di Kairos raggiunto (${usedToday('cartesia')}/${S.caCap} caratteri): alzalo qui sotto o mettilo a 0.`);
+  show('');
+  // 1) la chiave funziona?
+  try {
+    const r = await fetch(`${CA_BASE}/voices/?limit=1`, { headers: caHeaders(), signal: AbortSignal.timeout?.(8000) });
+    if (!r.ok) {
+      let m = ''; try { const d = await r.json(); m = d.message || d.error || d.detail || ''; } catch {}
+      const why = r.status === 401 ? 'chiave non valida o revocata (creane una nuova su play.cartesia.ai → API Keys' + (own ? '' : ' e aggiornala nel server delle chiavi') + ')'
+        : r.status === 402 ? 'crediti finiti o abbonamento non attivo su questa chiave' : r.status === 403 ? 'accesso negato' + (own ? '' : ' (password del server delle chiavi?)') : '';
+      return bad(`Cartesia risponde ${r.status}${why ? ': ' + why : ''}${m ? ' — ' + String(typeof m === 'string' ? m : JSON.stringify(m)).slice(0, 140) : ''}`);
+    }
+    L.push('✓ La chiave è accettata da Cartesia');
+  } catch (err) { return bad('Cartesia non raggiungibile: ' + (err.name === 'TimeoutError' ? 'nessuna risposta in 8 secondi' : err.message) + '. Controlla la connessione.'); }
+  show('');
+  // 2) una frase vera (pochi crediti), sentita con la voce Cartesia
+  caPlain = false;
+  const job = cartesiaJob('Ciao! Questa è la mia voce Cartesia.', 'felice', .8, speakGen);
+  const r = await job.ready;
+  if (r.err) return bad('La sintesi non è riuscita: ' + String(r.err.message || r.err).slice(0, 200) + (/402|credit/i.test(r.err.message) ? ' → crediti finiti: controlla il piano su play.cartesia.ai' : /404|voice/i.test(r.err.message) ? ' → la voce scelta non esiste in questo account: ricarica le voci' : ''));
+  await playStream(r, speakGen);
+  L.push('✓ Sintesi riuscita: dovresti aver sentito la voce Cartesia.' + (caPlain ? ' (controlli di emozione non accettati: usata la voce senza emozioni)' : ''));
+  if (S.engine !== 'cartesia') L.push('→ Ora scegli "Cartesia Sonic" come motore vocale.');
+  show(S.engine === 'cartesia' ? 'ok' : 'bad');
+  L.push(`Oggi: ${usedToday('cartesia')} caratteri` + (S.caCap ? ` su ${S.caCap}` : '') + '.');
+  show(S.engine === 'cartesia' ? 'ok' : 'bad');
+  dbg('tts', 'controllo Cartesia', L.join(' | '));
+  return true;
+}
+$('btnCaTest').addEventListener('click', () => caDiagnose());   // controlla tutto e fa sentire una frase: se qualcosa non va dice cosa
 
 /* ---------- modelli: menu, ricerca, aggiornamento ---------- */
 function modelKey() { return `kairos.models.${S.preset}.${fnv(baseUrl() + '|' + S.kind + '|' + (S.key || '').slice(-6))}`; }
