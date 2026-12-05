@@ -294,6 +294,25 @@
     </section>
 
     <section>
+      <h3>Assistente del telefono</h3>
+      <p class="hint">Chiedigli "metti un timer di 10 minuti per la pasta", "svegliami domani alle 7", "ricordami tra un'ora di chiamare Luca", "aggiungi dentista giovedì alle 15", "cosa ho domani?", "chiama mamma", "scrivi a Giulia su WhatsApp che arrivo", "portami in Piazza Duomo", "accendi la torcia", "accendi il Wi-Fi". Di' "annulla il timer" per toglierlo e "basta" o "rimanda di 5 minuti" quando suona.</p>
+      <label>Sveglie e timer
+        <select id="sClockMode">
+          <option value="telefono">Nell'Orologio del telefono (Android; suonano anche con Kairos chiuso)</option>
+          <option value="kairos">In Kairos (suonano finché Kairos è aperto)</option>
+        </select>
+      </label>
+      <p class="hint">Su iPhone e computer suonano sempre in Kairos (Apple non permette alle app web di impostare la sveglia): tieni Kairos aperto e il volume alto. I promemoria suonano in Kairos con suono, voce, vibrazione e notifica.</p>
+      <span class="row"><button type="button" class="ghost small" id="btnClockList">Timer e sveglie attivi</button><button type="button" class="ghost small" id="btnClockTest">Prova la suoneria</button></span>
+      <label>Google Calendar: Client ID OAuth (facoltativo)
+        <input id="sGClientId" type="text" placeholder="1234-abc.apps.googleusercontent.com" spellcheck="false" autocapitalize="off" autocomplete="off">
+      </label>
+      <button type="button" class="ghost" id="btnGcal">Collega Google Calendar</button>
+      <p class="hint" id="gcalOut"></p>
+      <p class="hint">Per il collegamento: su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> attiva "Google Calendar API", crea un "ID client OAuth" di tipo "Applicazione web" e aggiungi l'indirizzo di Kairos tra le "Origini JavaScript autorizzate"; nella schermata di consenso aggiungi il tuo account tra gli utenti di test. Il collegamento dura un'ora alla volta, poi basta un tocco.</p>
+    </section>
+
+    <section>
       <h3>Consumi e voce</h3>
       <p class="hint">Token del modello, caratteri delle voci, richieste di riconoscimento musicale e ricerche web, oggi e in totale. In fondo: quante volte Kairos ha usato la voce del dispositivo invece di quella scelta, e perché.</p>
       <pre class="usage" id="usageOut"></pre>

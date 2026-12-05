@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '32', APP_DATE = '5 dicembre 2026', APP_NEWS = 'ricerca online affidabile: non resta più in attesa, cerca anche se il modello si dimentica il comando, Google News come ripiego; controllo della voce Cartesia';
+const APP_VERSION = '33', APP_DATE = '5 dicembre 2026', APP_NEWS = 'assistente del telefono: timer, sveglie e promemoria, appuntamenti su Google Calendar, chiamate, messaggi WhatsApp/SMS/email, navigazione, torcia e pannelli Wi-Fi, Bluetooth, volume';
 
 /* ---------- storage ---------- */
 const store = {
@@ -45,6 +45,8 @@ const DEFAULTS = {
   camMode: 'auto',  // fotocamera per "cosa vedi?": auto = posteriore, frontale solo quando riguarda l'utente (emozioni, aspetto…)
   auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
   musicApp: 'spotify',  // dove mettere la musica richiesta a voce: spotify, youtube, ytmusic, apple, amazon
+  clockMode: 'telefono',  // sveglie e timer: telefono = app Orologio di Android (se c'è), kairos = suonano in Kairos
+  gClientId: '',   // Client ID OAuth di Google: con questo Kairos aggiunge e legge gli appuntamenti da solo
   proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
@@ -1274,7 +1276,7 @@ function systemPrompt() {
     `(es. [apri:WhatsApp]); se è un'app poco conosciuta aggiungi il pacchetto Android dopo una barra (es. [apri:Duolingo|com.duolingo]). ` +
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
-    `Non dire mai che non puoi aprire app o mettere musica.\n` +
+    `Non dire mai che non puoi aprire app o mettere musica.\n` + PHONE_RULE() +
     `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
     `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
     `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte. ` +
@@ -1347,7 +1349,7 @@ const parseJ = (d) => { try { return JSON.parse(d); } catch { return null; } };
 function nowCtx() {
   const d = new Date(), tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   const when = d.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return `[contesto aggiunto dall'app, non scritto dall'utente: adesso sul telefono è ${when}${tz ? ' (fuso ' + tz + ')' : ''}]`;
+  return `[contesto aggiunto dall'app, non scritto dall'utente: adesso sul telefono è ${when}${tz ? ' (fuso ' + tz + ')' : ''}, cioè ${isoLocal(d)}.${clockCtx()}]`;
 }
 // ricerca web lato fornitore: Claude (strumento web_search) e Gemini 2+ (Google Search)
 const searchOn = () => !!S.webSearch && (S.kind === 'anthropic' || (S.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(S.model || '')));
@@ -1720,6 +1722,9 @@ function makeSegmenter(emit) {
         const sm = SEARCH_TAG.exec(whole);
         if (sm) { emit({ search: sm[1].trim().slice(0, 120) }); actions++; buf = buf.slice(close + 1); continue; }
         if (SYS_TAG.test(whole)) { emit({ sys: true }); actions++; buf = buf.slice(close + 1); continue; }
+        const ph = PHONE_TAG.test(whole) ? phoneOfTag(whole) : null;
+        if (ph) { emit({ phone: ph }); actions++; buf = buf.slice(close + 1); continue; }
+        if (PHONE_TAG.test(whole)) { dbg('parse', 'comando del telefono incompleto', whole); buf = buf.slice(close + 1); continue; }
         const om = OPEN_TAG.exec(whole), pm = PLAY_TAG.exec(whole);
         if (pm) { emit({ open: { music: pm[1].replace(/[?!.…]+$/, '').replace(/^(?:il|lo|la|i|gli|le|un|uno|una)\s+/i, '').trim().slice(0, 80), svc: svcOfName(pm[2]) } }); actions++; buf = buf.slice(close + 1); continue; }
         if (om) { emit({ open: { app: om[1].trim(), pkg: (om[2] || '').trim() } }); actions++; buf = buf.slice(close + 1); continue; }
@@ -2967,7 +2972,7 @@ async function sysInfo() {
 function selfCard() {
   const P = persona(), eng = S.tts ? (CLOUD[S.engine] ? CLOUD[S.engine].name + (cloudEngine() ? '' : ' (ora non disponibile: uso la voce del dispositivo)') : 'voce del dispositivo') : 'voce spenta (solo testo)';
   const feats = ['emozioni sul volto', 'azioni del corpo virtuale', 'immagini cercate online', 'fotocamera su richiesta', 'riconoscimento della musica (AudD)', 'meteo dalla posizione',
-    'aprire app e mettere musica', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
+    'aprire app e mettere musica', 'timer, sveglie e promemoria', 'appuntamenti su Google Calendar', 'chiamate, messaggi e navigazione', 'torcia', 'leggere le informazioni del dispositivo', S.webSearch && /anthropic|gemini/.test(S.kind) ? 'ricerca web' : '', S.motion ? 'sensori di movimento' : '',
     S.bargeIn ? 'interruzione vocale (barge-in)' : '', S.hands ? 'conversazione a mani libere' : ''].filter(Boolean);
   return `CHI SEI: sei Kairos (versione ${APP_VERSION} del ${APP_DATE}), un'app web (PWA) che gira nel browser di chi ti usa; il tuo volto è disegnato sullo schermo. ` +
     `Il tuo cervello è il modello ${S.model || 'non impostato'} di ${PRESETS[S.preset]?.label || S.preset}; la tua voce: ${eng}; il tuo carattere: ${P.label}. ` +
@@ -3183,6 +3188,18 @@ const APPS = [
   { n: 'Email', al: ['email', 'e-mail', 'mail', 'posta'], and: andCat('APP_EMAIL'), ios: 'message://', desk: 'mailto:' },
   { n: 'Telefono', al: ['telefono', 'dialer', 'tastierino'], and: 'tel:', ios: 'tel:' },
   { n: 'Orologio', al: ['orologio', 'sveglie', 'timer', 'cronometro'], and: andAct('android.intent.action.SHOW_ALARMS'), ios: 'clock-alarm://', win: 'ms-clock:' },
+  // pannelli di sistema: le app web non possono cambiare Wi-Fi, Bluetooth… da sole, ma possono aprire l'interruttore giusto
+  { n: 'Wi-Fi', sw: 1, al: ['wifi', 'wi fi', 'wireless', 'rete wifi'], and: andAct('android.settings.panel.action.WIFI'), ios: 'App-Prefs:WIFI', win: 'ms-settings:network-wifi' },
+  { n: 'Bluetooth', sw: 1, al: ['bluetooth', 'blue tooth'], and: andAct('android.settings.BLUETOOTH_SETTINGS'), ios: 'App-Prefs:Bluetooth', win: 'ms-settings:bluetooth' },
+  { n: 'Dati mobili', sw: 1, al: ['dati mobili', 'dati', 'connessione dati', 'rete dati', 'connessione'], and: andAct('android.settings.panel.action.INTERNET_CONNECTIVITY'), ios: 'App-Prefs:MOBILE_DATA_SETTINGS_ID', win: 'ms-settings:network-cellular' },
+  { n: 'Volume', sw: 1, al: ['volume', 'suoneria', 'audio del telefono', 'vibrazione', 'silenzioso', 'modalita silenziosa'], and: andAct('android.settings.panel.action.VOLUME'), ios: 'App-Prefs:Sounds', win: 'ms-settings:sound' },
+  { n: 'Luminosità', sw: 1, al: ['luminosita', 'schermo', 'display', 'tema scuro', 'modalita scura'], and: andAct('android.settings.DISPLAY_SETTINGS'), ios: 'App-Prefs:DISPLAY', win: 'ms-settings:display' },
+  { n: 'Modalità aereo', sw: 1, al: ['modalita aereo', 'aereo', 'uso in aereo', 'offline'], and: andAct('android.settings.AIRPLANE_MODE_SETTINGS'), ios: 'App-Prefs:AIRPLANE_MODE', win: 'ms-settings:network-airplanemode' },
+  { n: 'Posizione', sw: 1, al: ['gps', 'posizione', 'localizzazione', 'geolocalizzazione'], and: andAct('android.settings.LOCATION_SOURCE_SETTINGS'), ios: 'App-Prefs:Privacy&path=LOCATION', win: 'ms-settings:privacy-location' },
+  { n: 'Batteria', sw: 1, al: ['batteria', 'risparmio energetico', 'risparmio batteria'], and: andAct('android.intent.action.POWER_USAGE_SUMMARY'), ios: 'App-Prefs:BATTERY_USAGE', win: 'ms-settings:batterysaver' },
+  { n: 'Non disturbare', sw: 1, al: ['non disturbare', 'modalita non disturbare', 'full immersion', 'concentrazione'], and: andAct('android.settings.ZEN_MODE_SETTINGS'), ios: 'App-Prefs:DO_NOT_DISTURB', win: 'ms-settings:quiethours' },
+  { n: 'Hotspot', sw: 1, al: ['hotspot', 'hot spot', 'tethering', 'router portatile'], and: andAct('android.settings.TETHER_SETTINGS'), ios: 'App-Prefs:INTERNET_TETHERING', win: 'ms-settings:network-mobilehotspot' },
+  { n: 'NFC', sw: 1, al: ['nfc', 'pagamenti contactless'], and: andAct('android.settings.panel.action.NFC') },
   { n: 'Play Store', al: ['play store', 'google play'], and: 'market://details?id=com.android.vending', web: 'https://play.google.com/store' },
   { n: 'App Store', al: ['app store'], ios: 'itms-apps://', mac: 'macappstore://', web: 'https://apps.apple.com/' },
   { n: 'Microsoft Store', al: ['microsoft store'], win: 'ms-windows-store:' },
@@ -3217,13 +3234,19 @@ function detectPlay(text) {
     .replace(/^qualcosa (?:di )?/, '').trim();
   return { music: rest.slice(0, 80), svc: svcApp?.music || '' };
 }
+// "accendi il Wi-Fi", "alza il volume", "attiva il Bluetooth": si apre il pannello con l'interruttore
+const SWITCH_RX = /(?:^|\b)(?:accendi|accendimi|spegni|spegnimi|attiva|attivami|disattiva|abilita|disabilita|alza|abbassa|metti|togli|regola|cambia)\s+(?:il |lo |la |l'|i |le )?(.+)/i;
 // "apri WhatsApp", "avvia l'app Duolingo", "apri il programma Word"
 function detectOpen(text) {
   const t = cmdText(text);
+  const sw = SWITCH_RX.exec(t), swApp = sw && findApp(sw[1].replace(/[?!.…]+$/, ''));
+  if (swApp?.sw) return { app: swApp.n };
   const m = new RegExp(String.raw`(?:^|\b)` + OPEN_VERB + String.raw`\s+(?:l'|la |il |lo |un'|una |un )?(app(?:licazione)?|programma)?\s*(?:di |del |della |chiamat[oa] )?(.+)`, 'i').exec(t);
   if (!m) return null;
   const name = m[2].replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|ora|subito|sul telefono|sul computer|sul pc)\b/g, ' ').replace(/\s+/g, ' ').trim();
-  const app = findApp(name);
+  // "apri le impostazioni del Wi-Fi": il pannello giusto, non le impostazioni generali
+  const nn = ' ' + normName(name) + ' ', panel = APP_IDX.find(([k, x]) => x.sw && nn.includes(' ' + k + ' '));
+  const app = panel ? panel[1] : findApp(name);
   if (app) return { app: app.n };
   // nome sconosciuto: lo prendiamo solo se ha detto "app" o "programma" (altrimenti "apri gli occhi" aprirebbe un'app)
   return m[1] && name && name.split(' ').length <= 4 ? { app: name } : null;
@@ -3261,17 +3284,21 @@ function launchApp(req) {
     toast(L.unknown ? `Non so come aprire “${L.label}” da qui: dimmi il nome esatto dell'app.` : `${L.label} non si può aprire da questo dispositivo.`);
     return;
   }
+  launchLinks(L);
+}
+// L: { label, primary (app), web (sito), title, extra: [{label, fn, primary}] }
+function launchLinks(L) {
   let left = false;
   const mark = () => { left = true; };
   addEventListener('blur', mark); addEventListener('pagehide', mark); document.addEventListener('visibilitychange', mark);
   if (L.primary) { try { location.href = L.primary; } catch {} }
-  else { try { const w = window.open(L.web, '_blank'); if (w) { w.opener = null; left = true; } } catch {} }
+  else if (L.web) { try { const w = window.open(L.web, '_blank'); if (w) { w.opener = null; left = true; } } catch {} }
   setTimeout(() => {
     removeEventListener('blur', mark); removeEventListener('pagehide', mark); document.removeEventListener('visibilitychange', mark);
-    if (!left && !document.hidden) { dbg('apri', 'apertura automatica bloccata: mostro il pulsante'); launchCard(L); }
+    if (!left && !document.hidden) { dbg('apri', 'apertura automatica bloccata: mostro il pulsante', L.label); launchCard(L); }
   }, 1500);
 }
-// pulsante "Apri Spotify": un tocco vero sblocca l'apertura
+// pulsante "Apri Spotify": un tocco vero sblocca l'apertura (e altri pulsanti: "Ferma", "Rimanda", "Fallo suonare a Kairos")
 function launchCard(L) {
   let c = $('launchCard');
   if (!c) {
@@ -3284,14 +3311,370 @@ function launchCard(L) {
     if (web) { const w = window.open(url, '_blank'); if (w) w.opener = null; } else location.href = url;
   };
   const btn = (txt, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; if (cls) b.className = cls; b.addEventListener('click', fn); c.appendChild(b); return b; };
-  const p = document.createElement('p'); p.textContent = L.what ? `♪ ${L.what}` : `Apro ${L.label}?`; c.appendChild(p);
-  if (L.primary) btn(`Apri ${L.label}`, go(L.primary), 'primary');
-  if (L.web) btn(L.primary ? 'Versione web' : `Apri ${L.label}`, go(L.web, true), L.primary ? 'ghost' : 'primary');
-  btn('✕', () => hide(), 'ghost close');
+  const p = document.createElement('p'); p.textContent = L.title || (L.what ? `♪ ${L.what}` : `Apro ${L.label}?`); c.appendChild(p);
+  const extra = L.extra || [];
+  if (L.primary) btn(`Apri ${L.label}`, go(L.primary), extra.some(x => x.primary) ? 'ghost' : 'primary');
+  if (L.web) btn(L.primary ? 'Versione web' : `Apri ${L.label}`, go(L.web, true), L.primary || extra.some(x => x.primary) ? 'ghost' : 'primary');
+  for (const x of extra) btn(x.label, () => { hide(); x.fn(); }, x.primary ? 'primary' : 'ghost');
+  btn('✕', () => { hide(); L.onClose?.(); }, 'ghost close');
   function hide() { c.classList.remove('show'); clearTimeout(launchCard.t); }
   requestAnimationFrame(() => c.classList.add('show'));
-  clearTimeout(launchCard.t); launchCard.t = setTimeout(hide, 25000);
+  clearTimeout(launchCard.t); if (!L.keep) launchCard.t = setTimeout(hide, 25000);
 }
+
+/* ---------- assistente del telefono: sveglie, timer, promemoria, calendario, chiamate, messaggi, navigazione, torcia ----------
+   Il modello usa dei tag ([timer:300|pasta], [sveglia:2026-12-06T07:30|lavoro], [evento:Dentista|2026-12-06T15:00|60|Via Roma 1],
+   [chiama:…], [messaggio:whatsapp|…|…], [naviga:…], [torcia:on]…); i comandi più semplici ("timer di 5 minuti", "svegliami alle 7",
+   "annulla il timer", "accendi la torcia") vengono riconosciuti anche direttamente nella frase.
+   - Sveglie e timer: su Android l'app Orologio del telefono (suonano anche con Kairos chiuso); altrove, o se il browser lo blocca,
+     suonano in Kairos (suono, voce, vibrazione e notifica) finché l'app è aperta. I promemoria suonano sempre in Kairos.
+   - Calendario: con Google Calendar collegato (Impostazioni → Assistente) aggiunge e legge gli appuntamenti da solo;
+     senza, apre il modulo del nuovo evento già compilato (basta toccare Salva).
+   Le app esterne si aprono quando Kairos ha finito di parlare; se il browser blocca l'apertura compare un pulsante. */
+const pad2 = (n) => String(n).padStart(2, '0');
+const isoLocal = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+const fmtTime = (d) => d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+const fmtWhen = (d) => { const t = new Date(), tm = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+  const same = (a, b) => a.toDateString() === b.toDateString();
+  return (same(d, t) ? 'oggi' : same(d, tm) ? 'domani' : d.toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' })) + ' alle ' + fmtTime(d); };
+const fmtDur = (s) => { s = Math.round(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  return [h && `${h} ${h === 1 ? 'ora' : 'ore'}`, m && `${m} ${m === 1 ? 'minuto' : 'minuti'}`, x && !h && `${x} ${x === 1 ? 'secondo' : 'secondi'}`].filter(Boolean).join(' e ') || '0 secondi'; };
+// "300", "5m", "1h30m", "00:05:00", "5 minuti" → secondi
+function parseDur(x) {
+  x = String(x || '').toLowerCase().trim();
+  if (/^\d+(\.\d+)?$/.test(x)) return +x;
+  let m = /^(\d+):(\d{2})(?::(\d{2}))?$/.exec(x);
+  if (m) return m[3] != null ? +m[1] * 3600 + +m[2] * 60 + +m[3] : +m[1] * 60 + +m[2];
+  let s = 0, any = false;
+  for (const [, n, u] of x.matchAll(/(\d+(?:[.,]\d+)?)\s*(h|ore|ora|m|min|minuti|minuto|s|sec|secondi|secondo)\b/g)) { any = true; const v = +n.replace(',', '.'); s += /^h|^or/.test(u) ? v * 3600 : /^m/.test(u) ? v * 60 : v; }
+  return any ? s : NaN;
+}
+// "2026-12-06T07:30", "07:30" (la prossima volta che capita), "+600" → Date
+function parseWhen(x) {
+  x = String(x || '').trim();
+  if (/^\+\d+$/.test(x)) return new Date(Date.now() + +x.slice(1) * 1000);
+  let m = /^(\d{1,2})[:.](\d{2})$/.exec(x);
+  if (m) { const d = new Date(); d.setHours(+m[1], +m[2], 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1); return d; }
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(x)) { const d = new Date(x.replace(/Z$|[+-]\d{2}:?\d{2}$/, '').slice(0, 19)); return isNaN(d) ? null : d; }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(x)) { const d = new Date(x + 'T09:00'); return isNaN(d) ? null : d; }
+  return null;
+}
+const NUMW = { un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8, nove: 9, dieci: 10, undici: 11, dodici: 12, quindici: 15, venti: 20, venticinque: 25, trenta: 30, quaranta: 40, quarantacinque: 45, cinquanta: 50, sessanta: 60, novanta: 90 };
+const numOf = (w) => /^\d+$/.test(w) ? +w : NUMW[w] ?? NaN;
+
+/* --- sveglie, timer e promemoria che suonano in Kairos --- */
+const clock = { items: store.get('kairos.clock', []), ring: null, beep: 0, chip: null };
+const clockSave = () => store.set('kairos.clock', clock.items);
+const NUMRX = String.raw`(\d+|un|uno|una|due|tre|quattro|cinque|sei|sette|otto|nove|dieci|undici|dodici|quindici|venti|venticinque|trenta|quaranta|quarantacinque|cinquanta|sessanta|novanta|mezz)`;
+function clockAdd(kind, at, label, dur) {
+  const it = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 5), kind, at: +at, label: (label || '').slice(0, 80), dur: dur || 0 };
+  clock.items.push(it); clock.items.sort((a, b) => a.at - b.at); clockSave(); clockChip();
+  dbg('telefono', `${kind} in Kairos`, { quando: new Date(it.at).toLocaleString('it-IT'), etichetta: it.label });
+  if (window.Notification && Notification.permission === 'default') { try { Notification.requestPermission(); } catch {} }
+  return it;
+}
+function clockCancel(kind) {
+  const before = clock.items.length;
+  clock.items = kind === 'tutto' ? [] : clock.items.filter(x => x.kind !== kind);
+  clockSave(); clockChip();
+  return before - clock.items.length;
+}
+const clockDesc = (x) => x.kind === 'timer' ? `timer di ${fmtDur(x.dur)}${x.label ? ' (' + x.label + ')' : ''}, suona alle ${fmtTime(new Date(x.at))}` : `${x.kind} ${fmtWhen(new Date(x.at))}${x.label ? ': ' + x.label : ''}`;
+// per il modello: cosa è attivo ora ("quanto manca al timer?")
+const clockCtx = () => clock.items.length ? ' Timer, sveglie e promemoria attivi in Kairos: ' + clock.items.map(x => clockDesc(x) + (x.kind === 'timer' ? ` (mancano ${fmtDur((x.at - Date.now()) / 1000)})` : '')).join('; ') + '.' : '';
+function clockChip() {
+  let c = clock.chip;
+  if (!c) { c = clock.chip = document.createElement('button'); c.type = 'button'; c.className = 'clock-chip'; c.addEventListener('click', clockList); document.body.appendChild(c); }
+  const n = clock.items[0];
+  c.hidden = !n;
+  if (!n) return;
+  const left = Math.max(0, (n.at - Date.now()) / 1000);
+  c.textContent = (n.kind === 'timer' ? '⏱ ' : n.kind === 'sveglia' ? '⏰ ' : '🔔 ') + (left < 3600 ? `${Math.floor(left / 60)}:${pad2(Math.floor(left % 60))}` : fmtTime(new Date(n.at))) + (clock.items.length > 1 ? ` +${clock.items.length - 1}` : '');
+}
+function clockList() {
+  activity();
+  launchCard({ label: '', what: '', title: clock.items.length ? 'Attivi in Kairos' : 'Niente di attivo',
+    extra: clock.items.map(x => ({ label: '✕ ' + clockDesc(x).slice(0, 60), fn: () => { clock.items = clock.items.filter(y => y.id !== x.id); clockSave(); clockChip(); toast('Annullato.'); } })) });
+}
+function clockTick() {
+  const now = Date.now();
+  clockChip();
+  if (clock.ring) return;
+  const due = clock.items.find(x => x.at <= now);
+  if (!due) return;
+  clock.items = clock.items.filter(x => x !== due); clockSave(); clockChip();
+  if (now - due.at > 30 * 60000) { toast(`Mentre eri via: ${clockDesc(due)} (alle ${fmtTime(new Date(due.at))}).`); return; }
+  clockRing(due);
+}
+function beepOnce() {
+  ensureAudio(); if (!actx) return;
+  const t = actx.currentTime;
+  for (let k = 0; k < 3; k++) {
+    const o = actx.createOscillator(), g = actx.createGain();
+    o.type = 'sine'; o.frequency.value = k === 2 ? 1320 : 880;
+    g.gain.setValueAtTime(0, t + k * .22); g.gain.linearRampToValueAtTime(.25, t + k * .22 + .02); g.gain.linearRampToValueAtTime(0, t + k * .22 + .18);
+    o.connect(g); g.connect(actx.destination); o.start(t + k * .22); o.stop(t + k * .22 + .2);
+  }
+}
+function clockRing(it) {
+  clock.ring = it;
+  const msg = it.kind === 'timer' ? `Il timer di ${fmtDur(it.dur)} è finito!` : it.kind === 'sveglia' ? `Sveglia! Sono le ${fmtTime(new Date())}.` : 'Promemoria!';
+  const full = msg + (it.label ? ' ' + it.label.charAt(0).toUpperCase() + it.label.slice(1) + '.' : '');
+  dbg('telefono', 'suona', full);
+  if (sleeping) activity();
+  abortListening(); stopSpeech();
+  setMood(it.kind === 'sveglia' ? 'entusiasta' : 'sorpreso', { temp: 6000, i: .9 });
+  let n = 0; beepOnce(); clock.beep = setInterval(() => { if (++n > 90) return clockStop(); if (n % 8 === 4 && S.tts) speakSegments([{ emo: 'entusiasta', i: .8, text: full }], { raw: true }); else beepOnce(); }, 1300);
+  try { navigator.vibrate?.([500, 250, 500, 250, 500]); } catch {}
+  if (document.hidden && window.Notification && Notification.permission === 'granted') {
+    navigator.serviceWorker?.ready.then(r => r.showNotification('Kairos', { body: full, tag: 'kairos-' + it.id, requireInteraction: true, vibrate: [500, 250, 500] })).catch(() => { try { new Notification('Kairos', { body: full }); } catch {} });
+  }
+  showBubble(full);
+  launchCard({ label: '', title: (it.kind === 'timer' ? '⏱ ' : it.kind === 'sveglia' ? '⏰ ' : '🔔 ') + full, keep: true, onClose: () => clockStop(),
+    extra: [{ label: 'Ferma', primary: true, fn: () => clockStop() }, { label: 'Rimanda 5 min', fn: () => clockStop(5) }] });
+}
+function clockStop(snoozeMin) {
+  const it = clock.ring; if (!it) return false;
+  clearInterval(clock.beep); clock.ring = null; stopSpeech();
+  try { navigator.vibrate?.(0); } catch {}
+  $('launchCard')?.classList.remove('show');
+  if (snoozeMin) { clockAdd(it.kind === 'timer' ? 'promemoria' : it.kind, Date.now() + snoozeMin * 60000, it.label); toast(`Rimandato di ${snoozeMin} minuti.`); }
+  dbg('telefono', snoozeMin ? 'rimandato' : 'fermato', it.label);
+  return true;
+}
+// mentre suona, "basta", "ok", "rimanda di 10 minuti" lo fermano (senza passare dal modello)
+function ringReply(text) {
+  if (!clock.ring) return false;
+  const t = cmdText(text), m = /(?:rimanda|posticipa|ancora|altri)\D*?(\d+|cinque|dieci|quindici|venti)?\s*minut/.exec(t);
+  if (m) { clockStop(numOf(m[1] || '5') || 5); return true; }
+  if (/\b(basta|stop|ferma|fermati|spegni|zitto|silenzio|ok|okay|va bene|grazie|sono sveglio|mi sono svegliat|ho sentito|smettila)\b/.test(t)) { clockStop(); setMood('felice', { temp: 2000 }); return true; }
+  return false;
+}
+setInterval(clockTick, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) clockTick(); });
+
+/* --- Orologio del telefono (Android) --- */
+const clockOnPhone = () => PLAT === 'and' && S.clockMode !== 'kairos';
+function phoneTimer(secs, label) {
+  if (!clockOnPhone()) { clockAdd('timer', Date.now() + secs * 1000, label, secs); return; }
+  launchLinks({ label: 'Orologio', title: `⏱ Timer di ${fmtDur(secs)}`,
+    primary: `intent:#Intent;action=android.intent.action.SET_TIMER;i.android.intent.extra.alarm.LENGTH=${Math.round(secs)};` + (label ? `S.android.intent.extra.alarm.MESSAGE=${enc(label)};` : '') + 'b.android.intent.extra.alarm.SKIP_UI=false;end',
+    extra: [{ label: 'Fallo suonare a Kairos', fn: () => { clockAdd('timer', Date.now() + secs * 1000, label, secs); toast('Timer impostato in Kairos.'); } }] });
+}
+function phoneAlarm(when, label) {
+  // l'Orologio di Android imposta la sveglia per la prossima volta che capita quell'ora: oltre le 24 ore suona in Kairos
+  if (!clockOnPhone() || when - Date.now() > 24 * 3600000) { clockAdd('sveglia', when, label); return; }
+  launchLinks({ label: 'Orologio', title: `⏰ Sveglia ${fmtWhen(when)}`,
+    primary: `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${when.getHours()};i.android.intent.extra.alarm.MINUTES=${when.getMinutes()};` + (label ? `S.android.intent.extra.alarm.MESSAGE=${enc(label)};` : '') + 'b.android.intent.extra.alarm.SKIP_UI=false;end',
+    extra: [{ label: 'Falla suonare a Kairos', fn: () => { clockAdd('sveglia', when, label); toast('Sveglia impostata in Kairos.'); } }] });
+}
+
+/* --- Google Calendar --- */
+const gcal = { tok: store.get('kairos.gtok', null), client: null, pending: null };
+const gcalOn = () => !!(S.gClientId || '').trim();
+const gcalLive = () => gcalOn() && gcal.tok && gcal.tok.exp > Date.now() + 60000;
+function loadGis() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  return loadGis.p || (loadGis.p = new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = res; s.onerror = () => { loadGis.p = null; rej(new Error('Google non raggiungibile')); }; document.head.appendChild(s); }));
+}
+// va chiamata dentro un tocco (apre la finestra di Google)
+async function gcalConnect() {
+  if (!gcalOn()) throw new Error('Manca il Client ID di Google (Impostazioni → Assistente).');
+  await loadGis();
+  return new Promise((res, rej) => {
+    const c = google.accounts.oauth2.initTokenClient({ client_id: S.gClientId.trim(), scope: 'https://www.googleapis.com/auth/calendar.events',
+      callback: (r) => { if (r.error) return rej(new Error(r.error_description || r.error)); gcal.tok = { t: r.access_token, exp: Date.now() + (+r.expires_in || 3600) * 1000 }; store.set('kairos.gtok', gcal.tok); gcalInfo(); res(); },
+      error_callback: (e) => rej(new Error(e?.message || e?.type || 'collegamento annullato')) });
+    c.requestAccessToken({ prompt: gcal.tok ? '' : 'consent' });
+  });
+}
+async function gcalApi(path, opt = {}) {
+  const r = await netFetch('https://www.googleapis.com/calendar/v3/' + path, { ...opt, headers: { authorization: 'Bearer ' + gcal.tok.t, 'content-type': 'application/json', ...(opt.headers || {}) } });
+  if (r.status === 401) { gcal.tok = null; store.set('kairos.gtok', null); gcalInfo(); throw new Error('collegamento a Google scaduto'); }
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error?.message || 'Google Calendar ' + r.status);
+  return d;
+}
+function gcalTemplate(ev) {
+  const f = (d) => `${d.getFullYear()}${pad2(d.getMonth() + 1)}${pad2(d.getDate())}T${pad2(d.getHours())}${pad2(d.getMinutes())}00`;
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + enc(ev.title) + `&dates=${f(ev.start)}/${f(ev.end)}&ctz=${enc(Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome')}` +
+    (ev.location ? '&location=' + enc(ev.location) : '') + (ev.notes ? '&details=' + enc(ev.notes) : '');
+}
+async function addEvent(ev) {
+  dbg('telefono', 'nuovo appuntamento', { titolo: ev.title, inizio: ev.start.toLocaleString('it-IT'), google: gcalLive() });
+  const form = { label: 'Google Calendar', title: `📅 ${ev.title}, ${fmtWhen(ev.start)}`, web: gcalTemplate(ev) };
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+  const insert = () => gcalApi('calendars/primary/events', { method: 'POST', body: JSON.stringify({ summary: ev.title, location: ev.location || undefined, description: ev.notes || undefined,
+    start: { dateTime: isoLocal(ev.start) + ':00', timeZone: tz }, end: { dateTime: isoLocal(ev.end) + ':00', timeZone: tz } }) });
+  if (gcalLive()) {
+    try { await insert(); toast(`📅 Aggiunto a Google Calendar: ${ev.title}, ${fmtWhen(ev.start)}.`); return; }
+    catch (err) { warn('telefono', 'Google Calendar non ha aggiunto l\'evento', err.message); }
+  }
+  if (gcalOn()) {   // collegamento da rinnovare: serve un tocco
+    launchCard({ ...form, extra: [{ label: 'Collega Google e aggiungi', primary: true, fn: async () => { try { await gcalConnect(); await insert(); toast(`📅 Aggiunto: ${ev.title}, ${fmtWhen(ev.start)}.`); } catch (err) { toast('Google Calendar: ' + err.message); } } }] });
+    return;
+  }
+  launchLinks(form);   // senza collegamento: modulo già compilato, basta toccare Salva
+}
+async function agendaCtx(from, to) {
+  if (!gcalOn()) return '(Il calendario Google non è collegato: di\' all\'utente che può collegarlo in Impostazioni → Assistente per farti leggere e aggiungere gli appuntamenti.)';
+  if (!gcalLive()) return '(Il collegamento a Google Calendar è scaduto: di\' all\'utente di toccare "Collega Google Calendar" in Impostazioni → Assistente.)';
+  try {
+    const d = await gcalApi(`calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=${enc(from.toISOString())}&timeMax=${enc(to.toISOString())}`);
+    const ev = (d.items || []).map(e => { const s = e.start?.dateTime ? new Date(e.start.dateTime) : null;
+      return `- ${s ? fmtWhen(s) : (e.start?.date ? new Date(e.start.date + 'T00:00').toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long' }) + ' (tutto il giorno)' : '')}: ${e.summary || '(senza titolo)'}${e.location ? ' — ' + e.location : ''}`; });
+    return `(Appuntamenti nel calendario Google dell'utente dal ${from.toLocaleDateString('it-IT')} al ${to.toLocaleDateString('it-IT')}:\n${ev.length ? ev.join('\n') : 'nessun appuntamento'})`;
+  } catch (err) { return `(Non sono riuscito a leggere il calendario: ${err.message}.)`; }
+}
+function gcalInfo() {
+  const o = $('gcalOut'); if (!o) return;
+  o.className = 'hint ' + (gcalLive() ? 'ok' : '');
+  o.textContent = !gcalOn() ? 'Senza collegamento Kairos apre il modulo del nuovo evento già compilato (tocchi Salva). Con il Client ID li aggiunge e li legge da solo.'
+    : gcalLive() ? `Collegato: Kairos può leggere e aggiungere appuntamenti (scade alle ${fmtTime(new Date(gcal.tok.exp))}, poi basta un tocco per rinnovare).` : 'Client ID inserito: tocca "Collega Google Calendar".';
+}
+const AGENDA_RX = /\b(?:(?:che|quali|quanti)\s+(?:appuntamenti|impegni|eventi|riunioni)\s+(?:ho|abbiamo|ci sono)|cosa\s+ho\s+(?:in agenda|in calendario|da fare|domani|oggi|stasera|stamattina|questa settimana|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)|sono\s+(?:libero|libera|impegnat[oa])|ho\s+(?:impegni|appuntamenti|qualcosa)\b|la\s+mia\s+agenda|il\s+mio\s+calendario|leggi\s+(?:l'agenda|il calendario))/i;
+function agendaRange(text) {
+  const t = cmdText(text), d0 = new Date(); d0.setHours(0, 0, 0, 0);
+  const day = (n) => new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + n);
+  if (/dopodomani/.test(t)) return [day(2), day(3)];
+  if (/domani/.test(t)) return [day(1), day(2)];
+  if (/settimana prossima|prossima settimana/.test(t)) return [day(7 - (d0.getDay() + 6) % 7), day(14 - (d0.getDay() + 6) % 7)];
+  if (/settimana/.test(t)) return [new Date(), day(7 - (d0.getDay() + 6) % 7)];
+  const wd = ['domenica', 'lunedì', 'martedì', 'mercoledì', 'giovedì', 'venerdì', 'sabato'].findIndex(w => t.includes(w) || t.includes(w.replace('ì', 'i')));
+  if (wd >= 0) { const n = (wd - d0.getDay() + 7) % 7 || 7; return [day(n), day(n + 1)]; }
+  if (/oggi|stasera|stamattina|pomeriggio/.test(t)) return [new Date(), day(1)];
+  return [new Date(), day(7)];
+}
+
+/* --- chiamate, messaggi, navigazione --- */
+const telOf = (x) => { const n = String(x || '').replace(/[^\d+]/g, ''); return n.replace(/\D/g, '').length >= 5 ? n : ''; };
+const mailOf = (x) => /\S+@\S+\.\S+/.test(x || '') ? String(x).trim() : '';
+// rubrica (Chrome per Android): serve un tocco
+async function pickContact(props) {
+  if (!navigator.contacts?.select) throw new Error('la rubrica non è accessibile da questo browser');
+  const r = await navigator.contacts.select(props, { multiple: false });
+  return r?.[0] || null;
+}
+function callTo(who) {
+  const n = telOf(who);
+  dbg('telefono', 'chiamata', who);
+  if (n) return launchLinks({ label: 'Telefono', title: `📞 Chiamo ${who}`, primary: 'tel:' + n });
+  if (navigator.contacts?.select) return launchCard({ label: '', title: `📞 Chiamare ${who}?`, extra: [{ label: `Scegli ${who} dalla rubrica`, primary: true, fn: async () => { try { const c = await pickContact(['name', 'tel']); const t = telOf(c?.tel?.[0]); if (t) location.href = 'tel:' + t; else toast('Nessun numero per questo contatto.'); } catch (err) { toast(err.message); } } }] });
+  toast(`Non posso leggere la rubrica da qui: dimmi il numero di ${who}, oppure ti apro il telefono.`);
+  launchLinks({ label: 'Telefono', title: '📞 Telefono', primary: 'tel:' });
+}
+function messageTo(ch, who, text, subject) {
+  ch = (ch || 'whatsapp').toLowerCase(); const n = telOf(who), mail = mailOf(who), t = enc(text || '');
+  dbg('telefono', 'messaggio', { canale: ch, a: who, testo: (text || '').slice(0, 60) });
+  const mobile = PLAT === 'and' || PLAT === 'ios';
+  let L;
+  if (/mail|posta/.test(ch)) L = { label: 'Email', primary: `mailto:${mail}?subject=${enc(subject || '')}&body=${t}` };
+  else if (/sms|messaggi/.test(ch)) L = { label: 'Messaggi', primary: `sms:${n}?&body=${t}` };
+  else if (/telegram/.test(ch)) L = { label: 'Telegram', primary: mobile ? `tg://msg?text=${t}` : null, web: `https://t.me/share/url?url=%20&text=${t}` };
+  else L = { label: 'WhatsApp', primary: mobile ? `whatsapp://send?${n ? 'phone=' + n.replace('+', '') + '&' : ''}text=${t}` : null, web: `https://${mobile ? 'wa.me' : 'web.whatsapp.com/send'}${mobile && n ? '/' + n.replace('+', '') : ''}?${!mobile && n ? 'phone=' + n.replace('+', '') + '&' : ''}text=${t}` };
+  L.title = `✉️ ${L.label}${who ? ' a ' + who : ''}: “${(text || '').slice(0, 60)}”`;
+  // destinatario per nome: su Android si può scegliere dalla rubrica, altrove lo sceglie l'utente nell'app
+  if (who && !n && !mail && navigator.contacts?.select && !/telegram/.test(ch)) {
+    const isMail = /mail|posta/.test(ch);
+    return launchCard({ ...L, extra: [{ label: `Scegli ${who} dalla rubrica`, primary: true, fn: async () => { try {
+      const c = await pickContact(isMail ? ['name', 'email'] : ['name', 'tel']);
+      if (c) messageTo(ch, isMail ? c.email?.[0] : c.tel?.[0], text, subject);
+    } catch (err) { toast(err.message); } } }] });
+  }
+  launchLinks(L);
+}
+function navigateTo(dest) {
+  const q = enc(dest);
+  dbg('telefono', 'navigazione', dest);
+  launchLinks({ label: 'Mappe', title: `🧭 Portami a ${dest}`,
+    primary: PLAT === 'and' ? `intent:q=${q}#Intent;scheme=google.navigation;package=com.google.android.apps.maps;end` : PLAT === 'ios' ? `maps://?daddr=${q}` : null,
+    web: `https://www.google.com/maps/dir/?api=1&destination=${q}` });
+}
+/* --- torcia (Chrome per Android: il flash della fotocamera posteriore resta acceso finché Kairos è aperto) --- */
+const torch = { stream: null };
+async function torchSet(on) {
+  dbg('telefono', 'torcia', on ? 'accendi' : 'spegni');
+  if (!on) { torch.stream?.getTracks().forEach(t => t.stop()); torch.stream = null; return true; }
+  try {
+    if (!torch.stream) torch.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { exact: 'environment' } } });
+    const tr = torch.stream.getVideoTracks()[0];
+    if (!tr.getCapabilities?.().torch) throw new Error('questo dispositivo o browser non permette di accendere il flash');
+    await tr.applyConstraints({ advanced: [{ torch: true }] });
+    return true;
+  } catch (err) {
+    torch.stream?.getTracks().forEach(t => t.stop()); torch.stream = null;
+    toast('Torcia: ' + (/NotAllowed/.test(err.name) ? 'serve il permesso della fotocamera' : err.message) + (IOS ? ' (su iPhone apri il Centro di Controllo)' : ''));
+    return false;
+  }
+}
+
+/* --- riconoscimento diretto nella frase (se il modello si dimentica il tag) --- */
+function detectPhone(text) {
+  const t = cmdText(text).replace(/mezz'ora|mezzora/g, '30 minuti').replace(/un'ora/g, '1 ora');
+  let m;
+  if ((m = /\b(accendi|attiva|spegni|disattiva|togli)\s+(?:la\s+|il\s+)?(torcia|flash|luce del telefono)\b/.exec(t))) return { type: 'torcia', on: /accendi|attiva/.test(m[1]) };
+  if ((m = /\b(?:annulla|cancella|elimina|togli|disattiva|ferma|stoppa)\s+(?:il\s+|la\s+|i\s+|le\s+|tutt[ie]\s+(?:i\s+|le\s+)?)?(timer|sveglia|sveglie|promemoria)\b/.exec(t))) return { type: 'annulla', what: m[1].startsWith('svegli') ? 'sveglia' : m[1] };
+  const dur = () => { let s = 0, any = false; for (const [, n, u] of t.matchAll(new RegExp(NUMRX + String.raw`\s*(?:'|di\s+)?\s*(secondi|secondo|minuti|minuto|min|ore|ora)\b`, 'g'))) { const v = n === 'mezz' ? .5 : numOf(n); if (isNaN(v)) continue; any = true; s += /^s/.test(u) ? v : /^m/.test(u) ? v * 60 : v * 3600; } return any ? s : 0; };
+  if (/\b(timer|conto alla rovescia|countdown)\b/.test(t) && !/\b(quanto manca|quanto tempo|a che punto)\b/.test(t)) {
+    const s = dur(); if (s) { const lab = (/\bper\s+(?:la|il|le|i|lo)?\s*([\p{L} ]{3,30})$/u.exec(t) || [])[1] || ''; return { type: 'timer', secs: s, label: lab.trim() }; }
+  }
+  if ((m = /\b(?:avvisami|ricordami|chiamami|dimmelo|fammi sapere)\s+(?:tra|fra)\s+/.exec(t))) { const s = dur(); if (s) return { type: 'promemoria', when: new Date(Date.now() + s * 1000), label: (/\b(?:di|che)\s+(.{3,60})$/.exec(t.slice(m.index)) || [])[1] || '' }; }
+  if (/\b(sveglia|svegliami)\b/.test(t)) {
+    if ((m = /\b(?:tra|fra)\s+/.exec(t))) { const s = dur(); if (s) return { type: 'sveglia', when: new Date(Date.now() + s * 1000) }; }
+    if ((m = /\b(?:alle|per le|all')\s*(\d{1,2})(?:[:.](\d{2})|\s+e\s+(mezza|un quarto|tre quarti|\d{1,2}))?/.exec(t))) {
+      let h = +m[1], mi = m[2] ? +m[2] : m[3] === 'mezza' ? 30 : m[3] === 'un quarto' ? 15 : m[3] === 'tre quarti' ? 45 : m[3] ? +m[3] : 0;
+      if (/\b(?:di sera|stasera|del pomeriggio|di pomeriggio)\b/.test(t) && h < 12) h += 12;
+      const d = new Date(); d.setHours(h, mi, 0, 0); if (d <= new Date()) d.setDate(d.getDate() + 1);
+      if (/\bdomani\b/.test(t) && d.toDateString() === new Date().toDateString()) d.setDate(d.getDate() + 1);
+      return { type: 'sveglia', when: d };
+    }
+  }
+  return null;
+}
+// dai tag del modello
+const PHONE_TAG = /^\[\s*(timer|sveglia|promemoria|ricordami|evento|appuntamento|calendario|agenda|annulla|chiama|telefona|messaggio|scrivi|naviga|portami|indicazioni|torcia)\s*(?:[:=]\s*([^\]]*))?\]$/i;
+function phoneOfTag(whole) {
+  const m = PHONE_TAG.exec(whole); if (!m) return null;
+  const k = m[1].toLowerCase(), a = (m[2] || '').split('|').map(x => x.trim());
+  if (k === 'timer') { const s = parseDur(a[0]); return s > 0 ? { type: 'timer', secs: s, label: a[1] || '' } : null; }
+  if (k === 'sveglia' || k === 'promemoria' || k === 'ricordami') { const w = parseWhen(a[0]); return w ? { type: k === 'sveglia' ? 'sveglia' : 'promemoria', when: w, label: a[1] || '' } : null; }
+  if (k === 'evento' || k === 'appuntamento' || k === 'calendario') {
+    const st = parseWhen(a[1]); if (!a[0] || !st) return null;
+    const en = parseWhen(a[2]) || new Date(+st + (parseDur(a[2]) ? (/[a-z:]/i.test(a[2]) ? parseDur(a[2]) * 1000 : +a[2] * 60000) : 3600000));
+    return { type: 'evento', ev: { title: a[0], start: st, end: en > st ? en : new Date(+st + 3600000), location: a[3] || '', notes: a[4] || '' } };
+  }
+  if (k === 'agenda') { const f = parseWhen(a[0]), t = parseWhen(a[1]); const d0 = new Date(); return { type: 'agenda', from: f || d0, to: t ? new Date(+t + 86400000) : new Date(+(f || d0) + 7 * 86400000) }; }
+  if (k === 'annulla') return { type: 'annulla', what: /svegli/.test(a[0]) ? 'sveglia' : /promem/.test(a[0]) ? 'promemoria' : /tutt/.test(a[0]) ? 'tutto' : 'timer' };
+  if (k === 'chiama' || k === 'telefona') return a[0] ? { type: 'chiama', who: a[0] } : null;
+  if (k === 'messaggio' || k === 'scrivi') return { type: 'messaggio', ch: a[0], who: a[1] || '', text: a[2] || '', subject: a[3] || '' };
+  if (k === 'naviga' || k === 'portami' || k === 'indicazioni') return a[0] ? { type: 'naviga', dest: a[0] } : null;
+  if (k === 'torcia') return { type: 'torcia', on: !/off|spegn|no/i.test(a[0] || 'on') };
+  return null;
+}
+// esegue: le cose interne subito, le app esterne a fine risposta (chi chiama decide quando)
+async function runPhone(p) {
+  switch (p.type) {
+    case 'timer': return phoneTimer(p.secs, p.label);
+    case 'sveglia': return phoneAlarm(p.when, p.label);
+    case 'promemoria': clockAdd('promemoria', p.when, p.label); toast(`🔔 Promemoria ${fmtWhen(p.when)}${p.label ? ': ' + p.label : ''}`); return;
+    case 'annulla': { const n = clockCancel(p.what); toast(n ? `Annullat${n > 1 ? 'i' : 'o'} ${n} ${p.what === 'tutto' ? 'elementi' : p.what}.` : PLAT === 'and' && clockOnPhone() ? 'In Kairos non c\'è niente da annullare: se era sull\'Orologio, annullalo lì.' : 'Non c\'era niente da annullare.');
+      if (!n && clockOnPhone()) launchApp({ app: 'Orologio' }); return; }
+    case 'evento': return addEvent(p.ev);
+    case 'chiama': return callTo(p.who);
+    case 'messaggio': return messageTo(p.ch, p.who, p.text, p.subject);
+    case 'naviga': return navigateTo(p.dest);
+    case 'torcia': return torchSet(p.on);
+  }
+}
+const PHONE_LATE = new Set(['timer', 'sveglia', 'evento', 'chiama', 'messaggio', 'naviga', 'annulla']);   // aprono altre app: dopo aver parlato
+const PHONE_RULE = () => `TELEFONO E AGENDA: puoi impostare timer, sveglie e promemoria, gestire gli appuntamenti, chiamare, mandare messaggi, avviare la navigazione e accendere la torcia. ` +
+  `Metti il tag giusto e di' una frase brevissima di conferma con il dettaglio (es. "Fatto, timer di 10 minuti per la pasta!"). Per le date usa l'ora attuale che ricevi (formato ISO locale AAAA-MM-GGTHH:MM). Tag: ` +
+  `[timer:SECONDI|etichetta] (es. [timer:600|pasta]); [sveglia:AAAA-MM-GGTHH:MM|etichetta]; [promemoria:AAAA-MM-GGTHH:MM|cosa ricordare]; [annulla:timer|sveglia|promemoria|tutto]; ` +
+  `[evento:TITOLO|INIZIO AAAA-MM-GGTHH:MM|DURATA IN MINUTI o FINE|LUOGO|NOTE] per aggiungere un appuntamento al calendario Google (es. [evento:Dentista|2026-12-09T15:00|60|Via Roma 3]); ` +
+  `[agenda:AAAA-MM-GG|AAAA-MM-GG] per leggere gli appuntamenti di quei giorni (te li manda l'app); [chiama:NUMERO o NOME]; [messaggio:whatsapp|sms|email|DESTINATARIO|TESTO] (destinatario vuoto se non lo dice); ` +
+  `[naviga:DESTINAZIONE]; [torcia:on] / [torcia:off]. Per Wi-Fi, Bluetooth, volume, luminosità, modalità aereo e simili usa [apri:Wi-Fi] ecc.: si apre il pannello e l'utente tocca l'interruttore (le app web non possono cambiarli da sole). ` +
+  `Se manca un dato essenziale (l'ora della sveglia, il giorno dell'appuntamento) chiedilo invece di inventarlo. Non dire mai che non puoi farlo.\n`;
+
 
 function musicErr(msg) { return llmErr(msg, 'music'); }
 async function recordMusic(secs) {
@@ -3471,6 +3854,8 @@ async function send(text, opts = {}) {
   if (busy || talking) interrupt();
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
+  // sveglia o timer che suona: "basta", "rimanda di 10 minuti"
+  if (!opts.internal && ringReply(text)) { youSaid.textContent = '“' + text + '”'; input.value = ''; return; }
   // "cancella la memoria": subito, senza modello
   const forget = !opts.internal && detectForget(text);
   if (forget) { forgetAll(text, forget); return; }
@@ -3478,7 +3863,7 @@ async function send(text, opts = {}) {
   if (!opts.internal) {
     const first = nameUnknown();
     // finché non sa il nome, una risposta breve è il nome, a meno che non sia un comando ("balla", "mostrami…")
-    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text) || detectSearch(text) || detectSystem(text));
+    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text) || detectSearch(text) || detectSystem(text) || detectPhone(text));
     const n = nameFrom(text, first && !cmd);
     if (n && n !== S.userName) {
       setUserName(n);
@@ -3517,11 +3902,14 @@ async function send(text, opts = {}) {
   const wantMusic = !opts.internal && !opts.camera && detectMusic(text);
   const wantCam = wantMusic ? null : opts.camera || detectCamera(text);
   // "apri WhatsApp", "metti dei Queen": l'app si apre quando ha finito di parlare (vince sulle azioni: "metti una canzone" non è "canta")
-  const wantOpen = wantMusic || wantCam || opts.internal ? null : detectPlay(text) || detectOpen(text);
+  // timer, sveglie, torcia…: riconosciuti anche senza il modello (vincono su "apri l'orologio")
+  const wantPhone = wantMusic || wantCam || opts.internal ? null : detectPhone(text);
+  const wantOpen = wantMusic || wantCam || wantPhone || opts.internal ? null : detectPlay(text) || detectOpen(text);
+  const phoneReqs = [];
   let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
   const step = opts.agentStep || 0;
-  const wantImg = wantCam || wantMusic || wantOpen ? null : detectImage(text), wantAct = wantImg || wantOpen ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
-  if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen });
+  const wantImg = wantCam || wantMusic || wantOpen || wantPhone ? null : detectImage(text), wantAct = wantImg || wantOpen || wantPhone ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
+  if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen || wantPhone) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen, telefono: wantPhone });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
   // Se il modello indica un soggetto diverso con [immagine:…], lo proviamo se la prima ricerca non trova nulla
   const imgQs = [];
@@ -3618,6 +4006,15 @@ async function send(text, opts = {}) {
       }
     } catch (err) { if (!alive()) return; warn('sistema', 'informazioni non disponibili', err.message); }
   }
+  // "cosa ho domani?": gli appuntamenti del calendario Google arrivano insieme alla domanda
+  let agendaDone = false;
+  if (opts.agenda || (!opts.internal && !wantMusic && !wantCam && AGENDA_RX.test(text))) {
+    const [from, to] = opts.agenda ? [opts.agenda.from, opts.agenda.to] : agendaRange(text);
+    const note = (await withTimeout(agendaCtx(from, to), 9000)) || '(Il calendario non ha risposto in tempo.)';
+    if (!alive()) return;
+    const u = history[history.length - 1]; if (u?.role === 'user') u.content += '\n' + note;
+    agendaDone = true; dbg('telefono', 'agenda aggiunta', note.slice(0, 200));
+  }
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
   dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
@@ -3633,7 +4030,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = llmMeta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -3723,6 +4120,7 @@ async function send(text, opts = {}) {
       if ((mic.want || S.hands) && convMode()) mic.want = false;
       if (wantAct) startAction(wantAct);   // anche senza cervello il volto esegue il comando
       if (wantOpen) launchApp(wantOpen);   // e le app si aprono lo stesso
+      if (wantPhone) runPhone(wantPhone);   // e anche timer, sveglie e torcia
       return;
     }
     // ripiego: una frase nel personaggio invece del silenzio, poi si torna ad ascoltare
@@ -3748,6 +4146,11 @@ async function send(text, opts = {}) {
     : wantOpen.app && !findApp(wantOpen.app) && modelOpen?.app ? modelOpen
     : 'music' in wantOpen && !wantOpen.music && modelOpen?.music ? { ...modelOpen, svc: wantOpen.svc || modelOpen.svc } : wantOpen;
   if (openReq && !opts.internal) launchApp(openReq);
+  // telefono: vale il comando del modello (ha capito i dettagli), quello riconosciuto nella frase se il modello non l'ha messo
+  const phoneAll = phoneReqs.filter(p => p.type !== 'agenda');
+  if (wantPhone && !phoneAll.some(p => p.type === wantPhone.type)) phoneAll.unshift(wantPhone);
+  for (const p of phoneAll) { dbg('telefono', 'eseguo', p); try { await runPhone(p); } catch (err) { warn('telefono', 'comando non riuscito', err.message); } }
+  const agendaReq = phoneReqs.find(p => p.type === 'agenda');
   dbg('turno', `fine turno (${ms()} ms)`);
   if (photo) hideThumb(5000);
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
@@ -3755,7 +4158,7 @@ async function send(text, opts = {}) {
   if (agentMsg && searched) agentMsg.content = agentMsg.content.replace(searchNote(searched, Math.max(1, step)), `\n(Ho cercato online «${searched.q}»; fonti: ${searched.sources.join(', ') || 'nessuna'}.)`), saveHistory();
   // il modello ha promesso di cercare senza il tag, o la ricerca web di Claude si è fermata a metà (pause_turn):
   // cerchiamo noi con la domanda dell'utente, invece di lasciarlo "in attesa" per sempre
-  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
+  if (!wantSearch && step < AGENT_MAX && !searched && !wantSys && !sysDone && !wantLook && !photo && !imgJob && !wantOpen && !wantMusic && !wantPhone && !phoneReqs.length && !opts.camera && (llmMeta.finish === 'pause_turn' || (raw && SEARCH_PROMISE.test(raw.replace(/\[[^\]]*\]/g, ' ')) && raw.replace(/\[[^\]]*\]/g, ' ').trim().length < 220))) {
     wantSearch = llmMeta.searchQ || lastUserQuestion() || text;
     dbg('agente', llmMeta.finish === 'pause_turn' ? 'ricerca di Claude in pausa: continuo io' : 'il modello ha promesso di cercare senza il tag: cerco io', wantSearch);
   }
@@ -3769,6 +4172,11 @@ async function send(text, opts = {}) {
     if (!alive()) return;
     if (r.failed) toast('La ricerca online non è riuscita: ' + (searchSrv === false ? 'aggiorna il server delle chiavi' : 'riprovo a rispondere senza'));
     send('Ecco cosa ho trovato cercando online.', { internal: true, agentStep: step + 1, searchRes: r });
+    return;
+  }
+  // il modello vuole leggere l'agenda ([agenda:…]): gliela mandiamo in un turno automatico
+  if (agendaReq && !agendaDone && step < AGENT_MAX) {
+    send('Ecco i miei appuntamenti: rispondi alla mia domanda di prima.', { internal: true, agentStep: step + 1, agenda: agendaReq });
     return;
   }
   // il modello ha chiesto le informazioni del dispositivo ([sistema]): gliele mandiamo in un turno automatico
@@ -3822,7 +4230,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
@@ -3839,7 +4247,7 @@ function fillForm() {
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
   renderModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; $('brBox').hidden = !!CLOUD[S.engine];
-  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo();
+  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); gcalInfo();
   // chiavi fornite dal server: i campi lo dicono (e restano vuoti: la chiave non arriva mai qui)
   const srv = '(dal server delle chiavi)';
   f.key.placeholder = proxyHas(svcOf(llmBase())) ? srv : (PRESETS[S.preset].ph || '');
@@ -3874,6 +4282,13 @@ $('personaGrid').addEventListener('click', (e) => {
   if (S.tts && !busy && !listening) speakSegments([{ emo: P.rest, i: P.restI, text: P.greet }], { raw: true });
   toast('Carattere: ' + P.label);
 });
+$('btnGcal')?.addEventListener('click', async () => {
+  S.gClientId = f.gClientId.value.trim(); save();
+  try { await gcalConnect(); toast('📅 Google Calendar collegato.'); } catch (err) { toast('Google Calendar: ' + err.message); gcalInfo(); }
+});
+f.gClientId?.addEventListener('change', gcalInfo);
+$('btnClockList')?.addEventListener('click', clockList);
+$('btnClockTest')?.addEventListener('click', () => { ensureAudio(); clockAdd('promemoria', Date.now() + 5000, 'prova della suoneria'); toast('Suona tra 5 secondi…'); });
 $('appVersion').textContent = `Versione ${APP_VERSION} · ${APP_DATE} · Novità: ${APP_NEWS}`;
 fillForm();
 for (const k in f) {
