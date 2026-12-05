@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '22', APP_DATE = '5 dicembre 2026', APP_NEWS = 'consumi dei servizi, ora del telefono, ricerca web e risposte più rapide';
+const APP_VERSION = '23', APP_DATE = '5 dicembre 2026', APP_NEWS = 'meteo vero dalla tua posizione (neve compresa), consumi dei servizi, ora del telefono, ricerca web';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1362,7 +1362,7 @@ async function callLLMRaw(messages, opt, U) {
     body.cache_control = { type: 'ephemeral' };
     // ricerca web: la variante base è la più rapida; se il modello vuole l'altra la proviamo, se no niente ricerca
     if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2,
-      user_location: { type: 'approximate', country: 'IT', timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome' } }];
+      user_location: { type: 'approximate', country: 'IT', ...(place?.city ? { city: place.city.split(',')[0] } : {}), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome' } }];
     if (stream) body.stream = true;
     const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
       { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } },
@@ -2630,6 +2630,47 @@ const MUSIC_RX = new RegExp([
   String.raw`\bdi chi è\s+(?:quest[ao]|la|il)\s+(?:canzone|musica|brano|pezzo)\b`,
   String.raw`\bshazam`
 ].join('|'), 'i');
+/* ---------- meteo dalla posizione del telefono ----------
+   "che tempo fa?", "nevica?", "devo prendere l'ombrello?": posizione dal GPS del telefono (chiesta solo la prima volta),
+   città da BigDataCloud e meteo attuale + oggi + domani da Open-Meteo (nessuna chiave). Il modello riceve i dati veri,
+   neve compresa, invece di indovinare o cercare un meteo generico. */
+const WEATHER_RX = /\b(meteo|(?<!quanto )tempo fa|che tempo (?:c.è|ci sar)|previsioni|piov|pioggia|nevic|neve|nevica|grandin|temporal|temperatura|quanti gradi|fa freddo|fa caldo|ombrello|vento|nebbia|sole oggi|giacca)/i;
+const detectWeather = (text) => WEATHER_RX.test(cmdText(text));
+const WMO = { 0: 'sereno', 1: 'quasi sereno', 2: 'parzialmente nuvoloso', 3: 'coperto', 45: 'nebbia', 48: 'nebbia con brina', 51: 'pioviggine leggera', 53: 'pioviggine', 55: 'pioviggine fitta',
+  56: 'pioviggine gelata', 57: 'pioviggine gelata fitta', 61: 'pioggia leggera', 63: 'pioggia', 65: 'pioggia forte', 66: 'pioggia gelata', 67: 'pioggia gelata forte',
+  71: 'neve leggera', 73: 'neve', 75: 'neve forte', 77: 'granelli di neve', 80: 'rovesci leggeri', 81: 'rovesci', 82: 'rovesci violenti', 85: 'rovesci di neve', 86: 'forti rovesci di neve',
+  95: 'temporale', 96: 'temporale con grandine', 99: 'temporale con grandine forte' };
+let place = store.get('kairos.place', null);   // { lat, lon, city, t }
+function getPos() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('posizione non disponibile'));
+    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(e.code === 1 ? 'permesso della posizione negato' : 'posizione non trovata')),
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 30 * 60000 });
+  });
+}
+async function myPlace() {
+  if (place && Date.now() - place.t < 30 * 60000) return place;
+  const c = await getPos();
+  let city = '';
+  try {
+    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${c.latitude}&longitude=${c.longitude}&localityLanguage=it`, { signal: AbortSignal.timeout?.(4000) });
+    const d = await r.json(); city = [d.city || d.locality, d.principalSubdivision].filter(Boolean).join(', ');
+  } catch {}
+  place = { lat: +c.latitude.toFixed(3), lon: +c.longitude.toFixed(3), city, t: Date.now() };
+  store.set('kairos.place', place);
+  return place;
+}
+async function weatherCtx() {
+  const pl = await myPlace();
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pl.lat}&longitude=${pl.lon}&current=temperature_2m,apparent_temperature,weather_code,snowfall,precipitation,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum&timezone=auto&forecast_days=2`, { signal: AbortSignal.timeout?.(5000) });
+  if (!r.ok) throw new Error('meteo non disponibile (' + r.status + ')');
+  const d = await r.json(), c = d.current || {}, dy = d.daily || {};
+  bump('meteo (Open-Meteo)', 'richieste');
+  const day = (i) => `${WMO[dy.weather_code?.[i]] || '?'}, min ${Math.round(dy.temperature_2m_min?.[i])}°C, max ${Math.round(dy.temperature_2m_max?.[i])}°C, probabilità di pioggia ${dy.precipitation_probability_max?.[i] ?? '?'}%` + (dy.snowfall_sum?.[i] > 0 ? `, neve prevista ${dy.snowfall_sum[i]} cm` : '');
+  return `(Meteo VERO della posizione dell'utente${pl.city ? ' (' + pl.city + ')' : ''}, da Open-Meteo, usalo invece di cercare: adesso ${WMO[c.weather_code] || 'condizioni sconosciute'}, ${Math.round(c.temperature_2m)}°C (percepiti ${Math.round(c.apparent_temperature)}°C), vento ${Math.round(c.wind_speed_10m)} km/h, umidità ${c.relative_humidity_2m}%` +
+    (c.snowfall > 0 ? `, sta nevicando (${c.snowfall} cm nell'ultima ora)` : '') + (c.precipitation > 0 && !(c.snowfall > 0) ? `, precipitazioni ${c.precipitation} mm` : '') +
+    `. Oggi: ${day(0)}. Domani: ${day(1)}. Rispondi in breve, nel tuo carattere, citando la neve se c'è.)`;
+}
 function detectMusic(text) {
   const t = cmdText(text);
   // "canta una canzone", "metti della musica" non sono richieste di riconoscimento
@@ -2895,6 +2936,15 @@ async function send(text, opts = {}) {
   // il server delle chiavi non rispondeva all'avvio (rete lenta, telefono appena sbloccato): senza, niente
   // Cartesia/ElevenLabs e si sentiva la voce del dispositivo. Lo richiediamo prima di parlare (al massimo ogni 20 s)
   if (proxyBase() && proxy.err && Date.now() - (loadProxy.t || 0) > 20000) { loadProxy.t = Date.now(); await loadProxy(); if (!alive()) return; }
+  // meteo: dati veri dalla posizione del telefono (neve compresa)
+  if (!opts.internal && !wantMusic && !wantCam && detectWeather(text)) {
+    try {
+      const w = await Promise.race([weatherCtx(), new Promise((_, rej) => setTimeout(() => rej(new Error('meteo troppo lento')), 7000))]);
+      if (!alive()) return;
+      const u = history[history.length - 1]; if (u?.role === 'user') u.content += '\n' + w;
+      dbg('meteo', 'dati aggiunti', w.slice(0, 160));
+    } catch (err) { if (!alive()) return; warn('meteo', 'non disponibile', err.message); usageErr('meteo (Open-Meteo)', err.message); }
+  }
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
   dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
