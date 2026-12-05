@@ -219,6 +219,16 @@
       </label>
       <label>Secondi di ascolto della musica <input id="sMusicSecs" type="number" min="4" max="15" step="1" inputmode="numeric"></label>
       <p class="hint">Chiedigli "che canzone è?", "cosa sto ascoltando?" o "chi canta?": ascolta la musica per qualche secondo e te la dice. Il microfono si apre solo in quel momento. <a href="https://dashboard.audd.io/" target="_blank" rel="noopener">Crea qui la chiave AudD</a>.</p>
+      <label>App per la musica a voce
+        <select id="sMusicApp">
+          <option value="spotify">Spotify</option>
+          <option value="youtube">YouTube</option>
+          <option value="ytmusic">YouTube Music</option>
+          <option value="apple">Apple Music</option>
+          <option value="amazon">Amazon Music</option>
+        </select>
+      </label>
+      <p class="hint">Di' "metti Albachiara di Vasco", "fammi sentire del jazz" o "metti i Queen su YouTube": si apre l'app con la ricerca pronta. Funziona anche "apri WhatsApp", "apri la calcolatrice", "avvia l'app Duolingo". Se il browser blocca l'apertura automatica compare un pulsante da toccare.</p>
       <label>Motore vocale
         <select id="sEngine">
           <option value="browser">Voce del dispositivo (gratis)</option>

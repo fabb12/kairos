@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '26', APP_DATE = '5 dicembre 2026', APP_NEWS = 'ascolto più naturale: capisce quando hai finito di parlare anche con rumore di fondo';
+const APP_VERSION = '27', APP_DATE = '5 dicembre 2026', APP_NEWS = 'apre le app ("apri WhatsApp") e mette la musica ("metti Vasco su Spotify"); ascolto più naturale anche con rumore di fondo';
 
 /* ---------- storage ---------- */
 const store = {
@@ -44,6 +44,7 @@ const DEFAULTS = {
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
   camMode: 'auto',  // fotocamera per "cosa vedi?": auto = posteriore, frontale solo quando riguarda l'utente (emozioni, aspetto…)
   auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
+  musicApp: 'spotify',  // dove mettere la musica richiesta a voce: spotify, youtube, ytmusic, apple, amazon
   proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
@@ -1240,6 +1241,11 @@ function systemPrompt() {
     `Solo se ti serve vedere l'utente (la sua faccia, come si sente, il suo aspetto) scrivi [foto:me]: si accende la frontale.\n` +
     `IMMAGINI: puoi mostrare immagini cercate online. Se l'utente chiede di vedere qualcosa ("mostrami…", "fammi vedere una foto di…"), metti il tag [immagine:SOGGETTO] ` +
     `con il soggetto preciso in poche parole (es. [immagine:Torre Eiffel]) e di' solo una frase brevissima (es. "Ecco qui!"): l'immagine appare da sola e sparisce quando l'utente dice di averla vista. Non dire mai che non puoi mostrare immagini.\n` +
+    `APP E MUSICA: puoi aprire le app del telefono o del computer e mettere musica. Se l'utente ti chiede di aprire un'app o un programma scrivi [apri:NOME] ` +
+    `(es. [apri:WhatsApp]); se è un'app poco conosciuta aggiungi il pacchetto Android dopo una barra (es. [apri:Duolingo|com.duolingo]). ` +
+    `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
+    `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
+    `Non dire mai che non puoi aprire app o mettere musica.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;
 }
 
@@ -1675,6 +1681,9 @@ function makeSegmenter(emit) {
         const whole = buf.slice(0, close + 1), am = ACT_TAG.exec(whole), im = IMG_TAG.exec(whole);
         const cm = CAM_TAG.exec(whole);
         if (cm) { emit({ look: camOfTag(cm[1]) }); actions++; buf = buf.slice(close + 1); continue; }
+        const om = OPEN_TAG.exec(whole), pm = PLAY_TAG.exec(whole);
+        if (pm) { emit({ open: { music: pm[1].replace(/[?!.…]+$/, '').replace(/^(?:il|lo|la|i|gli|le|un|uno|una)\s+/i, '').trim().slice(0, 80), svc: svcOfName(pm[2]) } }); actions++; buf = buf.slice(close + 1); continue; }
+        if (om) { emit({ open: { app: om[1].trim(), pkg: (om[2] || '').trim() } }); actions++; buf = buf.slice(close + 1); continue; }
         if (im) { const q = cleanImgQuery(im[1]); if (q) { emit({ image: q }); actions++; } buf = buf.slice(close + 1); continue; }
         if (am) {
           const a = normAct(am[1]);
@@ -2783,6 +2792,182 @@ function detectMusic(text) {
   // "canta una canzone", "metti della musica" non sono richieste di riconoscimento
   return MUSIC_RX.test(t) && !/\b(?:cantami|suonami|metti|fammi sentire|consigliami|canta\s+(?:una|un|qualcosa|per me))\b/.test(t);
 }
+/* ---------- apre le app e mette la musica ----------
+   "apri Spotify", "apri WhatsApp", "metti Albachiara di Vasco", "fammi sentire del jazz su YouTube":
+   la pagina non può avviare programmi a piacere, ma può aprire le app tramite i loro collegamenti
+   (intent su Android, schemi come spotify: o whatsapp:// su iPhone e computer, sito web come ripiego).
+   L'app si apre appena Kairos ha finito di parlare. Se il browser blocca l'apertura automatica (succede
+   quando non c'è stato un tocco da poco, per esempio a mani libere), compare un pulsante da toccare.
+   Il modello può chiederlo con [apri:NOME] (o [apri:NOME|pacchetto.android]) e [musica:COSA] (o [musica:COSA|servizio]). */
+const PLAT = /Android/i.test(navigator.userAgent) ? 'and' : IOS ? 'ios' : /Mac/i.test(navigator.platform) ? 'mac' : /Win/i.test(navigator.platform) ? 'win' : 'lin';
+const enc = encodeURIComponent;
+const andPkg = (pkg) => `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;package=${pkg};end`;
+const andCat = (cat) => `intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.${cat};end`;
+const andAct = (action) => `intent:#Intent;action=${action};end`;
+const andUrl = (url, pkg) => { const u = new URL(url); return `intent://${u.host}${u.pathname}${u.search}#Intent;scheme=${u.protocol.slice(0, -1)};package=${pkg};end`; };
+// n: nome; al: come lo si può chiamare; and: pacchetto o intent Android; ios/mac/win/lin/desk: schemi; web: sito; s: ricerca (musica)
+const APPS = [
+  { n: 'Spotify', al: ['spotify'], and: 'com.spotify.music', ios: 'spotify:', desk: 'spotify:', web: 'https://open.spotify.com/', music: 'spotify',
+    s: { app: q => 'spotify:search:' + enc(q), and: q => `intent:search:${enc(q)}#Intent;scheme=spotify;package=com.spotify.music;end`, web: q => 'https://open.spotify.com/search/' + enc(q) } },
+  { n: 'YouTube Music', al: ['youtube music', 'yt music'], and: 'com.google.android.apps.youtube.music', web: 'https://music.youtube.com/', music: 'ytmusic',
+    s: { and: q => andUrl('https://music.youtube.com/search?q=' + enc(q), 'com.google.android.apps.youtube.music'), web: q => 'https://music.youtube.com/search?q=' + enc(q) } },
+  { n: 'YouTube', al: ['youtube', 'you tube'], and: 'com.google.android.youtube', ios: 'youtube://', web: 'https://www.youtube.com/', music: 'youtube',
+    s: { and: q => andUrl('https://www.youtube.com/results?search_query=' + enc(q), 'com.google.android.youtube'), ios: q => 'youtube://results?search_query=' + enc(q), web: q => 'https://www.youtube.com/results?search_query=' + enc(q) } },
+  { n: 'Apple Music', al: ['apple music', 'musica di apple'], and: 'com.apple.android.music', ios: 'music://', mac: 'music://', web: 'https://music.apple.com/', music: 'apple',
+    s: { ios: q => 'music://music.apple.com/it/search?term=' + enc(q), mac: q => 'music://music.apple.com/it/search?term=' + enc(q), and: q => andUrl('https://music.apple.com/it/search?term=' + enc(q), 'com.apple.android.music'), web: q => 'https://music.apple.com/it/search?term=' + enc(q) } },
+  { n: 'Amazon Music', al: ['amazon music'], and: 'com.amazon.mp3', web: 'https://music.amazon.it/', music: 'amazon',
+    s: { web: q => 'https://music.amazon.it/search/' + enc(q) } },
+  { n: 'WhatsApp', al: ['whatsapp', 'whats app', 'wapp'], and: 'com.whatsapp', ios: 'whatsapp://', desk: 'whatsapp://', web: 'https://web.whatsapp.com/' },
+  { n: 'Telegram', al: ['telegram'], and: 'org.telegram.messenger', ios: 'tg://', desk: 'tg://', web: 'https://web.telegram.org/' },
+  { n: 'Instagram', al: ['instagram', 'insta'], and: 'com.instagram.android', ios: 'instagram://', web: 'https://www.instagram.com/' },
+  { n: 'Facebook', al: ['facebook'], and: 'com.facebook.katana', ios: 'fb://', web: 'https://www.facebook.com/' },
+  { n: 'Messenger', al: ['messenger'], and: 'com.facebook.orca', ios: 'fb-messenger://', web: 'https://www.messenger.com/' },
+  { n: 'TikTok', al: ['tiktok', 'tik tok'], and: 'com.zhiliaoapp.musically', ios: 'tiktok://', web: 'https://www.tiktok.com/' },
+  { n: 'X', al: ['twitter', 'x'], and: 'com.twitter.android', ios: 'twitter://', web: 'https://x.com/' },
+  { n: 'Gmail', al: ['gmail'], and: 'com.google.android.gm', ios: 'googlegmail://', web: 'https://mail.google.com/' },
+  { n: 'Google Maps', al: ['google maps', 'maps', 'mappe', 'navigatore'], and: andCat('APP_MAPS'), ios: 'maps://', mac: 'maps://', win: 'bingmaps:', web: 'https://maps.google.com/' },
+  { n: 'Waze', al: ['waze'], and: 'com.waze', ios: 'waze://', web: 'https://www.waze.com/live-map/' },
+  { n: 'Netflix', al: ['netflix'], and: 'com.netflix.mediaclient', ios: 'nflx://', web: 'https://www.netflix.com/' },
+  { n: 'Prime Video', al: ['prime video', 'amazon prime'], and: 'com.amazon.avod.thirdpartyclient', ios: 'aiv://', web: 'https://www.primevideo.com/' },
+  { n: 'Disney+', al: ['disney plus', 'disney+', 'disney'], and: 'com.disney.disneyplus', ios: 'disneyplus://', web: 'https://www.disneyplus.com/' },
+  { n: 'RaiPlay', al: ['raiplay', 'rai play'], and: 'it.rainet.raiplay', web: 'https://www.raiplay.it/' },
+  { n: 'Twitch', al: ['twitch'], and: 'tv.twitch.android.app', ios: 'twitch://', web: 'https://www.twitch.tv/' },
+  { n: 'Discord', al: ['discord'], and: 'com.discord', ios: 'discord://', desk: 'discord://', web: 'https://discord.com/app' },
+  { n: 'Slack', al: ['slack'], and: 'com.Slack', ios: 'slack://', desk: 'slack://', web: 'https://app.slack.com/' },
+  { n: 'Zoom', al: ['zoom'], and: 'us.zoom.videomeetings', ios: 'zoomus://', desk: 'zoommtg://', web: 'https://zoom.us/' },
+  { n: 'Teams', al: ['teams', 'microsoft teams'], and: 'com.microsoft.teams', ios: 'msteams://', desk: 'msteams:', web: 'https://teams.microsoft.com/' },
+  { n: 'Outlook', al: ['outlook'], and: 'com.microsoft.office.outlook', ios: 'ms-outlook://', web: 'https://outlook.live.com/' },
+  { n: 'Word', al: ['word', 'microsoft word'], and: 'com.microsoft.office.word', ios: 'ms-word:', desk: 'ms-word:', web: 'https://www.office.com/launch/word' },
+  { n: 'Excel', al: ['excel', 'microsoft excel'], and: 'com.microsoft.office.excel', ios: 'ms-excel:', desk: 'ms-excel:', web: 'https://www.office.com/launch/excel' },
+  { n: 'PowerPoint', al: ['powerpoint', 'power point'], and: 'com.microsoft.office.powerpoint', ios: 'ms-powerpoint:', desk: 'ms-powerpoint:', web: 'https://www.office.com/launch/powerpoint' },
+  { n: 'Visual Studio Code', al: ['visual studio code', 'vs code', 'vscode'], desk: 'vscode://', web: 'https://vscode.dev/' },
+  { n: 'Steam', al: ['steam'], and: 'com.valvesoftware.android.steam.community', desk: 'steam://open/main', web: 'https://store.steampowered.com/' },
+  { n: 'Shazam', al: ['shazam'], and: 'com.shazam.android', ios: 'shazam://', web: 'https://www.shazam.com/' },
+  { n: 'Chrome', al: ['chrome', 'google chrome'], and: 'com.android.chrome', ios: 'googlechrome://', web: 'https://www.google.com/' },
+  { n: 'Google', al: ['google'], and: 'com.google.android.googlequicksearchbox', web: 'https://www.google.com/' },
+  { n: 'Amazon', al: ['amazon'], and: 'com.amazon.mShop.android.shopping', ios: 'com.amazon.mobile.shopping://', web: 'https://www.amazon.it/' },
+  { n: 'Uber', al: ['uber'], and: 'com.ubercab', ios: 'uber://', web: 'https://m.uber.com/' },
+  { n: 'Duolingo', al: ['duolingo'], and: 'com.duolingo', ios: 'duolingo://', web: 'https://www.duolingo.com/' },
+  { n: 'Calcolatrice', al: ['calcolatrice', 'calcolatore', 'calculator'], and: andCat('APP_CALCULATOR'), win: 'calculator:' },
+  { n: 'Fotocamera', al: ['fotocamera del telefono', 'app della fotocamera', 'app fotocamera'], and: andAct('android.media.action.STILL_IMAGE_CAMERA'), win: 'microsoft.windows.camera:' },
+  { n: 'Galleria', al: ['galleria', 'foto del telefono', 'le mie foto', 'rullino', 'google foto', 'app foto'], and: andCat('APP_GALLERY'), ios: 'photos-redirect://', win: 'ms-photos:', web: 'https://photos.google.com/' },
+  { n: 'Impostazioni', al: ['impostazioni del telefono', 'impostazioni di sistema', 'impostazioni del computer', 'settings'], and: andAct('android.settings.SETTINGS'), ios: 'App-Prefs:', win: 'ms-settings:', mac: 'x-apple.systempreferences:' },
+  { n: 'Calendario', al: ['calendario', 'agenda'], and: andCat('APP_CALENDAR'), ios: 'calshow://', win: 'outlookcal:', web: 'https://calendar.google.com/' },
+  { n: 'Contatti', al: ['contatti', 'rubrica'], and: andCat('APP_CONTACTS'), ios: 'contacts://' },
+  { n: 'Messaggi', al: ['messaggi', 'sms'], and: andCat('APP_MESSAGING'), ios: 'sms:' },
+  { n: 'Email', al: ['email', 'e-mail', 'mail', 'posta'], and: andCat('APP_EMAIL'), ios: 'message://', desk: 'mailto:' },
+  { n: 'Telefono', al: ['telefono', 'dialer', 'tastierino'], and: 'tel:', ios: 'tel:' },
+  { n: 'Orologio', al: ['orologio', 'sveglie', 'timer', 'cronometro'], and: andAct('android.intent.action.SHOW_ALARMS'), ios: 'clock-alarm://', win: 'ms-clock:' },
+  { n: 'Play Store', al: ['play store', 'google play'], and: 'market://details?id=com.android.vending', web: 'https://play.google.com/store' },
+  { n: 'App Store', al: ['app store'], ios: 'itms-apps://', mac: 'macappstore://', web: 'https://apps.apple.com/' },
+  { n: 'Microsoft Store', al: ['microsoft store'], win: 'ms-windows-store:' },
+  { n: 'Esplora file', al: ['file', 'gestore file', 'esplora file', 'esplora risorse', 'i miei file'], and: andAct('android.intent.action.VIEW_DOWNLOADS'), ios: 'shareddocuments://' }
+];
+const MUSIC_SVCS = { spotify: 'Spotify', youtube: 'YouTube', ytmusic: 'YouTube Music', apple: 'Apple Music', amazon: 'Amazon Music' };
+const normName = (x) => (x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9+ ]/g, ' ').replace(/\s+/g, ' ').trim();
+const APP_IDX = APPS.flatMap(a => [a.n, ...a.al].map(k => [normName(k), a])).sort((x, y) => y[0].length - x[0].length);
+// l'app nominata nel testo (la più lunga che compare: "youtube music" prima di "youtube")
+function findApp(text, whole = false) {
+  const t = ' ' + normName(text) + ' ';
+  for (const [k, a] of APP_IDX) if (whole ? t.trim() === k : t.includes(' ' + k + ' ')) return a;
+  return null;
+}
+const MUSIC_WORD = String.raw`(?:musica|musichetta|canzon\w*|brani|brano|pezz[oi]|album|playlist|disco|singol[oi]|hit|successi|compilation|colonna sonora|radio)`;
+const PLAY_VERB = String.raw`(?:metti|mettimi|mettici|rimetti|mettere|mettermi|fammi sentire|facci sentire|fammi ascoltare|fai partire|far partire|riproduci|riprodurre|suona|suonami|suonare|play|voglio (?:sentire|ascoltare)|vorrei (?:sentire|ascoltare)|ascoltiamo|sentiamo|accendi)`;
+const OPEN_VERB = String.raw`(?:apri|aprimi|riapri|aprire|aprirmi|avvia|avviami|avviare|lancia|lanciare|esegui|fai partire|vai su|entra (?:in|su)|portami su)`;
+// "metti Albachiara di Vasco", "fammi sentire del jazz su YouTube", "apri Spotify e metti i Queen"
+function detectPlay(text) {
+  const t = cmdText(text);
+  const m = new RegExp(String.raw`(?:^|\b)` + PLAY_VERB + String.raw`\s+(.+)`, 'i').exec(t);
+  if (!m) return null;
+  let rest = m[1].replace(/[?!.…]+$/, '').trim();
+  const svcApp = findApp(t) && findApp(t).music ? findApp(t) : null;
+  if (!new RegExp(String.raw`\b` + MUSIC_WORD + String.raw`\b|^qualcosa\b`).test(rest) && !svcApp) return null;
+  // via il servizio ("su Spotify") e le parole di contorno, resta cosa cercare
+  if (svcApp) for (const k of [svcApp.n, ...svcApp.al]) rest = rest.replace(new RegExp(String.raw`\s*\b(?:su|con|da|in)?\s*` + escRe(k.toLowerCase()) + String.raw`\b`, 'g'), ' ');
+  rest = rest.replace(/\b(?:per favore|grazie|adesso|ora|subito|a tutto volume|ad alto volume)\b/g, ' ').replace(/\s+/g, ' ').trim()
+    .replace(/^(?:un po' di |un po di |dell[ae']\s*|del |dei |degli |qualche |la |il |lo |le |i |gli |l'|una |un |uno |un')/, '')
+    .replace(new RegExp('^' + MUSIC_WORD + String.raw`\s+(?:di |del |della |dello |dei |degli |delle |dell'|d')`), '')
+    .replace(new RegExp('^' + MUSIC_WORD + '$'), '')
+    .replace(/^qualcosa (?:di )?/, '').trim();
+  return { music: rest.slice(0, 80), svc: svcApp?.music || '' };
+}
+// "apri WhatsApp", "avvia l'app Duolingo", "apri il programma Word"
+function detectOpen(text) {
+  const t = cmdText(text);
+  const m = new RegExp(String.raw`(?:^|\b)` + OPEN_VERB + String.raw`\s+(?:l'|la |il |lo |un'|una |un )?(app(?:licazione)?|programma)?\s*(?:di |del |della |chiamat[oa] )?(.+)`, 'i').exec(t);
+  if (!m) return null;
+  const name = m[2].replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|ora|subito|sul telefono|sul computer|sul pc)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const app = findApp(name);
+  if (app) return { app: app.n };
+  // nome sconosciuto: lo prendiamo solo se ha detto "app" o "programma" (altrimenti "apri gli occhi" aprirebbe un'app)
+  return m[1] && name && name.split(' ').length <= 4 ? { app: name } : null;
+}
+// dai tag del modello: [apri:WhatsApp] [apri:Duolingo|com.duolingo] [musica:jazz rilassante|youtube]
+const OPEN_TAG = /^\[\s*(?:apri|open|app|avvia|lancia)\s*[:=]\s*([^\]|]+?)\s*(?:\|\s*([^\]]+?)\s*)?\]$/i;
+const PLAY_TAG = /^\[\s*(?:musica|music|metti|play|riproduci|canzone)\s*[:=]\s*([^\]|]*?)\s*(?:\|\s*([^\]]+?)\s*)?\]$/i;
+const svcOfName = (x) => { const a = findApp(x || ''); return a?.music || ''; };
+// come aprire la richiesta su questa piattaforma: primary = app, web = sito di ripiego
+function openLinks(req) {
+  if ('music' in req) {
+    const a = APPS.find(x => x.music === (req.svc || S.musicApp)) || APPS[0], q = req.music;
+    if (!q) return linksOf(a, req);
+    const sv = a.s, desk = PLAT === 'mac' || PLAT === 'win' || PLAT === 'lin';
+    const primary = (sv[PLAT] || (PLAT !== 'and' && sv.app) || null)?.(q) || null;
+    return { label: a.n, what: q, primary: desk && !sv[PLAT] && !sv.app ? null : primary, web: sv.web?.(q) || a.web };
+  }
+  const a = findApp(req.app, true) || findApp(req.app);
+  if (a) return linksOf(a, req);
+  // app che non conosciamo: su Android basta il pacchetto (se il modello lo ha indicato)
+  const pkg = /^[a-z][\w]*(\.[\w]+)+$/i.test(req.pkg || '') ? req.pkg : '';
+  return { label: req.app, primary: PLAT === 'and' && pkg ? andPkg(pkg) : null, web: null, unknown: true };
+}
+function linksOf(a) {
+  const desk = PLAT === 'mac' || PLAT === 'win' || PLAT === 'lin';
+  let p = a[PLAT] || (desk ? a.desk : null) || null;
+  if (p && PLAT === 'and' && !/:/.test(p)) p = andPkg(p);
+  return { label: a.n, primary: p, web: a.web || null };
+}
+// apre davvero: se dopo un attimo la pagina è ancora in primo piano, il browser l'ha bloccato → pulsante
+function launchApp(req) {
+  const L = openLinks(req);
+  dbg('apri', L.what ? `musica su ${L.label}` : 'app ' + L.label, { piattaforma: PLAT, app: L.primary, web: L.web, cosa: L.what });
+  if (!L.primary && !L.web) {
+    toast(L.unknown ? `Non so come aprire “${L.label}” da qui: dimmi il nome esatto dell'app.` : `${L.label} non si può aprire da questo dispositivo.`);
+    return;
+  }
+  let left = false;
+  const mark = () => { left = true; };
+  addEventListener('blur', mark); addEventListener('pagehide', mark); document.addEventListener('visibilitychange', mark);
+  if (L.primary) { try { location.href = L.primary; } catch {} }
+  else { try { const w = window.open(L.web, '_blank'); if (w) { w.opener = null; left = true; } } catch {} }
+  setTimeout(() => {
+    removeEventListener('blur', mark); removeEventListener('pagehide', mark); document.removeEventListener('visibilitychange', mark);
+    if (!left && !document.hidden) { dbg('apri', 'apertura automatica bloccata: mostro il pulsante'); launchCard(L); }
+  }, 1500);
+}
+// pulsante "Apri Spotify": un tocco vero sblocca l'apertura
+function launchCard(L) {
+  let c = $('launchCard');
+  if (!c) {
+    c = document.createElement('div'); c.id = 'launchCard'; c.className = 'launch-card';
+    document.body.appendChild(c);
+  }
+  c.innerHTML = '';
+  const go = (url, web) => () => {
+    hide();
+    if (web) { const w = window.open(url, '_blank'); if (w) w.opener = null; } else location.href = url;
+  };
+  const btn = (txt, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; if (cls) b.className = cls; b.addEventListener('click', fn); c.appendChild(b); return b; };
+  const p = document.createElement('p'); p.textContent = L.what ? `♪ ${L.what}` : `Apro ${L.label}?`; c.appendChild(p);
+  if (L.primary) btn(`Apri ${L.label}`, go(L.primary), 'primary');
+  if (L.web) btn(L.primary ? 'Versione web' : `Apri ${L.label}`, go(L.web, true), L.primary ? 'ghost' : 'primary');
+  btn('✕', () => hide(), 'ghost close');
+  function hide() { c.classList.remove('show'); clearTimeout(launchCard.t); }
+  requestAnimationFrame(() => c.classList.add('show'));
+  clearTimeout(launchCard.t); launchCard.t = setTimeout(hide, 25000);
+}
+
 function musicErr(msg) { return llmErr(msg, 'music'); }
 async function recordMusic(secs) {
   if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) throw musicErr('Questo browser non permette di registrare l\'audio.');
@@ -2940,7 +3125,7 @@ async function send(text, opts = {}) {
   if (!opts.internal) {
     const first = nameUnknown();
     // finché non sa il nome, una risposta breve è il nome, a meno che non sia un comando ("balla", "mostrami…")
-    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text));
+    const cmd = first && (detectAction(text) || detectEmo(text) || detectImage(text) || detectCamera(text) || detectMusic(text) || detectPlay(text) || detectOpen(text));
     const n = nameFrom(text, first && !cmd);
     if (n && n !== S.userName) {
       setUserName(n);
@@ -2978,8 +3163,11 @@ async function send(text, opts = {}) {
   // comandi fisici ("vai a letto", "urla") e facce richieste ("fai la faccia triste"), riconosciuti già nella frase
   const wantMusic = !opts.internal && !opts.camera && detectMusic(text);
   const wantCam = wantMusic ? null : opts.camera || detectCamera(text);
-  const wantImg = wantCam || wantMusic ? null : detectImage(text), wantAct = wantImg ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
-  if (wantAct || wantEmo || wantImg || wantCam || wantMusic) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic });
+  // "apri WhatsApp", "metti dei Queen": l'app si apre quando ha finito di parlare (vince sulle azioni: "metti una canzone" non è "canta")
+  const wantOpen = wantMusic || wantCam || opts.internal ? null : detectPlay(text) || detectOpen(text);
+  let modelOpen = null;
+  const wantImg = wantCam || wantMusic || wantOpen ? null : detectImage(text), wantAct = wantImg || wantOpen ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
+  if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
   // Se il modello indica un soggetto diverso con [immagine:…], lo proviamo se la prima ricerca non trova nulla
   const imgQs = [];
@@ -3067,7 +3255,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -3156,6 +3344,7 @@ async function send(text, opts = {}) {
       if (!llmReady()) openDrawer('settings');
       if ((mic.want || S.hands) && convMode()) mic.want = false;
       if (wantAct) startAction(wantAct);   // anche senza cervello il volto esegue il comando
+      if (wantOpen) launchApp(wantOpen);   // e le app si aprono lo stesso
       return;
     }
     // ripiego: una frase nel personaggio invece del silenzio, poi si torna ad ascoltare
@@ -3176,6 +3365,11 @@ async function send(text, opts = {}) {
   busy = false; $('btnSend').disabled = false; setPhase('idle'); activity(); lastReplyEnd = Date.now();
   settleToRest(wantEmo ? 4500 : 1100);   // la faccia richiesta resta un po' prima di sfumare
   for (const a of endActs) startAction(a);   // dormire, uscire, mangiare… dopo aver finito di parlare
+  // app e musica: vale quello che ha chiesto l'utente; il modello completa ciò che manca (app sconosciuta, brano non detto)
+  const openReq = !wantOpen ? modelOpen
+    : wantOpen.app && !findApp(wantOpen.app) && modelOpen?.app ? modelOpen
+    : 'music' in wantOpen && !wantOpen.music && modelOpen?.music ? { ...modelOpen, svc: wantOpen.svc || modelOpen.svc } : wantOpen;
+  if (openReq && !opts.internal) launchApp(openReq);
   dbg('turno', `fine turno (${ms()} ms)`);
   if (photo) hideThumb(5000);
   // il modello ha chiesto di guardare ([foto]): scattiamo e gli mandiamo la foto in un turno automatico
@@ -3224,7 +3418,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
