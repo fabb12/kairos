@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '39', APP_DATE = '5 dicembre 2026', APP_NEWS = 'la voce non perde più l\'inizio della frase (anche con la voce del dispositivo e dopo che il telefono è stato in pausa)';
+const APP_VERSION = '40', APP_DATE = '5 dicembre 2026', APP_NEWS = 'i messaggi WhatsApp aprono direttamente la chat del destinatario con il testo già scritto: basta toccare Invia';
 
 /* ---------- storage ---------- */
 const store = {
@@ -3814,9 +3814,45 @@ function callTo(who) {
   toast(contacts.length ? `Non trovo ${who}: dimmi il numero, oppure ti apro il telefono.` : `Per chiamare per nome importa i contatti in Impostazioni → Assistente. Intanto ti apro il telefono.`);
   launchLinks({ label: 'Telefono', title: '📞 Telefono', primary: 'tel:' });
 }
+/* numero per WhatsApp: solo cifre e con il prefisso internazionale ("333 123 4567" → 393331234567).
+   Senza prefisso WhatsApp non trova la chat ("il numero non è su WhatsApp"). */
+const CC = { IT: '39', CH: '41', SM: '378', VA: '39', FR: '33', DE: '49', AT: '43', ES: '34', PT: '351', GB: '44', IE: '353', US: '1', CA: '1', BE: '32', NL: '31', BR: '55', AR: '54', MX: '52' };
+function waNum(x) {
+  let n = String(x || '').replace(/[^\d+]/g, '');
+  if (!n) return '';
+  if (n.startsWith('+')) return n.slice(1).replace(/\D/g, '');
+  n = n.replace(/\D/g, '');
+  if (n.startsWith('00')) return n.slice(2);
+  const cc = CC[((S.lang || 'it-IT').split('-')[1] || 'IT').toUpperCase()] || '39';
+  if (cc === '39') return n.startsWith('39') && n.length >= 11 ? n : '39' + n;   // in Italia lo 0 dei fissi resta (06…, 02…)
+  return cc + n.replace(/^0/, '');
+}
+// WhatsApp aperto direttamente nella chat del destinatario con il testo già scritto: resta solo da toccare Invia
+// (nessuna app web, né i link di WhatsApp, può premere Invia al posto dell'utente)
+function waLinks(num, t) {
+  const q = `${num ? 'phone=' + num + '&' : ''}text=${t}`, web = `https://wa.me/${num}?text=${t}`;
+  if (PLAT === 'and') return { primary: `intent://send?${q}#Intent;scheme=whatsapp;package=com.whatsapp;S.browser_fallback_url=${enc(web)};end`, web };
+  if (PLAT === 'ios') return { primary: `whatsapp://send?${q}`, web };
+  return { primary: null, web: `https://web.whatsapp.com/send?${q}` };
+}
 function messageTo(ch, who, text, subject) {
   ch = (ch || 'whatsapp').toLowerCase();
-  if (who && !telOf(who) && !mailOf(who) && !/mail|posta|telegram/.test(ch)) { const f = findContact(who); if (f.length === 1) { dbg('telefono', 'contatto trovato', f[0].n); who = bestTel(f[0]); } }
+  const wa = !/mail|posta|sms|messaggi|telegram/.test(ch);
+  let name = who;
+  if (who && !telOf(who) && !mailOf(who) && !/mail|posta|telegram/.test(ch)) {
+    const f = findContact(who);
+    if (f.length === 1) { dbg('telefono', 'contatto trovato', f[0].n); name = f[0].n; who = bestTel(f[0]); }
+    else if (f.length > 1) {
+      // più contatti con quel nome: un tocco per scegliere e si apre la chat giusta
+      return launchCard({ label: '', title: `✉️ A quale ${who}?`, keep: true, extra: f.map(c => ({ label: c.n, fn: () => messageTo(ch, bestTel(c), text, subject) })) });
+    }
+    else if (wa) {
+      // non è tra i contatti di Kairos: apriamo comunque WhatsApp con il testo pronto, la chat la sceglie l'utente
+      toast(contacts.length ? `Non trovo “${who}” tra i contatti di Kairos: scegli la chat in WhatsApp.` : `Per scrivere direttamente a ${who} importa i contatti in Impostazioni → Assistente. Intanto apro WhatsApp con il messaggio pronto.`);
+      warn('telefono', 'destinatario WhatsApp non trovato tra i contatti', who);
+      who = '';
+    }
+  }
   const n = telOf(who), mail = mailOf(who), t = enc(text || '');
   dbg('telefono', 'messaggio', { canale: ch, a: who, testo: (text || '').slice(0, 60) });
   const mobile = PLAT === 'and' || PLAT === 'ios';
@@ -3824,9 +3860,10 @@ function messageTo(ch, who, text, subject) {
   if (/mail|posta/.test(ch)) L = { label: 'Email', primary: `mailto:${mail}?subject=${enc(subject || '')}&body=${t}` };
   else if (/sms|messaggi/.test(ch)) L = { label: 'Messaggi', primary: `sms:${n}?&body=${t}` };
   else if (/telegram/.test(ch)) L = { label: 'Telegram', primary: mobile ? `tg://msg?text=${t}` : null, web: `https://t.me/share/url?url=%20&text=${t}` };
-  else L = { label: 'WhatsApp', primary: mobile ? `whatsapp://send?${n ? 'phone=' + n.replace('+', '') + '&' : ''}text=${t}` : null, web: `https://${mobile ? 'wa.me' : 'web.whatsapp.com/send'}${mobile && n ? '/' + n.replace('+', '') : ''}?${!mobile && n ? 'phone=' + n.replace('+', '') + '&' : ''}text=${t}` };
-  L.title = `✉️ ${L.label}${who ? ' a ' + who : ''}: “${(text || '').slice(0, 60)}”`;
-  // destinatario per nome: su Android si può scegliere dalla rubrica, altrove lo sceglie l'utente nell'app
+  else L = { label: 'WhatsApp', ...waLinks(waNum(n), t) };
+  L.title = `✉️ ${L.label}${name ? ' a ' + name : ''}: “${(text || '').slice(0, 60)}”${wa ? ' — tocca Invia' : ''}`;
+  if (wa) dbg('telefono', 'apro la chat WhatsApp', { numero: waNum(n) || '(scegli in WhatsApp)' });
+  // destinatario per nome (email): su Android si può scegliere dalla rubrica, altrove lo sceglie l'utente nell'app
   if (who && !n && !mail && navigator.contacts?.select && !/telegram/.test(ch)) {
     const isMail = /mail|posta/.test(ch);
     return launchCard({ ...L, extra: [{ label: `Scegli ${who} dalla rubrica`, primary: true, fn: async () => { try {
@@ -3870,6 +3907,16 @@ function detectPhone(text) {
   if ((m = /(?:^|[^\p{L}])(?<!(?:si|ti|mi|ci|lo|la) )(?:chiama|telefona(?: a| ad)?|fai (?:una )?(?:chiamata|telefonata) (?:a|ad)|chiamare|videochiama)\s+(?!tra\b|fra\b|dopo\b|più tardi\b|questa\b|questo\b)(.+)$/u.exec(t))) {
     const who = m[1].replace(/[?!.…]+$/, '').replace(/\b(?:subito|adesso|ora|per favore|grazie)\b/g, ' ').replace(/^(?:il numero |al numero |il |la |lo |mio |mia |a |ad |al |alla |allo )+/, '').replace(/\s+/g, ' ').trim();
     if (who && who.split(' ').length <= 5) return { type: 'chiama', who };
+  }
+  // "manda un messaggio WhatsApp a Marco che arrivo tra 10 minuti", "scrivi a Giulia su WhatsApp: ci vediamo alle 8"
+  if (/whats\s?app|wapp/.test(t)) {
+    const raw = (text || '').replace(/[“”"«»]/g, '');
+    m = /(?:manda|mandare|invia|inviare|scrivi|scrivere|messaggia)\b(?:\s+(?:un|il)\s+(?:messaggio|whats\s?app|vocale))?(?:\s+(?:su|con|via)\s+whats\s?app|\s+whats\s?app)?\s+(?:(?:alla|allo|alle|ai|ad|al|a)\s+|all')(.+?)(?:\s+(?:su|con|via)\s+whats\s?app)?\s*(?::|,|\s+(?:che dice|che|dicendo|dicendogli|dicendole|con scritto|scrivendo|per dir(?:gli|le|e)(?: che)?))\s+(.+)$/i.exec(raw);
+    if (m) {
+      const who = m[1].replace(/^(?:il |la |lo |mio |mia )+/i, '').replace(/\s+(?:su|con|via)\s+whats\s?app$/i, '').trim();
+      const body = m[2].replace(/^(?:che\s+)/i, '').trim();
+      if (who && who.split(/\s+/).length <= 4 && body) return { type: 'messaggio', ch: 'whatsapp', who, text: body.charAt(0).toUpperCase() + body.slice(1) };
+    }
   }
   if ((m = /\b(?:annulla|cancella|elimina|togli|disattiva|ferma|stoppa)\s+(?:il\s+|la\s+|i\s+|le\s+|tutt[ie]\s+(?:i\s+|le\s+)?)?(timer|sveglia|sveglie|promemoria)\b/.exec(t))) return { type: 'annulla', what: m[1].startsWith('svegli') ? 'sveglia' : m[1] };
   const dur = () => { let s = 0, any = false; for (const [, n, u] of t.matchAll(new RegExp(NUMRX + String.raw`\s*(?:'|di\s+)?\s*(secondi|secondo|minuti|minuto|min|ore|ora)\b`, 'g'))) { const v = n === 'mezz' ? .5 : numOf(n); if (isNaN(v)) continue; any = true; s += /^s/.test(u) ? v : /^m/.test(u) ? v * 60 : v * 3600; } return any ? s : 0; };
@@ -3929,7 +3976,7 @@ const PHONE_RULE = () => `TELEFONO E AGENDA: puoi impostare timer, sveglie e pro
   `Metti il tag giusto e di' una frase brevissima di conferma con il dettaglio (es. "Fatto, timer di 10 minuti per la pasta!"). Per le date usa l'ora attuale che ricevi (formato ISO locale AAAA-MM-GGTHH:MM). Tag: ` +
   `[timer:SECONDI|etichetta] (es. [timer:600|pasta]); [sveglia:AAAA-MM-GGTHH:MM|etichetta]; [promemoria:AAAA-MM-GGTHH:MM|cosa ricordare]; [annulla:timer|sveglia|promemoria|tutto]; ` +
   `[evento:TITOLO|INIZIO AAAA-MM-GGTHH:MM|DURATA IN MINUTI o FINE|LUOGO|NOTE] per aggiungere un appuntamento al calendario Google (es. [evento:Dentista|2026-12-09T15:00|60|Via Roma 3]); ` +
-  `[agenda:AAAA-MM-GG|AAAA-MM-GG] per leggere gli appuntamenti di quei giorni (te li manda l'app); [chiama:NUMERO o NOME]; [messaggio:whatsapp|sms|email|DESTINATARIO|TESTO] (destinatario vuoto se non lo dice); ` +
+  `[agenda:AAAA-MM-GG|AAAA-MM-GG] per leggere gli appuntamenti di quei giorni (te li manda l'app); [chiama:NUMERO o NOME]; [messaggio:whatsapp|sms|email|DESTINATARIO|TESTO] (destinatario vuoto se non lo dice; scrivi il TESTO esattamente come va mandato, in prima persona dell'utente, senza virgolette: l'app apre WhatsApp nella chat del destinatario con il testo già scritto e l'utente tocca Invia, quindi di' "Ti apro WhatsApp con il messaggio per Marco, tocca Invia" e non "inviato"; se manca il testo chiedilo prima); ` +
   `[naviga:DESTINAZIONE]; [torcia:on] / [torcia:off]. Per Wi-Fi, Bluetooth, volume, luminosità, modalità aereo e simili usa [apri:Wi-Fi] ecc.: si apre il pannello e l'utente tocca l'interruttore (le app web non possono cambiarli da sole). ` +
   `Se manca un dato essenziale (l'ora della sveglia, il giorno dell'appuntamento) chiedilo invece di inventarlo. Non dire mai che non puoi farlo.\n`;
 
