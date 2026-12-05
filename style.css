@@ -203,3 +203,5 @@ body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
 .cam-thumb{position:fixed;right:14px;top:calc(70px + var(--safe-t));width:min(28vw,140px);border-radius:12px;border:2px solid var(--glow);box-shadow:0 0 18px var(--glow);z-index:12;opacity:0;transition:opacity .4s;pointer-events:auto;cursor:pointer}
 .cam-thumb[hidden]{display:none}
 .cam-thumb.show{opacity:1}
+
+.usage{white-space:pre-wrap;word-wrap:break-word;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;margin:6px 0;max-height:420px;overflow:auto}

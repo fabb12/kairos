@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '21', APP_DATE = '5 dicembre 2026', APP_NEWS = 'chiede il tuo nome finché non lo sa e se lo ricorda';
+const APP_VERSION = '23', APP_DATE = '5 dicembre 2026', APP_NEWS = 'meteo vero dalla tua posizione (neve compresa), consumi dei servizi, ora del telefono, ricerca web';
 
 /* ---------- storage ---------- */
 const store = {
@@ -38,7 +38,8 @@ const DEFAULTS = {
   tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
-  caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 3000,
+  caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
+  webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
   camFacing: 'user',  // fotocamera per "cosa vedi?": frontale (guarda l'utente) o posteriore
@@ -52,7 +53,11 @@ if (!S.prov[S.preset]) S.prov[S.preset] = { key: S.key, model: S.model, base: S.
 // migrazione: la vecchia "persona" diventa il carattere personalizzato o le istruzioni aggiuntive
 if (!store.get('kairos.settings', {}).personality && S.persona && S.persona !== DEFAULT_PERSONA) S.personality = 'custom';
 if (S.persona === DEFAULT_PERSONA) S.persona = '';
+// migrazione: il vecchio limite di Cartesia (3000 caratteri al giorno, circa 20-30 risposte) faceva passare presto
+// alla voce del dispositivo. Chi non l'aveva cambiato passa al nuovo predefinito
 const save = () => store.set('kairos.settings', S);
+if (S.caCap == 3000 && !store.get('kairos.caCapMig')) { S.caCap = DEFAULTS.caCap; save(); }
+store.set('kairos.caCapMig', 1);
 
 /* ---------- server delle chiavi ----------
    Ogni chiamata dell'app passa da qui. Se per quel servizio l'utente non ha una sua chiave ma il server ce l'ha,
@@ -95,7 +100,7 @@ async function loadProxy() {
     for (const k of Object.keys(def)) if (k !== 'preset' && k !== 'model' && !/key|pass/i.test(k) && fresh(k)) { S[k] = def[k]; changed = true; }
     if (changed) save();
     dbg('server', 'chiavi disponibili sul server', [...proxy.services]);
-  } catch (err) { proxy.err = err.message || String(err); warn('server', 'server delle chiavi non raggiungibile', proxy.err); }
+  } catch (err) { proxy.err = err.message || String(err); usageErr('server delle chiavi', proxy.err); warn('server', 'server delle chiavi non raggiungibile', proxy.err); }
 }
 // voci cloud: ognuna genera l'audio in streaming con il suo "job" (vedi elevenJob / cartesiaJob)
 const CA_BASE = 'https://api.cartesia.ai', CA_VER = '2025-04-16';
@@ -104,6 +109,13 @@ const CLOUD = {
   cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => hasKey('cartesia') && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) }
 };
 const cloudEngine = () => S.tts && CLOUD[S.engine]?.ok() ? CLOUD[S.engine] : null;
+// perché la voce cloud scelta non è utilizzabile in questo momento
+function cloudWhy() {
+  const svc = S.engine === 'cartesia' ? 'cartesia' : 'elevenlabs', name = CLOUD[S.engine].name;
+  if (!hasKey(svc)) return ownKey(svc) ? `${name}: chiave mancante` : proxyBase() && proxy.err ? `${name}: server delle chiavi non raggiungibile (${proxy.err})` : proxyBase() && proxy.base ? `${name}: il server delle chiavi non ha la chiave` : `${name}: nessuna chiave inserita`;
+  if (!(S.engine === 'cartesia' ? S.caVoice : S.elVoice)) return `${name}: nessuna voce scelta`;
+  return `${name} non disponibile`;
+}
 function provCfg(p) {
   const d = PRESETS[p];
   if (!S.prov[p]) S.prov[p] = { key: '', model: d.model, base: d.base, kind: d.kind };
@@ -130,6 +142,32 @@ function dbg(stage, msg, extra) {
 }
 const warn = (stage, msg, extra) => { dbg(stage, '⚠ ' + msg, extra); if (!S.debug) console.warn('[Kairos] [' + stage + '] ' + msg, extra ?? ''); };
 window.kairosLog = () => LOG.join('\n');
+
+/* ---------- consumi dei servizi ----------
+   Conta token del modello, caratteri delle voci cloud, richieste ad AudD e ricerche web (oggi e in totale) e
+   registra ogni volta che Kairos passa alla voce del dispositivo, con il motivo: così si capisce perché
+   a volte non usa Cartesia/ElevenLabs. Si vede in Impostazioni → Consumi e voce. */
+const USAGE_KEY = 'kairos.usage2';
+const dayKey = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
+const usage = (() => { const u = store.get(USAGE_KEY, {}); return { day: u.day || dayKey(), today: u.today || {}, tot: u.tot || {}, last: u.last || {}, rl: u.rl || {}, since: u.since || new Date().toISOString().slice(0, 10) }; })();
+let usageSaveT = 0;
+function usageSave() { clearTimeout(usageSaveT); usageSaveT = setTimeout(() => { store.set(USAGE_KEY, usage); if ($('settings')?.classList.contains('open')) renderUsage(); }, 300); }
+function bump(svc, field, n = 1) {
+  if (!n) return;
+  if (usage.day !== dayKey()) { usage.day = dayKey(); usage.today = {}; }
+  for (const o of [usage.today, usage.tot]) { const s = o[svc] || (o[svc] = {}); s[field] = (s[field] || 0) + n; }
+  usageSave();
+}
+// ultimo errore di un servizio (con l'ora): spiega cali di qualità, voce di ripiego, crediti finiti…
+function usageErr(svc, msg) { bump(svc, 'errori'); usage.last[svc] = { t: Date.now(), msg: String(msg || '').slice(0, 200) }; usageSave(); }
+// Kairos ha usato la voce del dispositivo invece di quella cloud: perché?
+function voiceFallback(why) { bump('ripiego', why); usage.last.ripiego = { t: Date.now(), msg: why }; usageSave(); dbg('tts', 'voce del dispositivo, motivo: ' + why); }
+// intestazioni dei limiti (token/richieste rimasti nel minuto) quando il fornitore le rende leggibili
+function readLimits(svc, res) {
+  const h = {};
+  try { res.headers.forEach((v, k) => { if (/ratelimit|x-ratelimit/i.test(k)) h[k.replace(/^(anthropic-ratelimit-|x-ratelimit-)/, '')] = v; }); } catch {}
+  if (Object.keys(h).length) { usage.rl[svc] = { t: Date.now(), ...h }; usageSave(); }
+}
 
 let history = S.memory ? store.get('kairos.history', []) : [];
 const saveHistory = () => { if (S.memory) store.set('kairos.history', history.slice(-40)); };
@@ -1265,20 +1303,42 @@ const parseJ = (d) => { try { return JSON.parse(d); } catch { return null; } };
 
 /* callLLM: con onDelta la risposta arriva in streaming (pezzo per pezzo) così Kairos inizia a parlare
    dopo la prima frase, senza aspettare la fine; senza onDelta fa una richiesta normale */
+// data, ora e fuso presi dal telefono: il modello li riceve a ogni domanda ("che ore sono?", "che giorno è?")
+function nowCtx() {
+  const d = new Date(), tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  const when = d.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return `[contesto aggiunto dall'app, non scritto dall'utente: adesso sul telefono è ${when}${tz ? ' (fuso ' + tz + ')' : ''}]`;
+}
+// ricerca web lato fornitore: Claude (strumento web_search) e Gemini 2+ (Google Search)
+const searchOn = () => !!S.webSearch && (S.kind === 'anthropic' || (S.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(S.model || '')));
+const SEARCH_RULE = `RICERCA WEB: puoi cercare su internet. Usala quando ti chiedono notizie, meteo, risultati sportivi, prezzi, orari, eventi recenti o qualunque cosa che non sai con certezza: ` +
+  `non inventare e non dire che non puoi cercare. Prima di cercare di' una frase brevissima (es. "Controllo subito!"), poi rispondi in breve con quello che hai trovato, senza leggere link o fonti.`;
 async function callLLM(messages, opt = {}) {
-  const { onDelta = null, signal } = opt, stream = !!onDelta;
+  const U = { in: 0, out: 0, cache: 0, write: 0, search: 0 }, svc = S.preset;
+  try { return await callLLMRaw(messages, opt, U); }
+  catch (err) { if (err.name !== 'AbortError') usageErr(svc, netMsg(err)); throw err; }
+  finally {
+    bump(svc, 'richieste'); bump(svc, 'token in', U.in); bump(svc, 'token out', U.out); bump(svc, 'token in cache', U.cache);
+    bump(svc, 'token scritti in cache', U.write); bump(svc, 'ricerche web', U.search);
+    if (U.in || U.out) dbg('llm', 'token usati', U);
+  }
+}
+async function callLLMRaw(messages, opt, U) {
+  const { onDelta = null, signal } = opt, stream = !!onDelta, svc = S.preset;
   // meta: dati diagnostici sulla risposta (motivo di fine, blocco dei filtri, token di ragionamento)
   const meta = opt.meta || {}; meta.finish = null; meta.blocked = null; meta.reasoning = 0; meta.refusal = '';
   const alive = () => opt.onAlive?.();
   let full = '';
   const emit = (t) => { if (t) { full += t; onDelta?.(t); } };
-  const sys = systemPrompt() + (opt.nudge ? '\n\n' + opt.nudge : '');
+  const search = searchOn();
+  const sys = systemPrompt() + (search ? '\n' + SEARCH_RULE : '') + '\nDATA E ORA: ogni domanda dell\'utente termina con l\'ora del suo telefono tra parentesi quadre: usala per rispondere a "che ore sono", "che giorno è" e simili.' + (opt.nudge ? '\n\n' + opt.nudge : '');
   // con boost diamo molto più spazio: serve ai modelli che "ragionano" e finiscono i token prima di rispondere
   const maxTok = () => opt.boost ? Math.max(1500, lenCfg().tokens * 4) : lenCfg().tokens;
   messages = cleanMessages(messages);
   if (!messages.length) throw llmErr('Nessun messaggio da inviare al modello.', 'other');
   // foto dalla fotocamera: va allegata all'ultimo messaggio dell'utente, nel formato di ogni fornitore
   const photo = opt.image || null, lastIdx = messages.length - 1;
+  if (messages[lastIdx]?.role === 'user') messages[lastIdx] = { ...messages[lastIdx], content: messages[lastIdx].content + '\n' + nowCtx() };
   const model = (S.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
   needKey();
@@ -1295,28 +1355,46 @@ async function callLLM(messages, opt = {}) {
       body.output_config = { effort: 'low' };
       const canOff = !/opus-5-5|sonnet-5-5|fable|mythos/i.test(model);
       if (canOff) body.thinking = { type: 'disabled' };
+      else if (/sonnet-5-5/i.test(model)) body.thinking = { type: 'between_tools' };   // Sonnet 5.5: niente ragionamento, risposta subito
       else body.max_tokens = maxTok() + 2048;
     }
+    // cache del prompt: system e conversazione già inviati costano un decimo e la prima parola arriva prima
+    body.cache_control = { type: 'ephemeral' };
+    // ricerca web: la variante base è la più rapida; se il modello vuole l'altra la proviamo, se no niente ricerca
+    if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2,
+      user_location: { type: 'approximate', country: 'IT', ...(place?.city ? { city: place.city.split(',')[0] } : {}), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome' } }];
     if (stream) body.stream = true;
     const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
       { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } },
       { test: (m, b) => /thinking/.test(m) && b.thinking, apply: b => { delete b.thinking; b.max_tokens = maxTok() + 2048; } },
-      { test: (m, b) => /effort|output_config/.test(m) && b.output_config, apply: b => { delete b.output_config; } }
+      { test: (m, b) => /effort|output_config/.test(m) && b.output_config, apply: b => { delete b.output_config; } },
+      { test: (m, b) => /cache_control/.test(m) && b.cache_control, apply: b => { delete b.cache_control; } },
+      { test: (m, b) => /web_search|tool/.test(m) && b.tools, apply: b => {
+        if (b.tools[0].type === 'web_search_20250305') b.tools[0].type = 'web_search_20260318';
+        else { delete b.tools; warn('llm', 'ricerca web non disponibile con questo modello o account'); }
+      } }
     ], signal);
+    readLimits(svc, res);
+    const use = (u) => { if (!u) return; if (u.input_tokens) U.in = u.input_tokens; if (u.output_tokens) U.out = u.output_tokens;
+      if (u.cache_read_input_tokens) U.cache = u.cache_read_input_tokens; if (u.cache_creation_input_tokens) U.write = u.cache_creation_input_tokens;
+      if (u.server_tool_use?.web_search_requests) U.search = u.server_tool_use.web_search_requests; };
     const stop = (r) => { if (!r) return; meta.finish = r === 'max_tokens' ? 'length' : r; if (r === 'refusal') meta.blocked = 'refusal'; };
     if (isSSE(res)) {
       for await (const d of sseData(res)) {
         alive();
         const j = parseJ(d); if (!j) continue;
-        if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
+        if (j.type === 'message_start') use(j.message?.usage);
+        else if (j.type === 'content_block_start' && j.content_block?.type === 'server_tool_use') dbg('llm', 'ricerca web', j.content_block.name);
+        else if (j.type === 'content_block_start' && j.content_block?.type === 'text' && full) emit(' ');   // testo dopo la ricerca: non attaccarlo al precedente
+        else if (j.type === 'content_block_delta' && j.delta?.type === 'text_delta') emit(j.delta.text);
         else if (j.type === 'content_block_delta' && j.delta?.type === 'thinking_delta') meta.reasoning += (j.delta.thinking || '').length;
-        else if (j.type === 'message_delta') stop(j.delta?.stop_reason);
+        else if (j.type === 'message_delta') { stop(j.delta?.stop_reason); use(j.usage); }
         else if (j.type === 'error') throw llmErr(j.error?.message || 'errore del fornitore', /overloaded|api_error/.test(j.error?.type || '') ? 'server' : 'other');
       }
       return full;
     }
     const data = await readJson(res);
-    stop(data.stop_reason);
+    stop(data.stop_reason); use(data.usage);
     emit((data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''));
     return full;
   }
@@ -1334,17 +1412,23 @@ async function callLLM(messages, opt = {}) {
       safetySettings: ['HARM_CATEGORY_HARASSMENT', 'HARM_CATEGORY_HATE_SPEECH', 'HARM_CATEGORY_SEXUALLY_EXPLICIT', 'HARM_CATEGORY_DANGEROUS_CONTENT']
         .map(category => ({ category, threshold: 'BLOCK_ONLY_HIGH' }))
     };
+    if (search) body.tools = [{ google_search: {} }];
     const mid = encodeURIComponent(model.replace(/^models\//, ''));
     const url = `${base || GEM_BASE}/models/${mid}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
     const res = await postAdaptive(url, { 'content-type': 'application/json', 'x-goog-api-key': S.key.trim() }, body, [
       { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } },
-      { test: (m, b) => /safety/.test(m) && b.safetySettings, apply: b => { delete b.safetySettings; } }
+      { test: (m, b) => /safety/.test(m) && b.safetySettings, apply: b => { delete b.safetySettings; } },
+      { test: (m, b) => /search|tool|grounding/.test(m) && b.tools, apply: b => { delete b.tools; warn('llm', 'ricerca Google non disponibile con questo modello'); } }
     ], signal);
+    readLimits(svc, res);
     const take = (data) => {
       if (!data) return;
       if (data.error) throw llmErr(data.error.message || 'errore del fornitore', 'server');
       if (data.promptFeedback?.blockReason) meta.blocked = 'prompt:' + data.promptFeedback.blockReason;
+      const um = data.usageMetadata;
+      if (um) { U.in = um.promptTokenCount || U.in; U.out = (um.candidatesTokenCount || 0) + (um.thoughtsTokenCount || 0) || U.out; U.cache = um.cachedContentTokenCount || U.cache; }
       const cand = data.candidates?.[0];
+      if (cand?.groundingMetadata?.webSearchQueries?.length) U.search = 1;
       for (const p of cand?.content?.parts || []) { if (p.thought) meta.reasoning += (p.text || '').length; else emit(p.text || ''); }
       const fr = cand?.finishReason;
       if (fr && fr !== 'FINISH_REASON_UNSPECIFIED') {
@@ -1369,13 +1453,18 @@ async function callLLM(messages, opt = {}) {
   // meno "ragionamento" = risposta molto più rapida (va bene per una chiacchierata)
   if (official && reasoning) body.reasoning_effort = /gpt-5/.test(model) ? 'minimal' : 'low';
   if (stream) body.stream = true;
+  // chiede il conteggio dei token anche in streaming (OpenAI, OpenRouter); chi non lo accetta viene riprovato senza
+  if (stream && /api\.openai\.com|openrouter\.ai/.test(base)) body.stream_options = { include_usage: true };
   const res = await postAdaptive(`${base}/chat/completions`, oaiHeaders(), body, [
+    { test: (m, b) => /stream_options|include_usage/.test(m) && b.stream_options, apply: b => { delete b.stream_options; } },
     { test: (m, b) => /reasoning/.test(m) && 'reasoning_effort' in b, apply: b => { if (b.reasoning_effort === 'minimal') b.reasoning_effort = 'low'; else delete b.reasoning_effort; } },
     { test: (m, b) => /max_tokens/.test(m) && 'max_tokens' in b, apply: b => { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; } },
     { test: (m, b) => /max_completion_tokens/.test(m) && 'max_completion_tokens' in b, apply: b => { b.max_tokens = b.max_completion_tokens; delete b.max_completion_tokens; } },
     { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } },
     { test: (m, b) => /stream/.test(m) && b.stream, apply: b => { delete b.stream; } }
   ], signal);
+  readLimits(svc, res);
+  const use = (u) => { if (!u) return; U.in = u.prompt_tokens || U.in; U.out = u.completion_tokens || U.out; U.cache = u.prompt_tokens_details?.cached_tokens || U.cache; };
   const part = (c) => Array.isArray(c) ? c.map(p => p.text || '').join('') : (c || '');
   // ragionamento (DeepSeek, Qwen, gpt-oss via OpenRouter/Groq…) e rifiuti (campo "refusal" di OpenAI) non sono testo da dire
   const fin = (r) => { if (!r) return; meta.finish = r; if (r === 'content_filter') meta.blocked = 'content_filter'; };
@@ -1391,6 +1480,7 @@ async function callLLM(messages, opt = {}) {
       if (d === '[DONE]') break;
       const j = parseJ(d); if (!j) continue;
       if (j.error) throw llmErr(j.error.message || 'errore del fornitore', 'server');
+      use(j.usage || j.x_groq?.usage);
       const ch = j.choices?.[0];
       extra(ch?.delta);
       emit(part(ch?.delta?.content));
@@ -1400,7 +1490,7 @@ async function callLLM(messages, opt = {}) {
   }
   const data = await readJson(res);
   const ch = data.choices?.[0];
-  extra(ch?.message); emit(part(ch?.message?.content)); fin(ch?.finish_reason);
+  use(data.usage); extra(ch?.message); emit(part(ch?.message?.content)); fin(ch?.finish_reason);
   return full;
 }
 
@@ -1712,7 +1802,7 @@ function makeSpeaker(opts = {}) {
         talking = false;
         return;
       }
-      if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); }
+      if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); voiceFallback(`errore ${it.eng.name}: ${String(r.err.message || r.err).slice(0, 80)}`); }
       warn('tts', `${it.eng.name} non disponibile, uso la voce del dispositivo`, String(r.err.message || r.err));
     }
     if (S.tts && synth && !ttsBroken) {
@@ -1757,8 +1847,12 @@ function makeSpeaker(opts = {}) {
       // l'utente ha chiesto una faccia precisa ("fai la faccia arrabbiata"): vince su tutto
       if (opts.forceEmo) { it.emo = opts.forceEmo; it.i = Math.max(it.i ?? .7, .85); }
       const c = useCloud();
+      if (!c && !elFailed && S.tts && CLOUD[S.engine]) { elFailed = true; voiceFallback(cloudWhy()); }
       if (c) {
-        if (c.cap() && usedToday(c.id) + it.text.length > c.cap()) { if (!elFailed) toast(`Limite giornaliero ${c.name} raggiunto: uso la voce del dispositivo.`); elFailed = true; }
+        if (c.cap() && usedToday(c.id) + it.text.length > c.cap()) {
+          if (!elFailed) { toast(`Limite giornaliero ${c.name} raggiunto (${c.cap()} caratteri): uso la voce del dispositivo. Puoi alzarlo in Impostazioni → Voce.`); voiceFallback(`limite giornaliero ${c.name} raggiunto (${usedToday(c.id)}/${c.cap()} caratteri)`); }
+          elFailed = true;
+        }
         else { it.eng = c; it.jobP = new Promise(r => it.jobOk = r); elWait.push(it); startJobs(); }
       }
       q.push(it); run();
@@ -2102,7 +2196,7 @@ function elevenJob(text, emo, i, gen) {
             const d = await hit.json();
             pushPcm(job, new Uint8Array(b64buf(d.pcm)));
             addAlign(job, { characters: d.al.c, character_start_times_seconds: d.al.s, character_end_times_seconds: d.al.e }, 0);
-            dbg('tts', 'ElevenLabs dalla cache (0 crediti)', text.slice(0, 40));
+            dbg('tts', 'ElevenLabs dalla cache (0 crediti)', text.slice(0, 40)); bump('elevenlabs', 'dalla cache');
             return;
           }
         } catch {}
@@ -2137,11 +2231,12 @@ function elevenJob(text, emo, i, gen) {
       }
       if (buf.trim()) handle(buf.trim());
       if (!job.chunks.length) throw new Error('ElevenLabs non ha mandato audio');
-      addUsage(text.length);
+      addUsage(text.length); bump('elevenlabs', 'frasi'); bump('elevenlabs', 'caratteri', text.length);
       dbg('tts', `ElevenLabs: frase completa in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s di audio)`);
       if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), al: job.al }), { headers: { 'content-type': 'application/json' } })); } catch {} }
     } catch (err) {
       if (!job.chunks.length) job.err = err.name === 'AbortError' && gen === speakGen ? new Error('ElevenLabs non risponde') : err;
+      if (job.err && gen === speakGen) usageErr('elevenlabs', job.err.message);
       else warn('tts', 'stream ElevenLabs interrotto a metà', err.message);
     } finally { clearTimeout(timer); job.done = true; notify(); }
   })();
@@ -2281,7 +2376,7 @@ function cartesiaJob(text, emo, i, gen) {
             const d = await hit.json();
             pushPcm(job, new Uint8Array(b64buf(d.pcm)));
             job.tl.length = 0; job.tl.push(...d.tl); job.est = false;
-            dbg('tts', 'Cartesia dalla cache (0 crediti)', text.slice(0, 40));
+            dbg('tts', 'Cartesia dalla cache (0 crediti)', text.slice(0, 40)); bump('cartesia', 'dalla cache');
             return;
           }
         } catch {}
@@ -2335,11 +2430,12 @@ function cartesiaJob(text, emo, i, gen) {
       if (!job.chunks.length) throw new Error('Cartesia non ha mandato audio');
       // niente tempi delle parole: adatta il labiale stimato alla durata vera dell'audio
       if (job.est && job.tl.length) { const f = job.dur / job.tl[job.tl.length - 1].e; for (const x of job.tl) { x.s *= f; x.e *= f; } }
-      addUsage(text.length, 'cartesia');
+      addUsage(text.length, 'cartesia'); bump('cartesia', 'frasi'); bump('cartesia', 'caratteri', text.length);
       dbg('tts', `Cartesia: frase completa in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s di audio)`, vc);
       if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), tl: job.tl }), { headers: { 'content-type': 'application/json' } })); } catch {} }
     } catch (err) {
       if (!job.chunks.length) job.err = err.name === 'AbortError' && gen === speakGen ? new Error('Cartesia non risponde') : err;
+      if (job.err && gen === speakGen) usageErr('cartesia', job.err.message);
       else warn('tts', 'stream Cartesia interrotto a metà', err.message);
     } finally { clearTimeout(timer); job.done = true; notify(); }
   })();
@@ -2534,6 +2630,47 @@ const MUSIC_RX = new RegExp([
   String.raw`\bdi chi è\s+(?:quest[ao]|la|il)\s+(?:canzone|musica|brano|pezzo)\b`,
   String.raw`\bshazam`
 ].join('|'), 'i');
+/* ---------- meteo dalla posizione del telefono ----------
+   "che tempo fa?", "nevica?", "devo prendere l'ombrello?": posizione dal GPS del telefono (chiesta solo la prima volta),
+   città da BigDataCloud e meteo attuale + oggi + domani da Open-Meteo (nessuna chiave). Il modello riceve i dati veri,
+   neve compresa, invece di indovinare o cercare un meteo generico. */
+const WEATHER_RX = /\b(meteo|(?<!quanto )tempo fa|che tempo (?:c.è|ci sar)|previsioni|piov|pioggia|nevic|neve|nevica|grandin|temporal|temperatura|quanti gradi|fa freddo|fa caldo|ombrello|vento|nebbia|sole oggi|giacca)/i;
+const detectWeather = (text) => WEATHER_RX.test(cmdText(text));
+const WMO = { 0: 'sereno', 1: 'quasi sereno', 2: 'parzialmente nuvoloso', 3: 'coperto', 45: 'nebbia', 48: 'nebbia con brina', 51: 'pioviggine leggera', 53: 'pioviggine', 55: 'pioviggine fitta',
+  56: 'pioviggine gelata', 57: 'pioviggine gelata fitta', 61: 'pioggia leggera', 63: 'pioggia', 65: 'pioggia forte', 66: 'pioggia gelata', 67: 'pioggia gelata forte',
+  71: 'neve leggera', 73: 'neve', 75: 'neve forte', 77: 'granelli di neve', 80: 'rovesci leggeri', 81: 'rovesci', 82: 'rovesci violenti', 85: 'rovesci di neve', 86: 'forti rovesci di neve',
+  95: 'temporale', 96: 'temporale con grandine', 99: 'temporale con grandine forte' };
+let place = store.get('kairos.place', null);   // { lat, lon, city, t }
+function getPos() {
+  return new Promise((res, rej) => {
+    if (!navigator.geolocation) return rej(new Error('posizione non disponibile'));
+    navigator.geolocation.getCurrentPosition(p => res(p.coords), e => rej(new Error(e.code === 1 ? 'permesso della posizione negato' : 'posizione non trovata')),
+      { enableHighAccuracy: false, timeout: 6000, maximumAge: 30 * 60000 });
+  });
+}
+async function myPlace() {
+  if (place && Date.now() - place.t < 30 * 60000) return place;
+  const c = await getPos();
+  let city = '';
+  try {
+    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${c.latitude}&longitude=${c.longitude}&localityLanguage=it`, { signal: AbortSignal.timeout?.(4000) });
+    const d = await r.json(); city = [d.city || d.locality, d.principalSubdivision].filter(Boolean).join(', ');
+  } catch {}
+  place = { lat: +c.latitude.toFixed(3), lon: +c.longitude.toFixed(3), city, t: Date.now() };
+  store.set('kairos.place', place);
+  return place;
+}
+async function weatherCtx() {
+  const pl = await myPlace();
+  const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${pl.lat}&longitude=${pl.lon}&current=temperature_2m,apparent_temperature,weather_code,snowfall,precipitation,wind_speed_10m,relative_humidity_2m&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,snowfall_sum&timezone=auto&forecast_days=2`, { signal: AbortSignal.timeout?.(5000) });
+  if (!r.ok) throw new Error('meteo non disponibile (' + r.status + ')');
+  const d = await r.json(), c = d.current || {}, dy = d.daily || {};
+  bump('meteo (Open-Meteo)', 'richieste');
+  const day = (i) => `${WMO[dy.weather_code?.[i]] || '?'}, min ${Math.round(dy.temperature_2m_min?.[i])}°C, max ${Math.round(dy.temperature_2m_max?.[i])}°C, probabilità di pioggia ${dy.precipitation_probability_max?.[i] ?? '?'}%` + (dy.snowfall_sum?.[i] > 0 ? `, neve prevista ${dy.snowfall_sum[i]} cm` : '');
+  return `(Meteo VERO della posizione dell'utente${pl.city ? ' (' + pl.city + ')' : ''}, da Open-Meteo, usalo invece di cercare: adesso ${WMO[c.weather_code] || 'condizioni sconosciute'}, ${Math.round(c.temperature_2m)}°C (percepiti ${Math.round(c.apparent_temperature)}°C), vento ${Math.round(c.wind_speed_10m)} km/h, umidità ${c.relative_humidity_2m}%` +
+    (c.snowfall > 0 ? `, sta nevicando (${c.snowfall} cm nell'ultima ora)` : '') + (c.precipitation > 0 && !(c.snowfall > 0) ? `, precipitazioni ${c.precipitation} mm` : '') +
+    `. Oggi: ${day(0)}. Domani: ${day(1)}. Rispondi in breve, nel tuo carattere, citando la neve se c'è.)`;
+}
 function detectMusic(text) {
   const t = cmdText(text);
   // "canta una canzone", "metti della musica" non sono richieste di riconoscimento
@@ -2590,12 +2727,15 @@ async function identifyMusic(rec) {
   try { res = await fetch('https://api.audd.io/', { method: 'POST', body: fd }); }
   catch { throw musicErr('Non riesco a contattare il servizio di riconoscimento musicale (rete assente?).'); }
   const d = parseJ(await res.text().catch(() => '')) || {};
+  bump('audd', 'richieste');
   if (!res.ok || d.status === 'error') {
     const m = d.error?.error_message || res.statusText || 'errore ' + res.status;
+    usageErr('audd', `${d.error?.error_code || res.status}: ${m}`);
     dbg('musica', 'errore AudD', d.error || res.status);
     throw musicErr(/token|api_token|unauthori|900|901/i.test(m + (d.error?.error_code || '')) ? 'La chiave di AudD non è valida o ha finito le richieste.' : 'Il riconoscimento musicale non ha funzionato: ' + m);
   }
   const r = d.result;
+  bump('audd', r ? 'riconosciute' : 'non riconosciute');
   if (!r) return null;
   const link = r.song_link || r.spotify?.external_urls?.spotify || r.apple_music?.url || '';
   return { title: r.title || '', artist: r.artist || '', album: r.album || '', year: String(r.release_date || '').slice(0, 4), link };
@@ -2793,6 +2933,18 @@ async function send(text, opts = {}) {
     }
     setPhase('thinking'); thinkingEl.hidden = false;
   }
+  // il server delle chiavi non rispondeva all'avvio (rete lenta, telefono appena sbloccato): senza, niente
+  // Cartesia/ElevenLabs e si sentiva la voce del dispositivo. Lo richiediamo prima di parlare (al massimo ogni 20 s)
+  if (proxyBase() && proxy.err && Date.now() - (loadProxy.t || 0) > 20000) { loadProxy.t = Date.now(); await loadProxy(); if (!alive()) return; }
+  // meteo: dati veri dalla posizione del telefono (neve compresa)
+  if (!opts.internal && !wantMusic && !wantCam && detectWeather(text)) {
+    try {
+      const w = await Promise.race([weatherCtx(), new Promise((_, rej) => setTimeout(() => rej(new Error('meteo troppo lento')), 7000))]);
+      if (!alive()) return;
+      const u = history[history.length - 1]; if (u?.role === 'user') u.content += '\n' + w;
+      dbg('meteo', 'dati aggiunti', w.slice(0, 160));
+    } catch (err) { if (!alive()) return; warn('meteo', 'non disponibile', err.message); usageErr('meteo (Open-Meteo)', err.message); }
+  }
   const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
   dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
@@ -2834,6 +2986,7 @@ async function send(text, opts = {}) {
       lastErr = llmErr(kind === 'safety' ? `Il fornitore ha bloccato la risposta (${meta.blocked}).`
         : kind === 'length' ? 'Il modello ha finito i token prima di rispondere (prova un modello non "reasoning").'
         : 'Il modello non ha restituito nessuna risposta.', kind);
+      usageErr(S.preset, lastErr.message);
       warn('llm', 'risposta inutilizzabile: ' + kind, { testo: raw.slice(0, 120), rifiuto: (meta.refusal || '').slice(0, 120) });
     } catch (err) {
       if (!alive()) break;
@@ -2950,7 +3103,7 @@ $('btnClear').addEventListener('click', () => {
 
 /* ---------- drawers ---------- */
 const scrim = $('scrim');
-function openDrawer(id) { closeDrawers(); $(id).classList.add('open'); $(id).setAttribute('aria-hidden', 'false'); scrim.classList.add('show'); if (id === 'history') renderLog(); }
+function openDrawer(id) { closeDrawers(); $(id).classList.add('open'); $(id).setAttribute('aria-hidden', 'false'); scrim.classList.add('show'); if (id === 'history') renderLog(); if (id === 'settings') renderUsage(true); }
 function closeDrawers() { document.querySelectorAll('.drawer').forEach(d => { d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); }); scrim.classList.remove('show'); }
 $('btnHistory').addEventListener('click', () => openDrawer('history'));
 $('btnSettings').addEventListener('click', () => openDrawer('settings'));
@@ -2966,7 +3119,7 @@ const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), debug: $('sDebug'), camFacing: $('sCamFacing'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
-  caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
+  webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
   for (const k in f) { const n = f[k]; if (n.type === 'checkbox') n.checked = !!S[k]; else n.value = S[k] ?? ''; }
@@ -3040,8 +3193,59 @@ for (const k in f) {
     if (k === 'caModel') caPlain = false;
   });
 }
+/* resoconto dei consumi (Impostazioni → Consumi e voce) */
+const SVC_NAME = { anthropic: 'Claude (Anthropic)', openai: 'OpenAI', gemini: 'Google Gemini', openrouter: 'OpenRouter', groq: 'Groq', mistral: 'Mistral',
+  cartesia: 'Cartesia (voce)', elevenlabs: 'ElevenLabs (voce)', audd: 'AudD (riconoscimento musica)', ripiego: 'Voce del dispositivo usata al posto di quella cloud' };
+const fmtN = (n) => Number(n || 0).toLocaleString('it-IT');
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60000); return m < 1 ? 'ora' : m < 60 ? `${m} min fa` : m < 1440 ? `${Math.round(m / 60)} h fa` : `${Math.round(m / 1440)} g fa`; };
+let elRemote = '';
+async function renderUsage(remote) {
+  const out = $('usageOut'); if (!out) return;
+  if (usage.day !== dayKey()) { usage.day = dayKey(); usage.today = {}; }
+  if (remote && hasKey('elevenlabs')) {
+    try {
+      const r = await fetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': S.elKey } });
+      if (r.ok) { const d = await r.json(); elRemote = `piano ${d.tier || '?'}: usati ${fmtN(d.character_count)} su ${fmtN(d.character_limit)}, rimasti ${fmtN(Math.max(0, d.character_limit - d.character_count))}` + (d.next_character_count_reset_unix ? `, si azzerano il ${new Date(d.next_character_count_reset_unix * 1000).toLocaleDateString('it-IT')}` : ''); }
+      else elRemote = 'non leggibili (errore ' + r.status + ')';
+    } catch { elRemote = 'non leggibili (rete)'; }
+  }
+  const L = [];
+  const svcs = [...new Set([S.preset, ...Object.keys(usage.tot), 'cartesia', 'elevenlabs', 'audd'])].filter(k => k !== 'ripiego');
+  for (const k of svcs) {
+    const d = usage.today[k] || {}, t = usage.tot[k] || {};
+    const fields = [...new Set([...Object.keys(t), ...Object.keys(d)])];
+    const active = (k === S.preset ? ' ← cervello in uso (' + S.model + ')' : '') + (k === 'cartesia' && S.engine === 'cartesia' ? ' ← voce in uso' : '') + (k === 'elevenlabs' && S.engine === 'eleven' ? ' ← voce in uso' : '');
+    L.push(`■ ${SVC_NAME[k] || k}${active}`);
+    if (!fields.length) L.push('  nessun utilizzo registrato');
+    for (const fl of fields) L.push(`  ${fl}: oggi ${fmtN(d[fl])} · totale ${fmtN(t[fl])}`);
+    if (k === 'cartesia') L.push(`  limite giornaliero di Kairos: ${S.caCap ? `${fmtN(usedToday('cartesia'))} / ${fmtN(S.caCap)} caratteri, ne restano ${fmtN(Math.max(0, S.caCap - usedToday('cartesia')))}` : 'nessuno'}` +
+      '\n  credito residuo del piano: Cartesia non lo comunica alle app, guardalo su play.cartesia.ai (1 credito = 1 carattere)');
+    if (k === 'elevenlabs') { L.push(`  limite giornaliero di Kairos: ${S.elCap ? `${fmtN(usedToday())} / ${fmtN(S.elCap)} caratteri` : 'nessuno'}`); if (elRemote) L.push('  crediti del piano: ' + elRemote); }
+    if (k === 'audd') L.push('  richieste rimaste: AudD non lo comunica, guardalo su dashboard.audd.io');
+    if (k === S.preset) L.push('  credito residuo: i fornitori non lo comunicano alle app, guardalo nella console del fornitore (per Claude: console.anthropic.com → Billing)');
+    const rl = usage.rl[k]; if (rl) L.push(`  limiti al minuto (${ago(rl.t)}): ` + Object.entries(rl).filter(([x]) => x !== 't').map(([x, v]) => `${x}=${v}`).join(', '));
+    const e = usage.last[k]; if (e) L.push(`  ultimo errore (${ago(e.t)}): ${e.msg}`);
+    L.push('');
+  }
+  const fd = usage.today.ripiego || {}, ft = usage.tot.ripiego || {};
+  L.push(`■ ${SVC_NAME.ripiego}`);
+  const why = [...new Set([...Object.keys(ft), ...Object.keys(fd)])];
+  if (!why.length) L.push('  mai: la voce cloud ha sempre funzionato' + (CLOUD[S.engine] ? '' : ' (ora è scelta la voce del dispositivo)'));
+  for (const w of why) L.push(`  ${w}: oggi ${fmtN(fd[w])} · totale ${fmtN(ft[w])}`);
+  const ps = usage.last['server delle chiavi']; if (ps) L.push(`  server delle chiavi, ultimo errore (${ago(ps.t)}): ${ps.msg}`);
+  if (CLOUD[S.engine]) L.push('  stato adesso: ' + (cloudEngine() ? `${CLOUD[S.engine].name} pronta` : cloudWhy()));
+  L.push('', `Conteggi dal ${usage.since} su questo dispositivo.`);
+  out.textContent = L.join('\n');
+}
+$('btnUsage').addEventListener('click', () => renderUsage(true));
+$('btnUsageReset').addEventListener('click', () => {
+  if (!confirm('Azzerare i contatori dei consumi?')) return;
+  Object.assign(usage, { today: {}, tot: {}, last: {}, rl: {}, since: new Date().toISOString().slice(0, 10) });
+  store.set(USAGE_KEY, usage); renderUsage();
+});
 $('btnCopyLog').addEventListener('click', async () => {
-  const txt = LOG.join('\n') || '(vuoto)', out = $('logOut');
+  renderUsage();
+  const txt = (LOG.join('\n') || '(vuoto)') + '\n\n--- CONSUMI ---\n' + $('usageOut').textContent, out = $('logOut');
   try { await navigator.clipboard.writeText(txt); out.className = 'hint ok'; out.textContent = `Copiate ${LOG.length} righe.`; }
   catch { console.log(txt); out.className = 'hint'; out.textContent = 'Non posso copiare: il registro è stato scritto nella console.'; }
 });
