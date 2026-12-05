@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '36', APP_DATE = '5 dicembre 2026', APP_NEWS = 'posizione GPS, tempi di percorso, traffico e viabilità ("quanto ci metto ad arrivare a…", "com\'è il traffico?"); "chiama mamma" con i contatti importati in Kairos; reazioni ai tocchi e vibrazione';
+const APP_VERSION = '37', APP_DATE = '5 dicembre 2026', APP_NEWS = 'resta a schermo intero quando imposta timer, sveglie, appuntamenti o apre altre app; posizione GPS, percorsi, traffico e "chiama mamma"';
 
 /* ---------- storage ---------- */
 const store = {
@@ -5180,7 +5180,14 @@ function exitFs() {
   nativeFs = false; try { wakeLock?.release(); } catch {} wakeLock = null;
 }
 $('btnFull').addEventListener('click', () => enterFs());
-document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && nativeFs) exitFs(); });
+// il browser esce dallo schermo intero quando si apre un'altra app (Orologio, Calendario, Telefono, Maps…), la rubrica,
+// un permesso o l'accesso a Google/Spotify: Kairos resta comunque a schermo intero (solo il volto) e al primo tocco
+// torna anche lo schermo intero del browser. Si esce solo con doppio tocco, trascinando in giù o con il pulsante
+document.addEventListener('fullscreenchange', () => {
+  if (document.fullscreenElement) return;
+  if (nativeFs) { nativeFs = false; triedNative = false; dbg('ui', 'schermo intero del browser chiuso: resto a schermo intero, si ripristina al prossimo tocco'); }
+});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && isFs() && !document.fullscreenElement) triedNative = false; });
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && isFs() && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
 });
@@ -5193,9 +5200,11 @@ addEventListener('pointerup', (e) => {
 document.addEventListener('pointerup', (e) => {
   if (!isFs() || swipeExit) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
+  // pulsanti sopra il volto (apri l'app, ferma la sveglia, timer attivi, immagini): non sono tocchi per parlare
+  if (e.target.closest?.('.launch-card,.clock-chip,.img-view,.cam-view,.cam-thumb,.drawer,.scrim,button,a,input,select,textarea')) return;
+  if (!triedNative) { triedNative = true; goNative(); }   // anche dopo essere tornato da un'altra app
   if (held) { held = false; return; }                 // era una coccola
   if (pokeTap) { pokeTap = false; return; }            // ha toccato occhi, naso, bocca o guance: ha già reagito
-  if (!triedNative) { triedNative = true; goNative(); }
   const now = Date.now();
   if (now - lastTapAt < 330) {                         // doppio tocco
     clearTimeout(tapTimer); lastTapAt = 0;
