@@ -238,3 +238,12 @@ body.fs .tl-badge{top:calc(10px + var(--safe-t));opacity:.75}
 .tl-strip img{display:block;width:84px;height:63px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
 .tl-strip figcaption{font-size:11px;opacity:.75;margin-top:2px}
 .tl-row{flex-wrap:wrap}
+
+/* schede delle impostazioni */
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:4px 0 10px;border-bottom:1px solid var(--line)}
+.tabs button{font:inherit;font-size:12px;font-weight:500;line-height:1.2;padding:7px 2px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;transition:background .2s,color .2s,border-color .2s}
+.tabs button span{font-size:18px;line-height:1}
+.tabs button[aria-selected="true"]{color:#0a0620;background:linear-gradient(135deg,var(--glow),var(--glow2));border-color:transparent;font-weight:600}
+.tab-panel[hidden]{display:none}
+.tab-panel section:first-child{margin-top:12px}
+#nudgeBox[hidden],#bargeBox[hidden],#installBox[hidden]{display:none}
