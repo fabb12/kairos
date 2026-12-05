@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '45', APP_DATE = '5 dicembre 2026', APP_NEWS = 'osservazione a intervalli: con il telefono fermo scatta da solo una foto ogni 1, 2 o 5 minuti, ogni ora, ogni 3 o 5 ore («osserva ogni 5 minuti»), misura le differenze tra una foto e l\'altra e alla domanda «cosa è successo?» ricostruisce gli eventi con gli orari (Impostazioni → Osservazione)';
+const APP_VERSION = '46', APP_DATE = '5 dicembre 2026', APP_NEWS = 'impostazioni riordinate in schede (Cervello, Carattere, Voce, Vista, Musica, Assistente, Sistema) con note più brevi';
 
 /* ---------- storage ---------- */
 const store = {
@@ -3448,7 +3448,7 @@ $('btnTlStart')?.addEventListener('click', () => { if (tl.on) { tlStop(); toast(
 $('btnTlClear')?.addEventListener('click', () => { tlClear(); toast('Foto dell\'osservazione cancellate.'); });
 $('btnTlAsk')?.addEventListener('click', () => { closeDrawers(); send('Cosa è successo durante l\'osservazione?'); });
 $('tlBadge')?.addEventListener('pointerdown', (e) => e.stopPropagation());
-$('tlBadge')?.addEventListener('pointerup', (e) => { e.stopPropagation(); openDrawer('settings'); setTimeout(() => $('tlSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300); });
+$('tlBadge')?.addEventListener('pointerup', (e) => { e.stopPropagation(); openDrawer('settings', 'vista'); setTimeout(() => $('tlSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300); });
 
 // comandi a voce: avvia, ferma, cancella
 const TL_NUM = { un: 1, uno: 1, una: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, dieci: 10, quindici: 15, venti: 20, trenta: 30, mezz: 30, mezza: 30 };
@@ -5315,7 +5315,7 @@ async function send(text, opts = {}) {
       setMood(/chiave|401|403/i.test(msg) ? 'imbarazzato' : 'confuso');
       showBubble(msg, { error: true });
       if (isFs()) toast(msg.slice(0, 160));
-      if (!llmReady()) openDrawer('settings');
+      if (!llmReady()) openDrawer('settings', 'ai');
       if ((mic.want || S.hands) && convMode()) mic.want = false;
       if (wantAct) startAction(wantAct);   // anche senza cervello il volto esegue il comando
       if (wantOpen) launchApp(wantOpen);   // e le app si aprono lo stesso
@@ -5436,7 +5436,17 @@ $('btnClear').addEventListener('click', () => {
 
 /* ---------- drawers ---------- */
 const scrim = $('scrim');
-function openDrawer(id) { closeDrawers(); $(id).classList.add('open'); $(id).setAttribute('aria-hidden', 'false'); scrim.classList.add('show'); if (id === 'history') renderLog(); if (id === 'settings') renderUsage(true); }
+function showTab(name) {
+  const tabs = document.querySelectorAll('#settings [data-tab]');
+  if (![...tabs].some(t => t.dataset.tab === name)) name = tabs[0]?.dataset.tab;
+  tabs.forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  document.querySelectorAll('#settings [data-panel]').forEach(p => { p.hidden = p.dataset.panel !== name; });
+  const body = document.querySelector('#settings .settings-body'); if (body) body.scrollTop = 0;
+  store.set('kairos-settings-tab', name);
+}
+document.querySelector('#settings .tabs')?.addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (t) showTab(t.dataset.tab); });
+showTab(store.get('kairos-settings-tab', 'ai'));
+function openDrawer(id, tab) { if (id === 'settings' && tab) showTab(tab); closeDrawers(); $(id).classList.add('open'); $(id).setAttribute('aria-hidden', 'false'); scrim.classList.add('show'); if (id === 'history') renderLog(); if (id === 'settings') renderUsage(true); }
 function closeDrawers() { document.querySelectorAll('.drawer').forEach(d => { d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); }); scrim.classList.remove('show'); }
 $('btnHistory').addEventListener('click', () => openDrawer('history'));
 $('btnSettings').addEventListener('click', () => openDrawer('settings'));
@@ -5898,7 +5908,7 @@ function updateInstallUi() {
   else out.textContent = 'Se il pulsante non funziona, apri il menu del browser (⋮) e scegli “Installa app” o “Aggiungi a schermata Home”.';
 }
 async function doInstall() {
-  if (!installEvt) { updateInstallUi(); openDrawer('settings'); toast($('installOut').textContent); return; }
+  if (!installEvt) { updateInstallUi(); openDrawer('settings', 'sistema'); toast($('installOut').textContent); return; }
   installEvt.prompt();
   try { const r = await installEvt.userChoice; if (r.outcome === 'accepted') { setMood('felice', { temp: 2500 }); toast('Installato! Mi trovi tra le tue app.'); } } catch {}
   installEvt = null; updateInstallUi();

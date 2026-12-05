@@ -137,283 +137,345 @@
     <h2>Impostazioni</h2>
     <button class="icon-btn" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
   </div>
+  <nav class="tabs" role="tablist" aria-label="Sezioni delle impostazioni">
+    <button type="button" role="tab" data-tab="ai" aria-selected="true"><span aria-hidden="true">🧠</span>Cervello</button>
+    <button type="button" role="tab" data-tab="persona" aria-selected="false"><span aria-hidden="true">🙂</span>Carattere</button>
+    <button type="button" role="tab" data-tab="voce" aria-selected="false"><span aria-hidden="true">🔊</span>Voce</button>
+    <button type="button" role="tab" data-tab="vista" aria-selected="false"><span aria-hidden="true">📷</span>Vista</button>
+    <button type="button" role="tab" data-tab="musica" aria-selected="false"><span aria-hidden="true">🎵</span>Musica</button>
+    <button type="button" role="tab" data-tab="assist" aria-selected="false"><span aria-hidden="true">📅</span>Assistente</button>
+    <button type="button" role="tab" data-tab="sistema" aria-selected="false"><span aria-hidden="true">⚙️</span>Sistema</button>
+  </nav>
   <div class="settings-body">
-    <section>
-      <h3>Cervello (API LLM)</h3>
-      <label>Fornitore
-        <select id="sPreset"></select>
-      </label>
-      <label>Chiave API
-        <span class="row"><input id="sKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" class="ghost small" id="btnShowKey">Mostra</button></span>
-      </label>
-      <p class="hint" id="keyHint"></p>
-      <label>Modello
-        <span class="row"><select id="sModelPick"></select><button type="button" class="ghost small" id="btnModels">Aggiorna</button></span>
-      </label>
-      <input id="sModelFilter" type="search" placeholder="Cerca tra i modelli…" hidden>
-      <p class="hint" id="modelOut"></p>
-      <label class="check"><input id="sWebSearch" type="checkbox"> Ricerca web quando non sa qualcosa (Claude e Gemini; ogni ricerca ha un piccolo costo)</label>
-      <details id="advBox">
-        <summary>Avanzate</summary>
-        <label>ID modello (puoi scriverlo a mano) <input id="sModel" type="text" spellcheck="false" autocapitalize="off"></label>
-        <label>Tipo di API
-          <select id="sKind">
-            <option value="openai">Compatibile OpenAI (chat/completions)</option>
-            <option value="anthropic">Anthropic (Claude)</option>
-            <option value="gemini">Google Gemini</option>
-          </select>
-        </label>
-        <label>URL base <input id="sBase" type="url" placeholder="https://api.openai.com/v1" spellcheck="false" autocapitalize="off"></label>
-      </details>
-      <label>Creatività <span class="val" id="vTemp"></span><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
-      <button type="button" class="primary" id="btnTest">Prova connessione</button>
-      <p class="hint" id="testOut">La chiave resta solo in questo browser (localStorage) e va direttamente al fornitore che scegli.</p>
-    </section>
 
-    <section>
-      <h3>Personalità</h3>
-      <label>Nome del robot <input id="sName" type="text" maxlength="24" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
-      <label>Il tuo nome (solo su questo dispositivo) <input id="sUserName" type="text" maxlength="30" placeholder="Te lo chiede al primo avvio" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
-      <label>Carattere</label>
-      <div class="persona-grid" id="personaGrid" role="group" aria-label="Carattere"></div>
-      <label id="personaLabel">Istruzioni aggiuntive (facoltative) <textarea id="sPersona" rows="3"></textarea></label>
-      <label>Lunghezza delle risposte
-        <select id="sReplyLen">
-          <option value="breve">Brevi · 1-2 frasi (risparmia di più)</option>
-          <option value="normale">Normali · 2-3 frasi</option>
-          <option value="lunga">Lunghe · fino a un paragrafo</option>
-        </select>
-      </label>
-      <label>Messaggi ricordati per risposta <span class="val" id="vHist"></span><input id="sHistLen" type="range" min="2" max="30" step="2"></label>
-      <label class="check"><input id="sMemory" type="checkbox"> Ricorda la conversazione tra una visita e l'altra</label>
-      <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero (doppio tocco per i comandi)</label>
-      <label class="check"><input id="sMotion" type="checkbox"> Reagisce ai movimenti del telefono (giroscopio e accelerometro)</label>
-      <p class="hint" id="motionOut"></p>
-      <label class="check"><input id="sNudge" type="checkbox"> Richiama la mia attenzione se non lo uso (si sente solo, racconta barzellette)</label>
-      <div id="nudgeBox">
-        <label>Ogni quanto, più o meno
-          <select id="sNudgeMin">
-            <option value="3">Circa ogni 3 minuti</option>
-            <option value="5">Circa ogni 5 minuti</option>
-            <option value="10">Circa ogni 10 minuti</option>
-            <option value="20">Circa ogni 20 minuti</option>
-            <option value="30">Circa ogni 30 minuti</option>
-            <option value="60">Circa ogni ora</option>
-          </select>
+    <!-- ===== CERVELLO ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="ai">
+      <section>
+        <h3>Modello</h3>
+        <label>Fornitore
+          <select id="sPreset"></select>
         </label>
-        <p class="hint">Se dorme per noia si sveglia, parla e si riappisola; non disturba se l'hai messo a letto o spento a comando. Con l'app in secondo piano manda una notifica, se l'hai permessa.</p>
-      </div>
-    </section>
-
-    <section>
-      <h3>Voce</h3>
-      <label class="check"><input id="sTts" type="checkbox"> Parla ad alta voce</label>
-      <label class="check"><input id="sHands" type="checkbox"> Conversazione a mani libere (riascolta da solo dopo ogni risposta)</label>
-      <label class="check"><input id="sBargeIn" type="checkbox"> Puoi interrompermi parlandomi sopra (barge-in)</label>
-      <div id="bargeBox">
-        <label>Sensibilità all'interruzione
-          <select id="sBargeSens">
-            <option value="bassa">Bassa · ambienti rumorosi</option>
-            <option value="media">Media</option>
-            <option value="alta">Alta · ambienti silenziosi</option>
-          </select>
+        <label>Chiave API
+          <span class="row"><input id="sKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" class="ghost small" id="btnShowKey">Mostra</button></span>
         </label>
-      </div>
-      <p class="hint" id="bargeOut">Funziona in conversazione (mani libere o schermo intero): mentre parla il microfono resta acceso con la cancellazione dell'eco e, appena parli, si zittisce e ti ascolta. Se si interrompe da solo (eco o rumore) abbassa la sensibilità o spegnilo: aspetterà che abbia finito di parlare.</p>
-      <label>Fotocamera per "cosa vedi?"
-        <select id="sCamMode">
-          <option value="auto">Automatica: posteriore, frontale solo per te (emozioni, aspetto)</option>
-          <option value="environment">Sempre posteriore</option>
-          <option value="user">Sempre frontale</option>
-        </select>
-      </label>
-      <p class="hint">Si accende solo quando glielo chiedi ("cosa vedi?", "guardami", "cos'è questo?", "fai una foto"), scatta una foto e si spegne subito. In automatico usa la posteriore; la frontale solo quando la domanda riguarda te ("guardami", "come mi vedi?", "che emozione ho?", "come sono vestito?"). Puoi dire anche "con la frontale" o "con la posteriore". Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
-      <label>Chiave API AudD per riconoscere la musica
-        <span class="row"><input id="sAuddKey" type="password" placeholder="api_token" autocomplete="off"><button type="button" class="ghost small" id="btnShowAuddKey">Mostra</button></span>
-      </label>
-      <label>Secondi di ascolto della musica <input id="sMusicSecs" type="number" min="4" max="15" step="1" inputmode="numeric"></label>
-      <p class="hint">Chiedigli "che canzone è?", "cosa sto ascoltando?" o "chi canta?": ascolta la musica per qualche secondo e te la dice. Il microfono si apre solo in quel momento. <a href="https://dashboard.audd.io/" target="_blank" rel="noopener">Crea qui la chiave AudD</a>.</p>
-      <label>App per la musica a voce
-        <select id="sMusicApp">
-          <option value="spotify">Spotify</option>
-          <option value="youtube">YouTube</option>
-          <option value="ytmusic">YouTube Music</option>
-          <option value="apple">Apple Music</option>
-          <option value="amazon">Amazon Music</option>
-        </select>
-      </label>
-      <p class="hint">Di' "metti Albachiara di Vasco", "fammi sentire del jazz" o "metti i Queen su YouTube": si apre l'app con la ricerca pronta. Funziona anche "apri WhatsApp", "apri la calcolatrice", "avvia l'app Duolingo". Se il browser blocca l'apertura automatica compare un pulsante da toccare.</p>
-      <label>Motore vocale
-        <select id="sEngine">
-          <option value="browser">Voce del dispositivo (gratis)</option>
-          <option value="cartesia">Cartesia Sonic (realistica ed economica)</option>
-          <option value="eleven">ElevenLabs (realistica)</option>
-        </select>
-      </label>
-      <label>Lingua <input id="sLang" type="text" placeholder="it-IT"></label>
-
-      <div id="elBox">
-        <label>Chiave API ElevenLabs
-          <span class="row"><input id="sElKey" type="password" placeholder="sk_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowElKey">Mostra</button></span>
-        </label>
-        <label>Voce
-          <select id="sElPick"></select>
-        </label>
-        <label>ID voce <input id="sElVoice" type="text" placeholder="voice_id"></label>
-        <button type="button" class="ghost" id="btnElVoices">Carica le mie voci</button>
+        <p class="hint" id="keyHint"></p>
         <label>Modello
-          <select id="sElModel">
-            <option value="eleven_flash_v2_5">Flash v2.5 · economico (½ credito/car.)</option>
-            <option value="eleven_multilingual_v2">Multilingual v2 · qualità top (1 credito/car.)</option>
-            <option value="eleven_v3">Eleven v3 · la più espressiva: risate, sospiri e pianti veri (1 credito/car.)</option>
+          <span class="row"><select id="sModelPick"></select><button type="button" class="ghost small" id="btnModels">Aggiorna</button></span>
+        </label>
+        <input id="sModelFilter" type="search" placeholder="Cerca tra i modelli…" hidden>
+        <p class="hint" id="modelOut"></p>
+        <button type="button" class="primary" id="btnTest">Prova connessione</button>
+        <p class="hint" id="testOut">La chiave resta solo in questo browser.</p>
+      </section>
+      <section>
+        <h3>Comportamento</h3>
+        <label>Creatività <span class="val" id="vTemp"></span><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
+        <label class="check"><input id="sWebSearch" type="checkbox"> Ricerca web quando non sa qualcosa (Claude e Gemini)</label>
+        <details id="advBox">
+          <summary>Avanzate</summary>
+          <label>ID modello (scritto a mano) <input id="sModel" type="text" spellcheck="false" autocapitalize="off"></label>
+          <label>Tipo di API
+            <select id="sKind">
+              <option value="openai">Compatibile OpenAI (chat/completions)</option>
+              <option value="anthropic">Anthropic (Claude)</option>
+              <option value="gemini">Google Gemini</option>
+            </select>
+          </label>
+          <label>URL base <input id="sBase" type="url" placeholder="https://api.openai.com/v1" spellcheck="false" autocapitalize="off"></label>
+        </details>
+      </section>
+    </div>
+
+    <!-- ===== CARATTERE ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="persona" hidden>
+      <section>
+        <h3>Identità</h3>
+        <label>Nome del robot <input id="sName" type="text" maxlength="24" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
+        <label>Il tuo nome <input id="sUserName" type="text" maxlength="30" placeholder="Te lo chiede al primo avvio" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
+      </section>
+      <section>
+        <h3>Carattere</h3>
+        <div class="persona-grid" id="personaGrid" role="group" aria-label="Carattere"></div>
+        <label id="personaLabel">Istruzioni aggiuntive (facoltative) <textarea id="sPersona" rows="3"></textarea></label>
+      </section>
+      <section>
+        <h3>Risposte e memoria</h3>
+        <label>Lunghezza delle risposte
+          <select id="sReplyLen">
+            <option value="breve">Brevi · 1-2 frasi (risparmia di più)</option>
+            <option value="normale">Normali · 2-3 frasi</option>
+            <option value="lunga">Lunghe · fino a un paragrafo</option>
           </select>
         </label>
-        <label class="check"><input id="sElExpr" type="checkbox"> Voce più espressiva nelle emozioni forti</label>
-        <label class="check"><input id="sElCache" type="checkbox"> Riusa gli audio già generati (zero crediti per le frasi ripetute)</label>
-        <label>Limite caratteri al giorno (0 = nessuno) <input id="sElCap" type="number" min="0" step="100" inputmode="numeric"></label>
-        <button type="button" class="primary" id="btnElTest">Prova la voce</button>
-        <p class="hint" id="elOut">Oltre il limite giornaliero, o se ElevenLabs non risponde, Kairos usa la voce del dispositivo.</p>
-      </div>
+        <label>Messaggi ricordati per risposta <span class="val" id="vHist"></span><input id="sHistLen" type="range" min="2" max="30" step="2"></label>
+        <label class="check"><input id="sMemory" type="checkbox"> Ricorda la conversazione tra una visita e l'altra</label>
+      </section>
+      <section>
+        <h3>Comportamento</h3>
+        <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero (doppio tocco per i comandi)</label>
+        <label class="check"><input id="sMotion" type="checkbox"> Reagisce ai movimenti del telefono</label>
+        <p class="hint" id="motionOut"></p>
+        <label class="check"><input id="sNudge" type="checkbox"> Richiama la mia attenzione se non lo uso</label>
+        <div id="nudgeBox">
+          <label>Ogni quanto, più o meno
+            <select id="sNudgeMin">
+              <option value="3">Circa ogni 3 minuti</option>
+              <option value="5">Circa ogni 5 minuti</option>
+              <option value="10">Circa ogni 10 minuti</option>
+              <option value="20">Circa ogni 20 minuti</option>
+              <option value="30">Circa ogni 30 minuti</option>
+              <option value="60">Circa ogni ora</option>
+            </select>
+          </label>
+        </div>
+      </section>
+    </div>
 
-      <div id="caBox">
-        <label>Chiave API Cartesia
-          <span class="row"><input id="sCaKey" type="password" placeholder="sk_car_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowCaKey">Mostra</button></span>
-        </label>
-        <p class="hint">Non hai una chiave? <a href="https://play.cartesia.ai/keys" target="_blank" rel="noopener">Creala qui</a>.</p>
-        <label>Voce
-          <select id="sCaPick"></select>
-        </label>
-        <label>ID voce <input id="sCaVoice" type="text" placeholder="voice id"></label>
-        <button type="button" class="ghost" id="btnCaVoices">Carica le voci italiane</button>
-        <label>Modello
-          <select id="sCaModel">
-            <option value="sonic-3">Sonic-3 · più naturale, emozioni nella voce</option>
-            <option value="sonic-2">Sonic-2 · versione precedente</option>
+    <!-- ===== VOCE ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="voce" hidden>
+      <section>
+        <h3>Conversazione</h3>
+        <label class="check"><input id="sTts" type="checkbox"> Parla ad alta voce</label>
+        <label class="check"><input id="sHands" type="checkbox"> Mani libere (riascolta dopo ogni risposta)</label>
+        <label class="check"><input id="sBargeIn" type="checkbox"> Puoi interromperlo parlandogli sopra</label>
+        <div id="bargeBox">
+          <label>Sensibilità all'interruzione
+            <select id="sBargeSens">
+              <option value="bassa">Bassa · ambienti rumorosi</option>
+              <option value="media">Media</option>
+              <option value="alta">Alta · ambienti silenziosi</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint" id="bargeOut">Se si interrompe da solo per eco o rumore, abbassa la sensibilità.</p>
+      </section>
+      <section>
+        <h3>Motore vocale</h3>
+        <label>Motore
+          <select id="sEngine">
+            <option value="browser">Voce del dispositivo (gratis)</option>
+            <option value="cartesia">Cartesia Sonic (realistica ed economica)</option>
+            <option value="eleven">ElevenLabs (realistica)</option>
           </select>
         </label>
-        <label class="check"><input id="sCaExpr" type="checkbox"> La voce segue le emozioni del volto (sarcastica, triste, entusiasta…)</label>
-        <label class="check"><input id="sCaCache" type="checkbox"> Riusa gli audio già generati (zero crediti per le frasi ripetute)</label>
-        <label>Limite caratteri al giorno (0 = nessuno) <input id="sCaCap" type="number" min="0" step="100" inputmode="numeric"></label>
-        <button type="button" class="primary" id="btnCaTest">Prova e controlla la voce</button>
-        <p class="hint" id="caOut"></p>
-      </div>
+        <label>Lingua <input id="sLang" type="text" placeholder="it-IT"></label>
 
-      <div id="brBox">
-        <label>Voce del dispositivo <select id="sVoice"></select></label>
-        <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
-        <label>Tono <span class="val" id="vPitch"></span><input id="sPitch" type="range" min="0.5" max="2" step="0.05"></label>
-      </div>
-      <label>Sincronia labbra <span class="val" id="vLipDelay"></span><input id="sLipDelay" type="range" min="-300" max="500" step="10"></label>
-      <p class="hint">Le labbra seguono già il suono che esce davvero dalle casse. Se con le tue cuffie o casse le vedi ancora partire prima della voce, sposta verso destra (le labbra aspettano); se partono dopo, verso sinistra.</p>
-      <button type="button" class="ghost" id="btnLipCal">Calibra la sincronia automaticamente</button>
-      <p class="hint" id="lipCalOut">Fa qualche clic e dice una parola, e con il microfono misura quanto ritardo hanno davvero le casse o le cuffie (il telefono spesso lo dichiara sbagliato, soprattutto con il Bluetooth). Tieni il volume alto, in un posto tranquillo. Rifallo se cambi cuffie o casse.</p>
-    </section>
+        <div id="elBox">
+          <label>Chiave API ElevenLabs
+            <span class="row"><input id="sElKey" type="password" placeholder="sk_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowElKey">Mostra</button></span>
+          </label>
+          <label>Voce
+            <select id="sElPick"></select>
+          </label>
+          <label>ID voce <input id="sElVoice" type="text" placeholder="voice_id"></label>
+          <button type="button" class="ghost" id="btnElVoices">Carica le mie voci</button>
+          <label>Modello
+            <select id="sElModel">
+              <option value="eleven_flash_v2_5">Flash v2.5 · economico (½ credito/car.)</option>
+              <option value="eleven_multilingual_v2">Multilingual v2 · qualità top (1 credito/car.)</option>
+              <option value="eleven_v3">Eleven v3 · la più espressiva (1 credito/car.)</option>
+            </select>
+          </label>
+          <label class="check"><input id="sElExpr" type="checkbox"> Voce più espressiva nelle emozioni forti</label>
+          <label class="check"><input id="sElCache" type="checkbox"> Riusa gli audio già generati</label>
+          <label>Limite caratteri al giorno (0 = nessuno) <input id="sElCap" type="number" min="0" step="100" inputmode="numeric"></label>
+          <button type="button" class="primary" id="btnElTest">Prova la voce</button>
+          <p class="hint" id="elOut"></p>
+        </div>
 
-    <section id="tlSection">
-      <h3>Osservazione (foto a intervalli)</h3>
-      <p class="hint">Lascia il telefono fermo in un punto (appoggiato o su un supporto) e Kairos scatta da solo una foto a intervalli regolari, confrontandola con la precedente per misurare cosa è cambiato e dove. Alla fine chiedigli "cosa è successo?": guarda le foto in ordine di tempo, studia le differenze e ti racconta cosa è successo, con gli orari. A voce: "osserva ogni 5 minuti", "fai una foto ogni ora", "ferma l'osservazione", "cosa è successo mentre ero via?", "cancella le foto dell'osservazione".</p>
-      <label>Una foto
-        <select id="sTlEvery">
-          <option value="1">Ogni minuto</option>
-          <option value="2">Ogni 2 minuti</option>
-          <option value="5">Ogni 5 minuti</option>
-          <option value="60">Ogni ora</option>
-          <option value="180">Ogni 3 ore</option>
-          <option value="300">Ogni 5 ore</option>
-        </select>
-      </label>
-      <label>Fotocamera
-        <select id="sTlCam">
-          <option value="environment">Posteriore (guarda la stanza davanti al telefono)</option>
-          <option value="user">Frontale (guarda dal lato dello schermo)</option>
-        </select>
-      </label>
-      <label>Foto conservate al massimo
-        <select id="sTlMax">
-          <option value="24">24</option>
-          <option value="48">48</option>
-          <option value="96">96</option>
-          <option value="200">200</option>
-        </select>
-      </label>
-      <span class="row tl-row"><button type="button" class="ghost" id="btnTlStart">● Avvia l'osservazione</button><button type="button" class="ghost small" id="btnTlAsk">Cosa è successo?</button><button type="button" class="ghost small" id="btnTlClear">Cancella foto</button></span>
-      <p class="hint" id="tlOut"></p>
-      <div class="tl-strip" id="tlStrip"></div>
-      <p class="hint">La fotocamera si accende solo per lo scatto (circa 2 secondi) e le foto restano solo in questo browser. Tieni Kairos aperto in primo piano e il telefono in carica: con l'app in secondo piano o lo schermo bloccato il browser non permette di scattare (la foto mancata viene fatta appena torni). Se il telefono viene mosso, le foto lo segnalano. Quando le foto superano il massimo, vengono tolte quelle dove non era cambiato niente. Per l'analisi al modello arrivano fino a 10 foto (la prima, l'ultima e quelle prima e dopo i cambiamenti più grandi): serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
-    </section>
+        <div id="caBox">
+          <label>Chiave API Cartesia
+            <span class="row"><input id="sCaKey" type="password" placeholder="sk_car_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowCaKey">Mostra</button></span>
+          </label>
+          <p class="hint"><a href="https://play.cartesia.ai/keys" target="_blank" rel="noopener">Crea qui la chiave</a></p>
+          <label>Voce
+            <select id="sCaPick"></select>
+          </label>
+          <label>ID voce <input id="sCaVoice" type="text" placeholder="voice id"></label>
+          <button type="button" class="ghost" id="btnCaVoices">Carica le voci italiane</button>
+          <label>Modello
+            <select id="sCaModel">
+              <option value="sonic-3">Sonic-3 · più naturale, emozioni nella voce</option>
+              <option value="sonic-2">Sonic-2 · versione precedente</option>
+            </select>
+          </label>
+          <label class="check"><input id="sCaExpr" type="checkbox"> La voce segue le emozioni del volto</label>
+          <label class="check"><input id="sCaCache" type="checkbox"> Riusa gli audio già generati</label>
+          <label>Limite caratteri al giorno (0 = nessuno) <input id="sCaCap" type="number" min="0" step="100" inputmode="numeric"></label>
+          <button type="button" class="primary" id="btnCaTest">Prova e controlla la voce</button>
+          <p class="hint" id="caOut"></p>
+        </div>
 
-    <section>
-      <h3>Assistente del telefono</h3>
-      <p class="hint">Chiedigli "metti un timer di 10 minuti per la pasta", "svegliami domani alle 7", "ricordami tra un'ora di chiamare Luca", "aggiungi dentista giovedì alle 15", "cosa ho domani?", "chiama mamma", "scrivi a Giulia su WhatsApp che arrivo", "portami in Piazza Duomo", "accendi la torcia", "accendi il Wi-Fi". Di' "annulla il timer" per toglierlo e "basta" o "rimanda di 5 minuti" quando suona.</p>
-      <label>Sveglie e timer
-        <select id="sClockMode">
-          <option value="telefono">Nell'Orologio del telefono (Android; suonano anche con Kairos chiuso)</option>
-          <option value="kairos">In Kairos (suonano finché Kairos è aperto)</option>
-        </select>
-      </label>
-      <p class="hint">Su iPhone e computer suonano sempre in Kairos (Apple non permette alle app web di impostare la sveglia): tieni Kairos aperto e il volume alto. I promemoria suonano in Kairos con suono, voce, vibrazione e notifica.</p>
-      <span class="row"><button type="button" class="ghost small" id="btnClockList">Timer e sveglie attivi</button><button type="button" class="ghost small" id="btnClockTest">Prova la suoneria</button></span>
-      <label>Google Calendar: Client ID OAuth (facoltativo)
-        <input id="sGClientId" type="text" placeholder="1234-abc.apps.googleusercontent.com" spellcheck="false" autocapitalize="off" autocomplete="off">
-      </label>
-      <button type="button" class="ghost" id="btnGcal">Collega Google Calendar</button>
-      <p class="hint" id="gcalOut"></p>
-      <p class="hint">Per il collegamento: su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> attiva "Google Calendar API", crea un "ID client OAuth" di tipo "Applicazione web" e aggiungi l'indirizzo di Kairos tra le "Origini JavaScript autorizzate"; nella schermata di consenso aggiungi il tuo account tra gli utenti di test. Il collegamento dura un'ora alla volta, poi basta un tocco.</p>
-      <label>Indirizzo di casa (per "quanto ci metto ad arrivare a casa?")
-        <input id="sHomeAddr" type="text" placeholder="Via Roma 1, Milano" autocomplete="street-address">
-      </label>
-      <label>Indirizzo del lavoro
-        <input id="sWorkAddr" type="text" placeholder="Via Torino 10, Milano" autocomplete="off">
-      </label>
-      <label>Chiave TomTom per il traffico in tempo reale (facoltativa)
-        <input id="sTtKey" type="password" placeholder="chiave gratuita da developer.tomtom.com" autocomplete="off">
-      </label>
-      <p class="hint">Chiedigli "dove sono?", "quanto ci metto ad arrivare a Bologna?", "quanto dista il Duomo a piedi?", "com'è il traffico per andare al lavoro?", "ci sono incidenti in zona?": usa il GPS del telefono e poi ti offre di avviare la navigazione. Senza chiave TomTom calcola tempi e distanze senza traffico (OpenStreetMap) e cerca online le notizie sulla viabilità; con la chiave (gratuita, 2.500 percorsi al giorno: <a href="https://developer.tomtom.com/" target="_blank" rel="noopener">developer.tomtom.com</a>) dice il traffico in tempo reale, il ritardo, code, incidenti, lavori e strade chiuse. La chiave si può mettere anche nel server delle chiavi (TOMTOM_API_KEY).</p>
-      <h4>Rubrica di Kairos</h4>
-      <span class="row"><button type="button" class="ghost small" id="btnContactsPick">Importa dalla rubrica</button><button type="button" class="ghost small" id="btnContactsVcf">Importa file .vcf</button><button type="button" class="ghost small" id="btnContactsGoogle">Da Google Contatti</button><button type="button" class="ghost small" id="btnContactsClear">Cancella</button></span>
-      <input id="contactsFile" type="file" accept=".vcf,text/vcard,text/x-vcard" hidden>
-      <p class="hint" id="contactsOut"></p>
-      <p class="hint">Una pagina web non può leggere da sola la rubrica del telefono: importa i contatti una volta (su Android con "Importa dalla rubrica" li selezioni tutti; da iPhone esporta un file .vcf dall'app Contatti o da iCloud; oppure da Google Contatti con il Client ID di Google qui sopra). Restano solo in questo browser e non vengono mai mandati al modello. Poi "chiama mamma" apre il telefono con il numero già composto: basta toccare la cornetta (il browser non può avviare la chiamata da solo).</p>
-      <label>Spotify: Client ID (facoltativo, serve Spotify Premium)
-        <input id="sSpClientId" type="text" placeholder="32 caratteri, da developer.spotify.com" spellcheck="false" autocapitalize="off" autocomplete="off">
-      </label>
-      <span class="row"><button type="button" class="ghost" id="btnSp">Collega Spotify</button><button type="button" class="ghost small" id="btnSpOff">Scollega</button></span>
-      <p class="hint" id="spOut"></p>
-      <p class="hint">Con Spotify collegato puoi dire "pausa", "avanti", "prossima canzone", "canzone precedente", "riprendi la musica", "volume della musica al 30", "riproduzione casuale", "ripeti questa canzone", "che canzone è?" e "metti Albachiara": comanda Spotify ovunque sia aperto (telefono, computer, cassa) senza aprire l'app. Per collegarlo: su <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com/dashboard</a> crea un'app (Web API), metti come "Redirect URI" l'indirizzo scritto qui sopra, copia il Client ID qui e tocca "Collega Spotify". Il collegamento si rinnova da solo.</p>
-    </section>
+        <div id="brBox">
+          <label>Voce del dispositivo <select id="sVoice"></select></label>
+          <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
+          <label>Tono <span class="val" id="vPitch"></span><input id="sPitch" type="range" min="0.5" max="2" step="0.05"></label>
+        </div>
+      </section>
+      <section>
+        <h3>Sincronia labbra</h3>
+        <label>Ritardo <span class="val" id="vLipDelay"></span><input id="sLipDelay" type="range" min="-300" max="500" step="10"></label>
+        <button type="button" class="ghost" id="btnLipCal">Calibra automaticamente</button>
+        <p class="hint" id="lipCalOut">Volume alto, in un posto tranquillo. Rifallo se cambi cuffie o casse.</p>
+      </section>
+    </div>
 
-    <section>
-      <h3>Consumi e voce</h3>
-      <p class="hint">Token del modello, caratteri delle voci, richieste di riconoscimento musicale e ricerche web, oggi e in totale. In fondo: quante volte Kairos ha usato la voce del dispositivo invece di quella scelta, e perché.</p>
-      <pre class="usage" id="usageOut"></pre>
-      <span class="row"><button type="button" class="ghost small" id="btnUsage">Aggiorna (crediti ElevenLabs)</button><button type="button" class="ghost small" id="btnUsageReset">Azzera</button></span>
-    </section>
+    <!-- ===== VISTA ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="vista" hidden>
+      <section>
+        <h3>Fotocamera</h3>
+        <label>Per "cosa vedi?"
+          <select id="sCamMode">
+            <option value="auto">Automatica: posteriore, frontale solo per te</option>
+            <option value="environment">Sempre posteriore</option>
+            <option value="user">Sempre frontale</option>
+          </select>
+        </label>
+        <p class="hint">Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
+      </section>
+      <section id="tlSection">
+        <h3>Osservazione a intervalli</h3>
+        <label>Una foto
+          <select id="sTlEvery">
+            <option value="1">Ogni minuto</option>
+            <option value="2">Ogni 2 minuti</option>
+            <option value="5">Ogni 5 minuti</option>
+            <option value="60">Ogni ora</option>
+            <option value="180">Ogni 3 ore</option>
+            <option value="300">Ogni 5 ore</option>
+          </select>
+        </label>
+        <label>Fotocamera
+          <select id="sTlCam">
+            <option value="environment">Posteriore</option>
+            <option value="user">Frontale</option>
+          </select>
+        </label>
+        <label>Foto conservate al massimo
+          <select id="sTlMax">
+            <option value="24">24</option>
+            <option value="48">48</option>
+            <option value="96">96</option>
+            <option value="200">200</option>
+          </select>
+        </label>
+        <span class="row tl-row"><button type="button" class="ghost" id="btnTlStart">● Avvia l'osservazione</button><button type="button" class="ghost small" id="btnTlAsk">Cosa è successo?</button><button type="button" class="ghost small" id="btnTlClear">Cancella foto</button></span>
+        <p class="hint" id="tlOut"></p>
+        <div class="tl-strip" id="tlStrip"></div>
+        <p class="hint">Telefono fermo, Kairos aperto in primo piano e in carica. Le foto restano solo in questo browser.</p>
+      </section>
+    </div>
 
-    <section>
-      <h3>Diagnostica</h3>
-      <label class="check"><input id="sDebug" type="checkbox"> Registro diagnostico nella console del browser</label>
-      <button type="button" class="ghost" id="btnCopyLog">Copia il registro degli ultimi passaggi</button>
-      <p class="hint" id="logOut">Microfono, trascrizione, modello, voce e interruzioni: utile se Kairos resta in silenzio.</p>
-    </section>
+    <!-- ===== MUSICA ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="musica" hidden>
+      <section>
+        <h3>Riproduzione</h3>
+        <label>App per la musica a voce
+          <select id="sMusicApp">
+            <option value="spotify">Spotify</option>
+            <option value="youtube">YouTube</option>
+            <option value="ytmusic">YouTube Music</option>
+            <option value="apple">Apple Music</option>
+            <option value="amazon">Amazon Music</option>
+          </select>
+        </label>
+      </section>
+      <section>
+        <h3>Riconoscimento brani</h3>
+        <label>Chiave API AudD
+          <span class="row"><input id="sAuddKey" type="password" placeholder="api_token" autocomplete="off"><button type="button" class="ghost small" id="btnShowAuddKey">Mostra</button></span>
+        </label>
+        <label>Secondi di ascolto <input id="sMusicSecs" type="number" min="4" max="15" step="1" inputmode="numeric"></label>
+        <p class="hint"><a href="https://dashboard.audd.io/" target="_blank" rel="noopener">Crea qui la chiave AudD</a></p>
+      </section>
+      <section>
+        <h3>Spotify (Premium)</h3>
+        <label>Client ID
+          <input id="sSpClientId" type="text" placeholder="32 caratteri, da developer.spotify.com" spellcheck="false" autocapitalize="off" autocomplete="off">
+        </label>
+        <span class="row"><button type="button" class="ghost" id="btnSp">Collega Spotify</button><button type="button" class="ghost small" id="btnSpOff">Scollega</button></span>
+        <p class="hint" id="spOut"></p>
+        <p class="hint">Crea un'app su <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a> con l'indirizzo qui sopra come Redirect URI.</p>
+      </section>
+    </div>
 
-    <section id="installBox">
-      <h3>App</h3>
-      <button type="button" class="primary" id="btnInstall2">Installa Kairos sul dispositivo</button>
-      <p class="hint" id="installOut"></p>
+    <!-- ===== ASSISTENTE ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="assist" hidden>
+      <section>
+        <h3>Sveglie e timer</h3>
+        <label>Dove suonano
+          <select id="sClockMode">
+            <option value="telefono">Nell'Orologio del telefono (Android)</option>
+            <option value="kairos">In Kairos (finché è aperto)</option>
+          </select>
+        </label>
+        <p class="hint">Su iPhone e computer suonano sempre in Kairos.</p>
+        <span class="row"><button type="button" class="ghost small" id="btnClockList">Timer e sveglie attivi</button><button type="button" class="ghost small" id="btnClockTest">Prova la suoneria</button></span>
+      </section>
+      <section>
+        <h3>Google Calendar</h3>
+        <label>Client ID OAuth (facoltativo)
+          <input id="sGClientId" type="text" placeholder="1234-abc.apps.googleusercontent.com" spellcheck="false" autocapitalize="off" autocomplete="off">
+        </label>
+        <button type="button" class="ghost" id="btnGcal">Collega Google Calendar</button>
+        <p class="hint" id="gcalOut"></p>
+        <p class="hint">Crealo su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> (Calendar API, client "Applicazione web").</p>
+      </section>
+      <section>
+        <h3>Percorsi e traffico</h3>
+        <label>Indirizzo di casa
+          <input id="sHomeAddr" type="text" placeholder="Via Roma 1, Milano" autocomplete="street-address">
+        </label>
+        <label>Indirizzo del lavoro
+          <input id="sWorkAddr" type="text" placeholder="Via Torino 10, Milano" autocomplete="off">
+        </label>
+        <label>Chiave TomTom (facoltativa, traffico in tempo reale)
+          <input id="sTtKey" type="password" placeholder="chiave gratuita da developer.tomtom.com" autocomplete="off">
+        </label>
+        <p class="hint"><a href="https://developer.tomtom.com/" target="_blank" rel="noopener">Crea qui la chiave TomTom</a></p>
+      </section>
+      <section>
+        <h3>Rubrica</h3>
+        <span class="row tl-row"><button type="button" class="ghost small" id="btnContactsPick">Dalla rubrica</button><button type="button" class="ghost small" id="btnContactsVcf">File .vcf</button><button type="button" class="ghost small" id="btnContactsGoogle">Google Contatti</button><button type="button" class="ghost small" id="btnContactsClear">Cancella</button></span>
+        <input id="contactsFile" type="file" accept=".vcf,text/vcard,text/x-vcard" hidden>
+        <p class="hint" id="contactsOut"></p>
+        <p class="hint">I contatti restano solo in questo browser.</p>
+      </section>
+    </div>
+
+    <!-- ===== SISTEMA ===== -->
+    <div class="tab-panel" role="tabpanel" data-panel="sistema" hidden>
+      <section id="installBox">
+        <h3>Installa</h3>
+        <button type="button" class="primary" id="btnInstall2">Installa Kairos sul dispositivo</button>
+        <p class="hint" id="installOut"></p>
+      </section>
+      <section>
+        <h3>Server delle chiavi</h3>
+        <label>Indirizzo (Cloudflare Worker)
+          <input id="sProxyUrl" type="url" placeholder="https://kairos-keys.tuonome.workers.dev" spellcheck="false" autocapitalize="off">
+        </label>
+        <label>Password (se impostata) <input id="sProxyPass" type="password" autocomplete="off"></label>
+        <p class="hint" id="proxyOut"></p>
+      </section>
+      <section>
+        <h3>Consumi</h3>
+        <pre class="usage" id="usageOut"></pre>
+        <span class="row"><button type="button" class="ghost small" id="btnUsage">Aggiorna</button><button type="button" class="ghost small" id="btnUsageReset">Azzera</button></span>
+      </section>
+      <section>
+        <h3>Diagnostica</h3>
+        <label class="check"><input id="sDebug" type="checkbox"> Registro nella console del browser</label>
+        <button type="button" class="ghost" id="btnCopyLog">Copia il registro</button>
+        <p class="hint" id="logOut"></p>
+      </section>
+      <section>
+        <h3>Prova le emozioni</h3>
+        <label>Intensità <span class="val" id="vInt">1.00</span><input id="sInt" type="range" min="0.2" max="1" step="0.05" value="1"></label>
+        <div class="emo-grid" id="emoGrid"></div>
+      </section>
       <p class="hint" id="appVersion"></p>
-      <label>Server delle chiavi (Cloudflare Worker)
-        <input id="sProxyUrl" type="url" placeholder="https://kairos-keys.tuonome.workers.dev" spellcheck="false" autocapitalize="off">
-      </label>
-      <label>Password del server (solo se l'hai impostata) <input id="sProxyPass" type="password" autocomplete="off"></label>
-      <p class="hint" id="proxyOut"></p>
-    </section>
-
-    <section>
-      <h3>Prova le emozioni</h3>
-      <label>Intensità <span class="val" id="vInt">1.00</span><input id="sInt" type="range" min="0.2" max="1" step="0.05" value="1"></label>
-      <div class="emo-grid" id="emoGrid"></div>
-    </section>
-    <p class="hint">Kairos è un personaggio originale. Tocca il volto per giocarci, tienilo premuto per coccolarlo.</p>
+    </div>
   </div>
 </aside>
 <div class="scrim" id="scrim"></div>
