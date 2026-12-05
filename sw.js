@@ -1,9 +1,9 @@
-const CACHE = 'kairos-v24';   // aggiornala insieme ad APP_VERSION in app.js
+const CACHE = 'kairos-v25';   // aggiornala insieme ad APP_VERSION in app.js
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== 'kairos-tts').map((k) => caches.delete(k))))
@@ -15,9 +15,10 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   const isFont = /fonts\.(googleapis|gstatic)\.com$/.test(url.hostname);
   if (url.origin !== location.origin && !isFont) return;
-  // app shell: rete prima (aggiornamenti), cache come riserva offline
+  // app shell: rete prima (aggiornamenti), cache come riserva offline. I file dell'app saltano la cache HTTP
+  // del browser, così pagina e codice arrivano sempre della stessa versione
   e.respondWith(
-    fetch(req).then((res) => {
+    fetch(isFont ? req : new Request(req, { cache: 'no-cache' })).then((res) => {
       if (res.ok || res.type === 'opaque') { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(req, copy)); }
       return res;
     }).catch(() => caches.match(req).then((r) => r || caches.match('index.html')))
