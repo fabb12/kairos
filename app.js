@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '44', APP_DATE = '5 dicembre 2026', APP_NEWS = 'se nessuno lo usa per un po\' richiama l\'attenzione: dice che si sente solo e vuole chiacchierare, oppure racconta una barzelletta a sorpresa (ora spento di default: si attiva in Impostazioni → Personalità)';
+const APP_VERSION = '45', APP_DATE = '5 dicembre 2026', APP_NEWS = 'quando parla amplifica tutte le emozioni: espressioni più marcate frase per frase (regolabile in Impostazioni → Personalità → Enfasi delle emozioni)';
 
 /* ---------- storage ---------- */
 const store = {
@@ -39,6 +39,7 @@ const DEFAULTS = {
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
+  emoAmp: 1.5,   // enfasi delle emozioni mentre parla: 1 = come prima, 2 = il massimo (espressioni esagerate)
   nudge: false, nudgeMin: 10,   // se nessuno lo usa, ogni tanto richiama l'attenzione (si sente solo, racconta una barzelletta): spento di default
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
@@ -266,6 +267,10 @@ const normEmo = (x) => {
   return null;
 };
 const NUM_KEYS = Object.keys(BASE).filter(k => typeof BASE[k] === 'number');
+// limiti di ogni tratto del volto fra tutte le emozioni: un'espressione amplificata oltre il normale non esce mai da qui
+const RANGE = {};
+for (const k of NUM_KEYS) { const v = [BASE[k], ...Object.values(E).map(e => e[k]).filter(x => typeof x === 'number')]; RANGE[k] = [Math.min(...v), Math.max(...v)]; }
+const AMP_MAX = 1.4;   // intensità massima di un'espressione amplificata (1 = l'emozione come è disegnata)
 
 /* ---------- personalità selezionabili ----------
    prompt: carattere (system prompt) · rest: espressione a riposo · iMul/iAdd/iMax: come dosa le emozioni
@@ -368,12 +373,18 @@ function pI(i) {
   const P = persona();
   return clamp((i ?? .7) * (P.iMul || 1) + (P.iAdd || 0), .2, P.iMax || 1);
 }
+// mentre parla le emozioni vengono amplificate (S.emoAmp): più intensità e, oltre il massimo, espressione esagerata
+function spkI(i, raw) {
+  const v = raw ? (i ?? .7) : pI(i), a = clamp(+S.emoAmp || 1, 1, 2);
+  return a <= 1 ? v : Math.min(v * a, 1 + (AMP_MAX - 1) * (a - 1));
+}
 const pickLine = (kind) => { const a = persona().lines?.[kind] || DEFAULT_LINES[kind]; return a[Math.floor(Math.random() * a.length)]; };
 
 function target(name, i = 1) {
   const e = E[name] || {}, o = {};
-  i = Math.max(0, Math.min(1, i));
-  for (const k of NUM_KEYS) { const b = BASE[k], v = e[k] ?? b; o[k] = b + (v - b) * i; }
+  i = Math.max(0, Math.min(AMP_MAX, i));
+  // oltre 1 l'espressione viene esagerata (ogni tratto si allontana di più dal volto neutro), restando nei limiti visti nelle emozioni
+  for (const k of NUM_KEYS) { const b = BASE[k], v = e[k] ?? b; o[k] = b + (v - b) * i; if (i > 1) o[k] = clamp(o[k], RANGE[k][0], RANGE[k][1]); }
   if (e.heart || e.star) { o.heart = i >= .4 ? (e.heart || 0) : 0; o.star = i >= .4 ? (e.star || 0) : 0; }
   const mix = e.c ? Math.min(1, .35 + .65 * i) : 0;
   o.rgb = mixRGB(hex2rgb(BASE.c), hex2rgb(e.c || BASE.c), mix);
@@ -425,16 +436,16 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 function setMood(name, opts = {}) {
   name = normEmo(name) || 'neutro';
-  const i = opts.i == null ? 1 : clamp(+opts.i || 1, .2, 1);
+  const i = opts.i == null ? 1 : clamp(+opts.i || 1, .2, opts.amp ? AMP_MAX : 1);
   clearTimeout(moodTimer);
   if (!opts.settle) clearTimeout(settleTimer);
   spring = opts.slow ? .032 : .09; colorK = opts.slow ? .025 : .07;
-  if (!opts.temp) { base = name; baseI = i; }
+  if (!opts.temp) { base = name; baseI = Math.min(1, i); }
   const changed = name !== mood;
   mood = name; moodI = i;
   T = target(name, i);
   if (persona().noFx && name !== 'stordito') T.fx = null;
-  $('moodLabel').textContent = E[name].label + (i < .5 ? ' (lieve)' : '');
+  $('moodLabel').textContent = E[name].label + (i < .5 ? ' (lieve)' : i > 1.05 ? ' (enfatico)' : '');
   if (opts.temp) moodTimer = setTimeout(() => setMood(sleeping ? 'assonnato' : base, { i: sleeping ? 1 : baseI }), opts.temp);
   if (changed) {
     burstFx(T.fx);
@@ -2220,7 +2231,7 @@ function makeSpeaker(opts = {}) {
     opts.onFirst?.(); opts.onFirst = null;
     botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now();
     if (!opts.loud) bargeArm();
-    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
+    setMood(it.emo, { i: spkI(it.i, opts.raw), amp: true, temp: opts.temp });
     setPhase('speaking');
     if (it.sounds?.length) soundFace(it.sounds);
     shown += (shown ? ' ' : '') + it.text;
@@ -2253,7 +2264,7 @@ function makeSpeaker(opts = {}) {
       try { await audioReady(); } finally { bargeWait = false; }
       if (!alive()) return;
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
-      setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
+      setMood(it.emo, { i: spkI(it.i, opts.raw), amp: true, temp: opts.temp });
       const ok = await speakOne(sayText(it.raw, 'browser'), () => begin(it), it.emo, opts.raw ? it.i : pI(it.i), opts.loud);
       if (ok || !alive()) return;
       ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
@@ -2262,7 +2273,7 @@ function makeSpeaker(opts = {}) {
     const from = shown.length;
     it.started = true; opts.onFirst?.(); opts.onFirst = null;
     botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now(); bargeArm();
-    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp }); setPhase('speaking');
+    setMood(it.emo, { i: spkI(it.i, opts.raw), amp: true, temp: opts.temp }); setPhase('speaking');
     shown += (shown ? ' ' : '') + it.text;
     if (opts.bubble !== false) await typeOne(shown, from);
     else { lip = { tl: null, t0: 0, clock: 'type', k: 0 }; talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
@@ -5137,7 +5148,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), emoAmp: $('sEmoAmp'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
@@ -5145,7 +5156,7 @@ for (const k in f) if (!f[k]) { warn('impostazioni', 'campo mancante', k); delet
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
 function fillForm() {
   for (const k in f) { const n = f[k]; if (n.type === 'checkbox') n.checked = !!S[k]; else n.value = S[k] ?? ''; }
-  $('vTemp').textContent = (+S.temp).toFixed(2); $('vRate').textContent = (+S.rate).toFixed(2); $('vPitch').textContent = (+S.pitch).toFixed(2); if ($('vLipDelay')) $('vLipDelay').textContent = (+S.lipDelay > 0 ? '+' : '') + Math.round(+S.lipDelay || 0) + ' ms';
+  $('vTemp').textContent = (+S.temp).toFixed(2); $('vRate').textContent = (+S.rate).toFixed(2); $('vPitch').textContent = (+S.pitch).toFixed(2); if ($('vEmoAmp')) $('vEmoAmp').textContent = (+S.emoAmp || 1) <= 1 ? 'spenta' : '×' + (+S.emoAmp).toFixed(1); if ($('vLipDelay')) $('vLipDelay').textContent = (+S.lipDelay > 0 ? '+' : '') + Math.round(+S.lipDelay || 0) + ' ms';
   $('botName').textContent = S.name || 'Kairos'; document.title = S.name || 'Kairos';
   $('vHist').textContent = S.histLen;
   $('sPreset').value = S.preset;
