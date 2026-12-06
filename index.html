@@ -248,6 +248,15 @@
           </label>
         </div>
         <p class="hint" id="bargeOut">Se si interrompe da solo per eco o rumore, abbassa la sensibilità.</p>
+        <label>Se non sente nulla mentre ascolta
+          <select id="sMicQuiet">
+            <option value="0">Resta in silenzio</option>
+            <option value="30">Dopo 30 secondi dice "non sento, prova a ripetere"</option>
+            <option value="60">Dopo 1 minuto dice "non sento, prova a ripetere"</option>
+            <option value="120">Dopo 2 minuti dice "non sento, prova a ripetere"</option>
+          </select>
+        </label>
+        <p class="hint">Lo ripete al massimo 3 volte, sempre più di rado. Se il microfono non riceve audio lo dice e lo riavvia.</p>
       </section>
       <section>
         <h3>Motore vocale</h3>
