@@ -1,0 +1,55 @@
+/* Kairos — volto, effetti, schermo intero, stati della conversazione, mani. Caricati in ordine da index.html: base, layout, face, panels, overlays. */
+.stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:0;padding:0 16px}
+.bot-wrap{position:relative;width:min(86vw,56vh,480px);aspect-ratio:280/250;touch-action:none;cursor:pointer}
+#bot{width:100%;height:100%;overflow:visible}
+.neon-fill{fill:var(--glow);transition:fill .5s}
+.neon-stroke{stroke:var(--glow);transition:stroke .5s}
+.neon-fill-soft{fill:var(--glow);fill-opacity:var(--mouth-fill,0)}
+
+.thinking{position:absolute;left:50%;top:-12%;transform:translateX(-50%);display:flex;gap:8px;padding:10px 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line)}
+.thinking i{width:9px;height:9px;border-radius:50%;background:var(--glow);animation:dot 1s infinite ease-in-out}
+.thinking i:nth-child(2){animation-delay:.15s}.thinking i:nth-child(3){animation-delay:.3s}
+@keyframes dot{0%,100%{transform:translateY(0);opacity:.4}50%{transform:translateY(-6px);opacity:1}}
+
+/* fx */
+.fx-float{animation:floatUp 1.8s ease-out forwards}
+@keyframes floatUp{0%{opacity:0;transform:translateY(10px) scale(.6)}20%{opacity:1}100%{opacity:0;transform:translateY(-70px) scale(1.1)}}
+.fx-tear{animation:tear 1.6s ease-in forwards}
+@keyframes tear{0%{opacity:0;transform:translateY(0)}15%{opacity:1}100%{opacity:0;transform:translateY(80px)}}
+.fx-pulse{animation:pulseFx 1.4s ease-out forwards;transform-box:fill-box;transform-origin:center}
+@keyframes pulseFx{0%{opacity:0;transform:scale(.4)}30%{opacity:1;transform:scale(1.2)}60%{transform:scale(.95)}100%{opacity:0;transform:scale(1)}}
+
+/* ---- schermo intero: solo occhi e bocca ---- */
+.top-right{display:flex;gap:8px}
+body.fs{background:#000;cursor:none}
+body.fs #ambient{background:radial-gradient(45% 38% at 50% 50%, color-mix(in srgb,var(--glow) 10%,transparent), transparent 75%),#000}
+body.fs #stars,body.fs .top,body.fs .bubble-zone,body.fs .composer,body.fs .thinking{display:none!important}
+body.fs .stage{padding:0}
+body.fs .bot-wrap{width:min(100vw,calc(100vh * 280 / 250));width:min(100vw,calc(100dvh * 280 / 250))}
+body.fs .toast{bottom:calc(24px + var(--safe-b))}
+.fs-hint{position:fixed;left:50%;top:calc(18px + var(--safe-t));transform:translateX(-50%);color:rgba(255,255,255,.45);font-size:13px;z-index:12;pointer-events:none;opacity:0;transition:opacity .8s;white-space:nowrap}
+body.fs .fs-hint.show{opacity:1}
+/* ---- alone e stati della conversazione ---- */
+.halo-stop{stop-color:var(--glow)}
+.mic{transition:transform .15s,filter .3s}
+.st-thinking .mic{filter:saturate(.5) brightness(.85)}
+.st-thinking .mic .ring{opacity:1;border-style:dashed;animation:spin 1.6s linear infinite}
+.st-speaking .mic .ring{animation:ring 1.6s infinite;border-color:var(--glow2)}
+@keyframes spin{to{transform:rotate(360deg)}}
+.title small::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;vertical-align:1px;background:currentColor;opacity:.35;transition:opacity .3s}
+.st-listening .title small::before{opacity:1;animation:blinkDot 1s infinite}
+.st-thinking .title small::before{opacity:.8;animation:blinkDot .5s infinite}
+.st-speaking .title small::before{opacity:1}
+@keyframes blinkDot{50%{opacity:.25}}
+
+/* "spegniti": il volto si abbassa finché non lo tocchi */
+.bot-wrap{transition:opacity 1.2s,filter 1.2s}
+body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
+/* ---------- mani (guanti da cartone animato) ---------- */
+.glove-h{fill:none;stroke:var(--glow);opacity:.45;stroke-linecap:round;stroke-linejoin:round;transition:stroke .5s}
+.glove-o{fill:none;stroke:#0d1330;stroke-linecap:round;stroke-linejoin:round}
+.glove-w{fill:#fbfcff;stroke:none}
+.glove-f{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.glove-w.glove-f{stroke:#fbfcff}
+.glove-l{fill:none;stroke:#2a3150;stroke-linecap:round}
+.glove-c{fill:#fbfcff;stroke:#0d1330}

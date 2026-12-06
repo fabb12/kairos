@@ -1,0 +1,29 @@
+/* Kairos — variabili, font, sfondo. Caricati in ordine da index.html: base, layout, face, panels, overlays. */
+:root{
+  --glow:#4ff0ff;
+  --glow2:#ff4fd8;
+  --bg:#0a0620;
+  --ink:#f3efff;
+  --muted:#a59cd6;
+  --panel:rgba(22,15,54,.86);
+  --line:rgba(160,140,255,.22);
+  --safe-t:env(safe-area-inset-top,0px);
+  --safe-b:env(safe-area-inset-bottom,0px);
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0}
+body{
+  touch-action:manipulation;
+  background:var(--bg);color:var(--ink);
+  font:16px/1.45 "Fredoka",system-ui,-apple-system,"Segoe UI",sans-serif;
+  overflow:hidden;display:flex;flex-direction:column;
+  padding-top:var(--safe-t);padding-bottom:var(--safe-b);
+  user-select:none;-webkit-user-select:none;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+#ambient{
+  position:fixed;inset:-20%;z-index:-2;
+  background:radial-gradient(38% 30% at 50% 40%, color-mix(in srgb,var(--glow) 16%,transparent), transparent 72%),#07051a;
+}
+#stars{position:fixed;inset:0;z-index:-1;width:100%;height:100%;opacity:.35}

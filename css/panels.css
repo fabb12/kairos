@@ -1,0 +1,75 @@
+/* Kairos — cassetti laterali, impostazioni, cronologia. Caricati in ordine da index.html: base, layout, face, panels, overlays. */
+.drawer{
+  position:fixed;top:0;bottom:0;width:min(420px,92vw);z-index:20;background:var(--panel);
+  backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid var(--line);
+  display:flex;flex-direction:column;padding:calc(12px + var(--safe-t)) 16px calc(16px + var(--safe-b));
+  transition:transform .35s cubic-bezier(.3,.9,.3,1);
+}
+.drawer.left{left:0;transform:translateX(-105%);border-radius:0 24px 24px 0}
+.drawer.right{right:0;transform:translateX(105%);border-radius:24px 0 0 24px}
+.drawer.open{transform:none}
+.drawer-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.drawer h2{margin:0;font-size:20px}
+.scrim{position:fixed;inset:0;z-index:15;background:rgba(5,2,18,.5);opacity:0;pointer-events:none;transition:opacity .3s}
+.scrim.show{opacity:1;pointer-events:auto}
+
+.settings-body{overflow-y:auto;flex:1;padding-right:4px;user-select:text}
+section{border:1px solid var(--line);border-radius:18px;padding:14px;margin:12px 0;background:rgba(255,255,255,.03)}
+h3{margin:0 0 10px;font-size:15px;color:var(--glow);font-weight:600}
+h4{margin:14px 0 6px;font-size:14px;color:var(--ink);font-weight:600}
+label{display:block;font-size:14px;color:var(--muted);margin:10px 0}
+label.check{display:flex;gap:10px;align-items:center;color:var(--ink)}
+label.check input{width:20px;height:20px;accent-color:var(--glow)}
+.val{float:right;color:var(--ink)}
+input[type=text],input[type=url],input[type=password],input[type=number],select,textarea{
+  display:block;width:100%;margin-top:6px;padding:11px 12px;border-radius:12px;font:inherit;font-size:16px;color:var(--ink);
+  background:rgba(0,0,0,.3);border:1px solid var(--line);
+}
+select option{background:#1b1540}
+textarea{resize:vertical}
+input[type=range]{width:100%;margin-top:8px;accent-color:var(--glow)}
+.row{display:flex;gap:8px;align-items:center}
+.row input{flex:1}
+.row .small{margin-top:6px}
+button.primary,button.ghost{font:inherit;font-weight:600;border-radius:14px;min-height:44px;padding:0 16px;cursor:pointer}
+button.primary{width:100%;border:0;color:#0a0620;background:linear-gradient(135deg,var(--glow),var(--glow2));margin-top:6px}
+button.ghost{background:rgba(255,255,255,.06);color:var(--ink);border:1px solid var(--line)}
+button.ghost.danger{color:#ff8aa5;margin-top:10px}
+.hint{font-size:13px;color:var(--muted);margin:10px 0 0}
+.hint.ok{color:#7dffb0}.hint.bad{color:#ff8aa5}
+.emo-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.emo-grid button{font:inherit;font-size:14px;min-height:44px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);cursor:pointer}
+
+.log{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:10px;padding:6px 2px;user-select:text;-webkit-user-select:text}
+.msg{max-width:88%;padding:10px 14px;border-radius:18px;font-size:15px;white-space:pre-wrap;word-wrap:break-word}
+.msg.user{align-self:flex-end;background:rgba(255,255,255,.1);border-bottom-right-radius:6px}
+.msg.bot{align-self:flex-start;background:rgba(80,60,200,.3);border:1px solid var(--line);border-bottom-left-radius:6px}
+.msg .tag{display:block;font-size:11px;color:var(--glow);margin-bottom:2px}
+.empty{color:var(--muted);text-align:center;margin-top:30px}
+
+#elBox[hidden],#caBox[hidden],#brBox[hidden]{display:none}
+#elBox>.ghost,#caBox>.ghost{width:100%;margin-top:4px}
+#sModelFilter{display:block;width:100%;margin:6px 0 0;padding:11px 12px;border-radius:12px;font:inherit;font-size:16px;color:var(--ink);background:rgba(0,0,0,.3);border:1px solid var(--line)}
+#sModelFilter[hidden]{display:none}
+.row select{flex:1;min-width:0}
+details{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;color:var(--muted);font-size:14px;min-height:32px;display:flex;align-items:center}
+.hint a{color:var(--glow)}
+
+/* ---- scelta del carattere ---- */
+.persona-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:6px}
+.persona-grid button{font:inherit;text-align:left;min-height:64px;padding:10px 12px;border-radius:14px;border:1px solid var(--line);background:rgba(255,255,255,.05);color:var(--ink);cursor:pointer;display:flex;flex-direction:column;gap:2px;transition:border-color .2s,background .2s}
+.persona-grid button b{font-weight:600;font-size:14px}
+.persona-grid button small{color:var(--muted);font-size:12px;line-height:1.3}
+.persona-grid button[aria-pressed="true"]{border-color:var(--glow);background:color-mix(in srgb,var(--glow) 14%,transparent);box-shadow:0 0 16px color-mix(in srgb,var(--glow) 25%,transparent)}
+.usage{white-space:pre-wrap;word-wrap:break-word;font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;background:rgba(255,255,255,.05);border-radius:12px;padding:10px 12px;margin:6px 0;max-height:420px;overflow:auto}
+
+#caOut{white-space:pre-line}
+/* schede delle impostazioni */
+.tabs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:4px 0 10px;border-bottom:1px solid var(--line)}
+.tabs button{font:inherit;font-size:12px;font-weight:500;line-height:1.2;padding:7px 2px;border-radius:12px;border:1px solid var(--line);background:rgba(255,255,255,.04);color:var(--muted);cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:2px;min-width:0;transition:background .2s,color .2s,border-color .2s}
+.tabs button span{font-size:18px;line-height:1}
+.tabs button[aria-selected="true"]{color:#0a0620;background:linear-gradient(135deg,var(--glow),var(--glow2));border-color:transparent;font-weight:600}
+.tab-panel[hidden]{display:none}
+.tab-panel section:first-child{margin-top:12px}
+#nudgeBox[hidden],#bargeBox[hidden],#installBox[hidden]{display:none}
