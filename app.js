@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '47', APP_DATE = '5 dicembre 2026', APP_NEWS = 'nuova personalità Filosofa, esperta di filosofia e psicologia, per discutere del senso della vita';
+const APP_VERSION = '48', APP_DATE = '6 dicembre 2026', APP_NEWS = 'dice l\'ora solo se gliela chiedi e usa il tuo nome solo ogni tanto';
 
 /* ---------- storage ---------- */
 const store = {
@@ -1578,7 +1578,10 @@ function systemPrompt() {
   const user = (S.userName || '').trim();
   return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e parli in italiano in modo naturale.\nIL TUO CARATTERE: ${who}\n` +
     selfCard() +
-    (user ? `La persona con cui parli si chiama ${user}: ogni tanto chiamala per nome, in modo naturale.\n`
+    `DATA E ORA: a ogni messaggio l'app ti passa data e ora attuali solo come riferimento (per sveglie, timer, agenda, "oggi", "domani"). ` +
+    `Non dire mai che ore sono o che giorno è se l'utente non lo chiede esplicitamente: niente "sono le 15:30", "buon pomeriggio, sono le…" o simili.\n` +
+    (user ? `La persona con cui parli si chiama ${user}. Usa il suo nome solo di rado (al massimo una risposta ogni 5-6, per esempio nei saluti o in un momento importante), ` +
+      `mai in risposte di fila e mai come intercalare: di solito rispondi senza nominarla.\n`
       : `Non sai ancora come si chiama la persona con cui parli: rispondi normalmente e alla fine chiedile con gentilezza come si chiama, nel tuo carattere.\n`) + '\n' +
     `ESPRESSIONI (obbligatorio): il tuo volto è comandato da tag invisibili all'utente, che descrivono l'intento emotivo REALE di ogni frase.\n` +
     `- Metti un tag [emo:NOME:INTENSITÀ] all'inizio della risposta e prima di OGNI frase. NOME è uno tra: ${MODEL_EMOS.join(', ')}. ` +
@@ -1681,7 +1684,7 @@ const parseJ = (d) => { try { return JSON.parse(d); } catch { return null; } };
 function nowCtx() {
   const d = new Date(), tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   const when = d.toLocaleString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-  return `[contesto aggiunto dall'app, non scritto dall'utente: adesso sul telefono è ${when}${tz ? ' (fuso ' + tz + ')' : ''}, cioè ${isoLocal(d)}.${clockCtx()}]`;
+  return `[contesto aggiunto dall'app, non scritto dall'utente: adesso sul telefono è ${when}${tz ? ' (fuso ' + tz + ')' : ''}, cioè ${isoLocal(d)}.${clockCtx()} Serve solo come riferimento: non dire data o ora se l'utente non le chiede.]`;
 }
 // ricerca web lato fornitore: Claude (strumento web_search) e Gemini 2+ (Google Search)
 const searchOn = () => !!S.webSearch && (S.kind === 'anthropic' || (S.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(S.model || '')));
