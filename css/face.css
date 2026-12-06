@@ -26,6 +26,13 @@ body.fs #ambient{background:radial-gradient(45% 38% at 50% 50%, color-mix(in srg
 body.fs #stars,body.fs .top,body.fs .bubble-zone,body.fs .composer,body.fs .thinking{display:none!important}
 body.fs .stage{padding:0}
 body.fs .bot-wrap{width:min(100vw,calc(100vh * 280 / 250));width:min(100vw,calc(100dvh * 280 / 250))}
+/* in orizzontale l'altezza è il limite: il volto (che nel disegno sta nella parte alta, sotto c'è spazio per
+   bocca aperta e mani) viene leggermente rimpicciolito e abbassato, così le sopracciglia non toccano il bordo
+   e il viso resta centrato; i bordi laterali rispettano la tacca */
+@media (orientation:landscape){
+  body.fs .stage{padding:0 env(safe-area-inset-right,0px) 0 env(safe-area-inset-left,0px)}
+  body.fs .bot-wrap{width:min(100%,calc(100vh * .9 * 280 / 250));width:min(100%,calc(100dvh * .9 * 280 / 250));margin-top:7vh;margin-top:7dvh}
+}
 body.fs .toast{bottom:calc(24px + var(--safe-b))}
 .fs-hint{position:fixed;left:50%;top:calc(18px + var(--safe-t));transform:translateX(-50%);color:rgba(255,255,255,.45);font-size:13px;z-index:12;pointer-events:none;opacity:0;transition:opacity .8s;white-space:nowrap}
 body.fs .fs-hint.show{opacity:1}
