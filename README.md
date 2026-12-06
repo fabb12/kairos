@@ -53,6 +53,13 @@ Un assistente robot espressivo, ispirato all'atmosfera neon dei film d'animazion
 - **Schermo intero di default**: all'avvio si vedono solo occhi e bocca. Tocco singolo per parlare, **doppio tocco per mostrare i comandi** (e doppio tocco sul volto o sullo sfondo per tornare a schermo intero), tieni premuto per le coccole; il pulsante in alto lo riattiva. Lo schermo resta acceso. Si può disattivare in Impostazioni → Personalità.
 - **PWA**: installabile su telefono e desktop con il pulsante ⤓ in alto o da Impostazioni → App (su iPhone: Condividi → Aggiungi alla schermata Home), funziona offline (l'interfaccia; per parlare serve la rete).
 
+## Struttura del progetto
+- `index.html` — la pagina (volto SVG, fumetto, cassetti delle impostazioni)
+- `js/` — il codice, diviso per aree (volto, mani, voce, microfono, modello, assistente…): vedi [`js/README.md`](js/README.md)
+- `css/` — gli stili, divisi per aree
+- `sw.js` — service worker (funzionamento offline), `manifest.webmanifest` e `icons/` — installazione come app
+- `worker/` — server delle chiavi su Cloudflare (facoltativo)
+
 ## Pubblicazione su GitHub Pages
 Settings → Pages → Source: *Deploy from a branch* → `main` / `root`. L'app sarà su `https://<utente>.github.io/<repo>/`.
 

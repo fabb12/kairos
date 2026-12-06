@@ -1,0 +1,48 @@
+# Codice di Kairos (`js/`)
+
+L'app è JavaScript puro, senza build né dipendenze: GitHub Pages serve i file così come sono.
+Il codice, che prima stava tutto in un unico `app.js` di oltre 7000 righe, è diviso per aree in file
+caricati da `index.html` con normali `<script>`, **in quest'ordine**:
+
+| # | File | Cosa contiene |
+|---|------|---------------|
+| 1 | `core.js` | Versione dell'app, archivio locale (`store`), fornitori LLM (`PRESETS`), impostazioni (`S`), server delle chiavi e `apiFetch`, registro diagnostico (`dbg`, `warn`), consumi |
+| 2 | `emotions.js` | Le emozioni (`E`, forme del volto) e le personalità (`PERSONAS`) |
+| 3 | `face.js` | Riferimenti al DOM (`el`, `$`), stato del volto, `setMood`, motore delle espressioni, gesti del parlato (`speechPlan`) |
+| 4 | `actions.js` | Azioni fisiche su richiesta (dormi, balla, urla…), vibrazione, riconoscimento dei comandi |
+| 5 | `render.js` | Disegno di occhi, sopracciglia e bocca, labiale, calibrazione labbra-voce, ciclo di animazione (`render`) |
+| 6 | `hands.js` | Mani da cartone animato: pose, gesti all'italiana, comandi ("applaudi"), disegno |
+| 7 | `fx.js` | Effetti grafici (cuori, lacrime, note…), sfondo stellato, fumetto e avvisi |
+| 8 | `interaction.js` | Attività e sonno, richiamo dell'attenzione, tocchi sul volto, accelerometro e giroscopio |
+| 9 | `llm.js` | Prompt di sistema, chiamate a OpenAI/Claude/Gemini, elenco modelli, lettura dei tag (`[emo:…]`, `[azione:…]`, `[mano:…]`) |
+| 10 | `voice.js` | Suoni nella voce ([ride], [sospira]…), voce del dispositivo, riproduzione delle frasi (`makeSpeaker`) |
+| 11 | `mic.js` | Microfono: ascolto, rilevatore di voce, salute del microfono, interruzione vocale (barge-in) |
+| 12 | `tts-cloud.js` | Voci cloud ElevenLabs e Cartesia |
+| 13 | `vision.js` | Immagini cercate online, fotocamera, osservazione a intervalli |
+| 14 | `agent.js` | Riconoscimento della musica, meteo, informazioni sul dispositivo, agente di ricerca online |
+| 15 | `apps.js` | Apertura delle app e della musica |
+| 16 | `files.js` | Scrittura di file (Markdown, PDF, Word, HTML, testo, CSV…) |
+| 17 | `phone.js` | Sveglie, timer, promemoria, calendario, chiamate, messaggi, torcia |
+| 18 | `spotify.js` | Controllo di Spotify |
+| 19 | `geo.js` | Posizione, percorsi, traffico |
+| 20 | `contacts.js` | Rubrica di Kairos ("chiama mamma") |
+| 21 | `conversation.js` | Nome dell'utente, "cancella la memoria", il turno di conversazione (`send`) |
+| 22 | `dialog.js` | Dialogo tra due Kairos |
+| 23 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
+| 24 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
+
+## Regole
+- **Spazio dei nomi condiviso**: i file non sono moduli ES; le dichiarazioni in cima a ogni file
+  (`const`, `let`, `function`) sono visibili da tutti gli altri. Niente `import`/`export`.
+- **L'ordine conta solo durante il caricamento**: il codice che gira subito (inizializzazioni in cima ai file,
+  `addEventListener`) può usare solo ciò che è definito nello stesso file o in uno precedente. Dentro le funzioni
+  si può usare qualunque cosa, perché vengono chiamate dopo che tutto è caricato. L'avvio vero è in `main.js`, per ultimo.
+- **Nomi**: non dichiarare in cima a un file nomi che il browser ha già (`fetch`, `history`, `name`, `top`,
+  `close`…): per questo la `fetch` con il server delle chiavi si chiama `apiFetch` e la cronologia `chatHistory`.
+- **Un file nuovo** va aggiunto in `index.html` (al posto giusto) e nella lista `SHELL` di `sw.js`, che lo tiene offline.
+- **Nuova versione**: aggiorna `APP_VERSION` in `core.js` e `CACHE` in `sw.js`.
+
+## Stili (`css/`)
+`base.css` (variabili, font, sfondo) → `layout.css` (barra, palco, fumetto, casella) → `face.css` (volto, effetti,
+schermo intero, mani) → `panels.css` (cassetti e impostazioni) → `overlays.css` (immagini, fotocamera, avvisi,
+osservazione, dialogo). Anche qui l'ordine conta: le regole dei file dopo possono correggere quelle prima.

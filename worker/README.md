@@ -41,7 +41,7 @@ incolla il nuovo contenuto e **Deploy**. Le chiavi salvate restano.
 ## 3. Collega l'app
 In Kairos apri **Impostazioni → App → Server delle chiavi** e incolla l'indirizzo del Worker. Sotto deve comparire
 "Chiavi dal server: openai, cartesia, audd". Per renderlo automatico per tutti, scrivi l'indirizzo anche in `KEY_SERVER`
-all'inizio di `app.js`.
+all'inizio di `js/core.js`.
 
 ## Sicurezza: cosa sapere
 - Il server accetta solo le richieste che servono a Kairos (chat, elenco modelli, sintesi vocale, voci, riconoscimento
