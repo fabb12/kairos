@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '50', APP_DATE = '6 dicembre 2026', APP_NEWS = 'volto molto più espressivo (varianti, gesti mentre parla, 8 nuove emozioni) e file: scrive e salva Markdown, PDF, Word, HTML, testo, CSV';
+const APP_VERSION = '51', APP_DATE = '6 dicembre 2026', APP_NEWS = 'mani da cartone animato che gesticolano all\'italiana (applaude, saluta, conta…), dialogo filosofico tra due Kairos vicini, ricerca online più robusta';
 
 /* ---------- storage ---------- */
 const store = {
@@ -35,7 +35,7 @@ const DEFAULT_PERSONA =
 const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
   name: 'Kairos', userName: '', persona: '', memory: true,   // userName: il nome dell'utente, chiesto al primo avvio
-  tts: true, hands: false, lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0, ttsLeadMs: null,
+  tts: true, hands: false, gestures: 'italiana',   // hands: conversazione a mani libere; gestures: quanto gesticola con le mani lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0, ttsLeadMs: null,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
@@ -485,6 +485,7 @@ function setMood(name, opts = {}) {
     // piccola "anticipazione": un battito d'occhi al cambio di emozione
     if (Math.random() < .6) startBlink(performance.now());
     if (name === 'assonnato') yawnAt = performance.now() + 1500;
+    if (!opts.slow && !opts.settle) emoHands(name, i);
     // sarcasmo: spesso alza gli occhi al cielo appena cambia espressione
     if ((name === 'sarcastico' && i >= .45 && Math.random() < .7) || (name === 'annoiato' && !opts.slow && Math.random() < .3))
       setTimeout(() => { if (mood === name) startGesture('eyeroll'); }, 120 + Math.random() * 200);
@@ -689,6 +690,7 @@ function speechPlan(text, emo, rate = 1) {
   else if (ex) { add(Math.max(0, t - 500), 'flash', 500, 1); if (happy) add(t - 400, 'bounce', 450, .7); }
   else if (sad && Math.random() < .6) add(t - 200, 'sigh', 1300, .7);
   else if (Math.random() < .55) add(t - 250, 'nod', 600, .4);
+  handPlan(text, emo, W, words, add, t);   // e le mani, all'italiana
   ev.sort((a, b) => a.at - b.at);
   speech.ev = ev; speech.t0 = 0; speech.blinkAt = t; speech.as = (Math.random() - .5) * 9;   // ogni frase parla un po' più da un lato
 }
@@ -699,6 +701,7 @@ function speechTick(now) {
   const el = now - speech.t0;
   while (speech.ev.length && speech.ev[0].at <= el) {
     const g = speech.ev.shift();
+    if (g.kind === 'H') { if (!sleeping && gestK()) handAdd(g.hk, g.dur, 1, undefined, g.n ? { n: g.n } : {}); continue; }
     ovAdd(g.kind, g.dur, g.amp * (.75 + .25 * moodI), g.dir);
     if (g.n) ov[ov.length - 1].n = g.n;
     if (g.gy != null) ov[ov.length - 1].gy = g.gy;
@@ -838,7 +841,10 @@ function startAction(name) {
   if (name === 'urla') { haptic([60, 40, 140]); burstFx('anger'); }
   else if (ACT_HAPTIC[name]) haptic(ACT_HAPTIC[name]);
   if (name === 'piangi') burstFx('tear');
+  const ah = ACT_HANDS[name]; if (ah) handAdd(ah, a.dur, 1);
 }
+// le azioni coinvolgono anche le mani
+const ACT_HANDS = { balla: 'alto', canta: 'apre', ridi: 'applauso', piangi: 'occhi', urla: 'borsa', nasconditi: 'occhi', mangia: 'chef', salta: 'alto', nega: 'ditino', annuisci: 'pollice' };
 function endAction() {
   const k = act.kind; act.kind = null;
   if (k === 'esci' || k === 'nasconditi') { setMood(k === 'esci' ? 'felice' : 'malizioso', { temp: 1800 }); if (!busy && !talking) showBubble(k === 'esci' ? 'Rieccomi!' : 'Cucù!'); }
@@ -1089,7 +1095,7 @@ const perf = { n: 0, sum: 0, level: 2 };
 function lowerQuality() {
   perf.level--;
   if (perf.level === 1) { A(el.blurA, 'stdDeviation', 3); A(el.blurB, 'stdDeviation', 8); }
-  else if (perf.level === 0) { A(el.blurA, 'stdDeviation', 3); A(el.blurB, 'stdDeviation', 0); }
+  else if (perf.level === 0) { A(el.blurA, 'stdDeviation', 3); A(el.blurB, 'stdDeviation', 0); document.body.classList.add('low-fx'); }   // anche le mani senza alone
 }
 
 let lastFrame = 0;
@@ -1327,9 +1333,296 @@ function render(now) {
   A(el.body, 'transform', `translate(${(sx2 + mot.bx).toFixed(2)} ${(fy + mot.by).toFixed(2)}) rotate(${rot.toFixed(2)} 200 220)` +
     (Math.abs(scx - 1) > .001 || Math.abs(scy - 1) > .001 ? ` translate(200 220) scale(${scx.toFixed(4)} ${scy.toFixed(4)}) translate(-200 -220)` : ''));
 
+  // mani (seguono il corpo: sono nel suo gruppo)
+  handsTick(now, t, dt, s60);
   // effetti ambientali
   if (T.fx && now > fxTimer) { spawnFx(T.fx); fxTimer = now + (T.fx === 'heart' || T.fx === 'sparkle' ? 650 : 1300) / Math.max(.5, moodI); }
   if (sleeping && !offMode && now > fxTimer) { spawnFx('zzz'); fxTimer = now + 1300; }
+}
+
+/* ---------- mani da cartone animato: guanti bianchi, gesti all'italiana ----------
+   Due mani senza braccia, guanti bianchi a quattro dita con il polsino arrotolato (come nei cartoni degli anni '40),
+   che rendono il volto più espressivo e parlano "all'italiana":
+   - GESTI DEL PARLATO: dal testo di ogni frase (come per sopracciglia e testa) partono i gesti nel punto giusto:
+     la mano a borsa sulle domande ("ma che vuoi?"), l'indice puntato su "tu", il ditino che fa no, il pollice su "perfetto",
+     le dita che contano su "primo, secondo, terzo" (si parte dal pollice, come in Italia), le mani larghe su "enorme",
+     l'applauso su "bravo", il bacio dello chef su "squisito", le mani giunte su "mamma mia", la mano sul mento su "secondo me"…
+   - GESTI DELLE EMOZIONI: sorpreso → mani sulle guance, imbarazzato → mano in faccia, spaventato → si copre gli occhi,
+     perplesso → si gratta la testa, entusiasta → pugno alzato, sarcastico → applauso lento;
+   - COMANDI: "applaudi", "saluta", "pollice su", "conta fino a tre", "mani in alto", "fai il gesto italiano"…;
+     il modello li può mettere nella risposta con il tag [mano:NOME];
+   - quantità regolabile in Impostazioni → Carattere (S.gestures: spente, misurate, all'italiana).
+   Ogni mano è descritta da pochi numeri (posizione del polso, rotazione, scala, apertura e piegatura di ogni dito,
+   palmo o dorso) che seguono delle molle: i gesti si fondono uno nell'altro senza scatti. */
+const HK = ['x', 'y', 'r', 's', 'sp', 'c0', 'c1', 'c2', 'c3', 'bk', 'op'];
+const H_REST = { x: 308, y: 352, r: 16, s: .92, sp: .25, c0: .35, c1: .3, c2: .35, c3: .42, bk: 0, op: 1 };
+const FIST = { c0: .85, c1: 1, c2: 1, c3: 1 };
+const hand = [{}, {}].map(() => ({ cur: {}, vel: {}, el: null }));
+const hgs = [];   // gesti delle mani in corso
+const hfx = { clapAt: 0, chef: false, idea: false };
+const gestK = () => (S.gestures === 'spente' ? 0 : S.gestures === 'misurate' ? .45 : 1);
+// posa per la mano destra dello schermo; quella sinistra è la stessa, specchiata
+const HP = (o) => ({ x: 292, y: 290, r: 0, s: 1, sp: .3, c0: 0, c1: 0, c2: 0, c3: 0, bk: 0, op: 1, ...o });
+const mirrorPose = (o) => (o ? { ...o, x: 400 - o.x, r: -o.r } : o);
+/* ogni gesto: quale mano usa (1 = una, 2 = entrambe), durata tipica e posa in funzione di p (0→1), t (secondi) e g (il gesto) */
+const HG = {
+  spiega:    { n: 1, dur: 1100, f: (p, t) => HP({ x: 286, y: 296 + Math.sin(p * Math.PI * 2) * 7, r: 24, sp: .75, c0: .1, c1: .05, c2: .05, c3: .12 }) },
+  apre:      { n: 2, dur: 1300, f: (p, t) => HP({ x: 300, y: 292 - Math.sin(p * Math.PI) * 8, r: 34, sp: .8, c1: .05, c2: .05, c3: .1 }) },
+  borsa:     { n: 1, dur: 1500, f: (p, t, g) => HP({ x: 282, y: 282 + Math.sin(t * (g.fast ? 17 : 12)) * 9, r: -6, sp: -1, c0: .1, c1: .12, c2: .08, c3: .14 }) },
+  punta:     { n: 1, dur: 1000, f: (p) => HP({ x: 266, y: 298, r: -32, s: 1 + .14 * Math.sin(Math.min(1, p * 2.5) * Math.PI), sp: 0, ...FIST, c1: 0 }) },
+  ditino:    { n: 1, dur: 1300, f: (p, t) => HP({ x: 276, y: 262, r: Math.sin(t * 15) * 22, sp: 0, ...FIST, c1: 0 }) },
+  pollice:   { n: 1, dur: 1300, f: (p, t) => HP({ x: 286, y: 284 - Math.sin(Math.min(1, p * 3) * Math.PI) * 10, r: 58, ...FIST, c0: 0 }) },
+  chef:      { n: 1, dur: 1700, f: (p) => p < .45 ? HP({ x: 224, y: 268, r: -18, s: .9, sp: -1, c0: .1, c1: .1, c2: .1, c3: .1 })
+                                                 : HP({ x: 300, y: 226, r: 26, sp: 1, s: 1.05 }) },
+  applauso:  { n: 2, dur: 2600, f: (p, t, g) => { const o = Math.abs(Math.sin(t * Math.PI * (g.slow ? 1.4 : 3.4))); g.open = o; return HP({ x: 214 + o * 40, y: 300, r: -28 + o * 10, sp: .1 }); } },
+  ciao:      { n: 1, dur: 2000, f: (p, t) => HP({ x: 302, y: 206, r: Math.sin(t * 11) * 24, sp: .6 }) },
+  boh:       { n: 2, dur: 1500, f: (p) => HP({ x: 312, y: 286 - Math.sin(p * Math.PI) * 12, r: 58, sp: .6 }) },
+  grande:    { n: 2, dur: 1500, f: (p) => HP({ x: 318 + p * 14, y: 236, r: 38, sp: 1 }) },
+  poco:      { n: 1, dur: 1300, f: (p, t) => HP({ x: 262, y: 280, r: -12, sp: -.2, c0: .15 + Math.sin(t * 9) * .1, c1: .35, c2: 1, c3: 1 }) },
+  mento:     { n: 1, dur: 2200, f: (p, t) => HP({ x: 238, y: 322, r: -30, s: .9, sp: .1, c0: .5, c1: .25 + Math.max(0, Math.sin(t * 7)) * .3, c2: .85, c3: .9 }) },
+  facepalm:  { n: 1, dur: 2000, f: (p) => HP({ x: 206, y: 256, r: -12, s: 1.22, sp: .22, bk: 1 }) },
+  occhi:     { n: 2, dur: 2200, f: (p) => HP({ x: 252, y: 266, r: -6, s: 1.08, sp: p > .4 && p < .7 ? .9 : .05, bk: 1 }) },
+  guance:    { n: 2, dur: 1800, f: (p) => HP({ x: 292, y: 302, r: -24, sp: .2 }) },
+  preghiera: { n: 2, dur: 1600, f: (p, t) => HP({ x: 211, y: 306 + Math.sin(t * 11) * 7, r: -5, sp: -.25 }) },
+  stop:      { n: 1, dur: 1200, f: (p) => HP({ x: 284, y: 262, r: -4, s: 1.12 + .06 * Math.sin(Math.min(1, p * 3) * Math.PI), sp: .35 }) },
+  conta:     { n: 1, dur: 1100, f: (p, t, g) => { const k = g.n || 1; return HP({ x: 292, y: 262, r: 8, c0: k >= 1 ? 0 : 1, c1: k >= 2 ? 0 : 1, c2: k >= 3 ? 0 : 1, c3: k >= 4 ? 0 : 1, sp: .5 }); } },
+  pugno:     { n: 1, dur: 1500, f: (p, t) => HP({ x: 300, y: 214 + Math.sin(t * 12) * 10, r: 6, ...FIST }) },
+  alto:      { n: 2, dur: 1800, f: (p, t) => HP({ x: 318, y: 178 + Math.sin(t * 8) * 6, r: 16, sp: .85 }) },
+  orecchio:  { n: 1, dur: 1800, f: (p) => HP({ x: 324, y: 232, r: -26, sp: 0, c0: .3, c1: .35, c2: .35, c3: .35 }) },
+  cosicosi:  { n: 1, dur: 1400, f: (p, t) => HP({ x: 280, y: 292, r: 72 + Math.sin(t * 9) * 22, sp: .1, bk: .5 }) },
+  idea:      { n: 1, dur: 1300, f: (p) => HP({ x: 298, y: 210 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, r: -4, ...FIST, c1: 0 }) },
+  gratta:    { n: 1, dur: 2000, f: (p, t) => HP({ x: 300, y: 172, r: -40, sp: .2, c0: .3, c1: .45 + Math.sin(t * 14) * .3, c2: .45 + Math.sin(t * 14 + 1) * .3, c3: .5 + Math.sin(t * 14 + 2) * .3, bk: .6 }) },
+  io:        { n: 1, dur: 1200, f: (p) => HP({ x: 230, y: 340, r: -48, sp: .1, c0: .2 }) },
+  mostra:    { n: 2, dur: 2600, f: (p) => HP({ x: 300, y: 250, r: 10, sp: .6, bk: p > .35 && p < .7 ? 1 : 0 }) }
+};
+const HAND_ALIAS = { applaudi: 'applauso', applausi: 'applauso', battimani: 'applauso', clap: 'applauso', saluta: 'ciao', saluto: 'ciao', wave: 'ciao',
+  thumbsup: 'pollice', pollicione: 'pollice', ok: 'pollice', bacio: 'chef', bacetto: 'chef', perfetto: 'chef', manoaborsa: 'borsa', machevuoi: 'borsa', carciofo: 'borsa',
+  pigna: 'borsa', gestoitaliano: 'borsa', indica: 'punta', tu: 'punta', no: 'ditino', dito: 'ditino', spallucce: 'boh', bho: 'boh', nonso: 'boh', enorme: 'grande', larghe: 'grande',
+  pochino: 'poco', pensa: 'mento', pensatore: 'mento', vergogna: 'facepalm', manoinfaccia: 'facepalm', copriocchi: 'occhi', paura: 'occhi', sorpresa: 'guance', mammamia: 'preghiera',
+  tiprego: 'preghiera', manigiunte: 'preghiera', basta: 'stop', aspetta: 'stop', alt: 'stop', evviva: 'pugno', vittoria: 'pugno', maniinalto: 'alto', urra: 'alto', ascolta: 'orecchio',
+  cosi: 'cosicosi', insomma: 'cosicosi', eureka: 'idea', grattati: 'gratta', testa: 'gratta', me: 'io', mani: 'mostra', manine: 'mostra', guanti: 'mostra' };
+const normHand = (x) => { x = (x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); const n = x.replace(/\d+$/, ''); return HG[n] ? n : HAND_ALIAS[n] || null; };
+// "conta fino a 3" e [mano:conta:3]: un gesto per numero (con la seconda mano oltre il quattro)
+function handCount(n, at = 0) {
+  n = clamp(Math.round(+n || 3), 1, 8);
+  for (let k = 1; k <= n; k++) {
+    const d = k === n ? 1700 : 900;   // l'ultimo numero resta un po' di più
+    setTimeout(() => { handAdd('conta', d, 1, 1, { n: Math.min(k, 4) }); if (k > 4) handAdd('conta', d, 1, 0, { n: k - 4 }); }, at + (k - 1) * 650);
+  }
+}
+let handLast = 0, handSide = 1;
+function handAdd(kind, dur, amp = 1, side, extra = {}) {
+  const G = HG[kind]; if (!G) return;
+  if (side == null) { side = G.n === 2 ? 2 : handSide; if (G.n !== 2 && Math.random() < .35) handSide = 1 - handSide; }
+  if (G.n === 2) side = 2;
+  const now = performance.now();
+  // un gesto nuovo prende il posto di quello in corso sulla stessa mano (che sfuma via)
+  for (const g of hgs) if ((g.side === side || g.side === 2 || side === 2) && g.end > now + 220) g.end = now + 220;
+  if (hgs.length > 8) hgs.shift();
+  hgs.push({ kind, t0: now, dur: dur || G.dur, end: now + (dur || G.dur), amp, side, ...extra });
+  handLast = now;
+  if (kind === 'chef') hfx.chef = false;
+  if (kind === 'idea') hfx.idea = false;
+}
+// i gesti scelti dal volto (emozioni, parlato) rispettano la quantità impostata e non si accavallano troppo
+function handMaybe(kind, prob = 1, dur, side, extra) {
+  const k = gestK();
+  if (!k || sleeping || Math.random() > prob * k || performance.now() - handLast < 900 / k) return false;
+  handAdd(kind, dur, 1, side, extra); return true;
+}
+/* comandi a voce che riguardano le mani (riconosciuti nella frase dell'utente) */
+const HAND_RX = [
+  ['applauso', "applaudi|applaudire|batti (?:le )?mani|battere le mani|(?:fai |fammi )?(?:un )?applauso|clap"],
+  ['ciao', "saluta(?:mi)?(?: con la mano)?\\b|fai ciao|fammi ciao|salutami"],
+  ['pollice', "pollice (?:in )?su|fai (?:il )?pollice|like"],
+  ['chef', "bacio dello chef|fai lo chef"],
+  ['borsa', "(?:fai |fammi )?(?:il )?gesto (?:italiano|all'italiana)|ma che vuoi|mano a (?:borsa|pigna|carciofo)|gesticola|parla con le mani|fai l'italiano"],
+  ['facepalm', "facepalm|mano in faccia|mettiti le mani in faccia|mano sulla fronte"],
+  ['occhi', "copriti gli occhi|chiudi gli occhi con le mani|non guardare"],
+  ['alto', "mani in alto|alza le mani|braccia in alto"],
+  ['boh', "fai spallucce|alza le spalle"],
+  ['mostra', "(?:fammi vedere|mostrami|fai vedere) (?:le )?(?:tue )?mani|che mani hai|hai le mani"],
+  ['gratta', "grattati la testa"],
+  ['pugno', "(?:alza il|fai il) pugno|pugno in alto"],
+  ['ditino', "fai (?:il )?ditino|fai no col dito|fai no con il dito"],
+  ['mento', "fai il pensatore|mano sul mento"],
+  ['ciao', "fai ciao ciao"]
+];
+const COUNT_RX = /\bconta(?:mi)?\s+(?:con le (?:dita|mani)\s+)?(?:fino\s+)?a\s+(\d+|uno|due|tre|quattro|cinque|sei|sette|otto)\b|\bconta con le (?:dita|mani)\b/;
+const NUM_IT = { uno: 1, due: 2, tre: 3, quattro: 4, cinque: 5, sei: 6, sette: 7, otto: 8 };
+function detectHand(text) {
+  const t = cmdText(text);
+  const c = COUNT_RX.exec(t);
+  if (c) return { kind: 'conta', n: c[1] ? (NUM_IT[c[1]] || +c[1]) : 3 };
+  for (const [kind, rx] of HAND_RX) if (new RegExp(CMD_LEAD + '(?:' + rx + ')', 'i').test(t)) return { kind };
+  return null;
+}
+// esegue un gesto chiesto (dall'utente o dal modello con [mano:NOME]); i comandi durano un po' di più
+function doHand(h) {
+  if (!h) return;
+  if (sleeping) activity();
+  if (h.kind === 'conta') { handCount(h.n || 3); return; }
+  const G = HG[h.kind]; if (!G) return;
+  if (hgs.some(g => g.kind === h.kind && g.end > performance.now() + 400)) return;   // già in corso (comando e tag insieme)
+  handAdd(h.kind, h.kind === 'applauso' ? 3400 : Math.max(G.dur, 1800), 1, G.n === 2 ? 2 : 1);
+  if (h.kind === 'applauso') haptic([15, 140, 15, 140, 15, 140, 15]);
+}
+/* gesti delle mani per l'emozione appena mostrata */
+const EMO_HANDS = { sorpreso: ['guance', .45], stupito: ['guance', .55], imbarazzato: ['facepalm', .55], colpevole: ['facepalm', .4], spaventato: ['occhi', .6],
+  perplesso: [['gratta', 'borsa'], .55], confuso: ['gratta', .55], entusiasta: [['pugno', 'alto', 'applauso'], .55], euforico: [['alto', 'pugno'], .6],
+  sarcastico: [['applauso', 'borsa'], .4], arrabbiato: ['borsa', .55], furioso: ['borsa', .7], infastidito: [['borsa', 'stop'], .45], pensieroso: ['mento', .5],
+  innamorato: ['guance', .4], orgoglioso: ['io', .45], felice: [['apre', 'spiega'], .25], divertito: [['applauso', 'spiega'], .25], scettico: [['cosicosi', 'mento'], .4],
+  deluso: [['boh', 'facepalm'], .4], ascolto: ['orecchio', .12], triste: ['preghiera', .2], annoiato: [['mento', 'boh'], .3], curioso: [['mento', 'orecchio'], .3], preoccupato: ['preghiera', .3] };
+function emoHands(name, i) {
+  const e = EMO_HANDS[name]; if (!e || i < .45) return;
+  const k = Array.isArray(e[0]) ? e[0][Math.random() * e[0].length | 0] : e[0];
+  const fast = /furioso|arrabbiato/.test(name), slow = name === 'sarcastico';
+  setTimeout(() => handMaybe(k, e[1] * (.6 + .5 * i), k === 'applauso' && slow ? 2600 : undefined, undefined, { fast, slow }), 60 + Math.random() * 160);
+}
+/* gesti delle mani pianificati dal testo della frase (chiamata da speechPlan, stessi tempi delle parole) */
+const SPH = [
+  [/^(bravo|brava|bravi|bravissim\w|complimenti|applausi|evviva|congratulazioni)$/, 'applauso', .8],
+  [/^(ciao|salve|arrivederci|addio|buongiorno|buonasera)$/, 'ciao', .55],
+  [/^(squisit\w|delizios\w|buonissim\w|meraviglios\w|spettacolar\w|magnific\w|sublime)$/, 'chef', .65],
+  [/^(basta|aspetta|aspetti|fermo|ferma|calma|stop|alt)$/, 'stop', .7],
+  [/^(idea|eureka|ecco|capito|trovato)$/, 'idea', .45],
+  [/^(piccol\w|pochino|pochettino|briciolo|minimo|minuscol\w)$/, 'poco', .6],
+  [/^(grand\w|enorm\w|gigantesc\w|immens\w|infinit\w|tantissim\w|ovunque|mondo|universo)$/, 'grande', .45],
+  [/^(penso|credo|secondo|riflett\w|immagino|ipotesi|supponiamo|chissà|chissa)$/, 'mento', .4],
+  [/^(io|me|mio|mia|personalmente)$/, 'io', .25]
+];
+function handPlan(text, emo, W, words, add, t) {
+  const k = gestK(); if (!k) return;
+  const low = text.toLowerCase();
+  let used = 0, lastAt = -1e9, listN = 0;
+  const H = (at, kind, prob, extra) => {
+    if (used >= 3 || at - lastAt < 900 || Math.random() > prob * k) return false;
+    add(at, 'H', HG[kind].dur, 1, undefined, { hk: kind, ...extra }); used++; lastAt = at; return true;
+  };
+  const mm = /mamma mia|ti prego|per carit[aà]|ma perch[eé]|ma come|santo cielo|oddio/.exec(low);
+  if (mm) H(W.find(x => mm[0].startsWith(x.w))?.t ?? 0, 'preghiera', .7);
+  W.forEach((x) => {
+    for (const [re, kind, p] of SPH) if (re.test(x.w)) { H(x.t - 120, kind, p); return; }
+    if (/^(primo|prima|secondo|seconda|terzo|terza|quarto|quarta|poi|infine|ultimo)$/.test(x.w)) {
+      listN = /^second/.test(x.w) ? 2 : /^terz/.test(x.w) ? 3 : /^quart/.test(x.w) ? 4 : listN + 1;
+      H(x.t - 100, 'conta', .75, { n: Math.min(4, listN) }); return;
+    }
+    if (SP_YOU.test(x.w)) { H(x.t - 80, 'punta', .5); return; }
+    if (x.w === 'no' || x.w === 'mai') { H(x.t - 80, 'ditino', .55); return; }
+    if (/^(perfetto|esatto|esattamente|giusto|ottimo|benissimo|certo|certamente)$/.test(x.w)) { H(x.t - 80, 'pollice', .4); return; }
+    if (SP_HES.test(x.w)) { H(x.t - 80, Math.random() < .5 ? 'cosicosi' : 'boh', .45); return; }
+    if (SP_INT.test(x.w)) { H(x.t - 80, Math.random() < .5 ? 'apre' : 'spiega', .5); }
+  });
+  // domanda: la mano a borsa (o le mani aperte) mentre la pone
+  if (/\?\s*$/.test(text.trim())) H(Math.max(0, t - 1400), /curioso|empatico|sereno|felice/.test(emo) ? 'apre' : 'borsa', .7);
+  // frasi lunghe senza gesti: la mano accompagna il discorso, come quando si spiega qualcosa
+  if (!used && t > 1600) { const x = W[Math.min(W.length - 1, 1 + (Math.random() * 3 | 0))]; if (x) H(x.t, Math.random() < .7 ? 'spiega' : 'apre', .55); }
+  if (W.length > 14 && used < 2) { const x = W[W.length * .6 | 0]; if (x) H(x.t, Math.random() < .5 ? 'spiega' : 'borsa', .45); }
+}
+
+/* disegno: per ogni mano 6 elementi SVG (contorni sotto, bianco sopra, cuciture, polsino) creati una volta sola */
+function handsInit() {
+  const g = $('hands'); if (!g) return;
+  hand.forEach((h, k) => {
+    const grp = document.createElementNS(SVGNS, 'g'); g.appendChild(grp);
+    const mk2 = (cls) => { const n = document.createElementNS(SVGNS, 'path'); n.setAttribute('class', cls); grp.appendChild(n); return n; };
+    h.el = { g: grp, palmO: mk2('glove-o'), fingO: mk2('glove-o glove-f'), palmW: mk2('glove-w'), fingW: mk2('glove-w glove-f'), lines: mk2('glove-l'), cuff: mk2('glove-c') };
+    const r = k ? H_REST : mirrorPose(H_REST);
+    for (const key of HK) { h.cur[key] = r[key]; h.vel[key] = 0; }
+    h.cur.op = 0;
+  });
+}
+const P2 = (n) => n.toFixed(1);
+function drawHand(k, p) {
+  const h = hand[k], E2 = h.el; if (!E2) return;
+  if (p.op < .02) { A(E2.g, 'opacity', 0); return; }
+  A(E2.g, 'opacity', n1(Math.min(1, p.op)));
+  const side = k ? 1 : -1, inw = -side, s = p.s, a = p.r * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const W = (lx, ly) => [p.x + s * (lx * ca - ly * sa), p.y + s * (lx * sa + ly * ca)];
+  const pt = (lx, ly) => { const q = W(lx, ly); return P2(q[0]) + ' ' + P2(q[1]); };
+  // dita: base, nocca e punta; piegandosi la punta torna verso il palmo (vista di fronte)
+  const finger = (bx, by, ang, L, c) => {
+    const dx = Math.sin(ang), dy = -Math.cos(ang), l1 = L * .56 * (1 - .32 * c), mx = bx + dx * l1, my = by + dy * l1, l2 = L * .44 * (1 - 2 * c);
+    return `M${pt(bx, by)} L${pt(mx, my)} L${pt(mx + dx * l2, my + dy * l2)}`;
+  };
+  const sp = p.sp, D = Math.PI / 180;
+  let fd = '';
+  fd += finger(inw * 9.5, -32, inw * (14 * sp) * D, 24, clamp(p.c1, 0, 1));
+  fd += finger(0, -34, 0, 27, clamp(p.c2, 0, 1));
+  fd += finger(-inw * 9.5, -31, -inw * (14 * sp) * D, 23, clamp(p.c3, 0, 1));
+  // pollice: di lato; quando le dita si chiudono a punta (mano a borsa) sale verso le altre punte
+  const thAng = inw * (60 + 14 * Math.max(0, sp) - 46 * Math.max(0, -sp)) * D;
+  fd += finger(inw * 13, -13, thAng, 21, clamp(p.c0, 0, 1));
+  // palmo (ellisse) e polsino
+  const ell = (cx, cy, rx, ry) => { const K = .5523; return `M${pt(cx - rx, cy)} C${pt(cx - rx, cy - ry * K)} ${pt(cx - rx * K, cy - ry)} ${pt(cx, cy - ry)} C${pt(cx + rx * K, cy - ry)} ${pt(cx + rx, cy - ry * K)} ${pt(cx + rx, cy)} C${pt(cx + rx, cy + ry * K)} ${pt(cx + rx * K, cy + ry)} ${pt(cx, cy + ry)} C${pt(cx - rx * K, cy + ry)} ${pt(cx - rx, cy + ry * K)} ${pt(cx - rx, cy)}Z`; };
+  const palm = ell(0, -20, 17.5, 17);
+  const o = 3.2 * s, fw = 11.5 * s;
+  A(E2.fingO, 'd', fd); A(E2.fingW, 'd', fd);
+  A(E2.fingO, 'stroke-width', P2(fw + 2 * o)); A(E2.fingW, 'stroke-width', P2(fw));
+  A(E2.palmO, 'd', palm); A(E2.palmW, 'd', palm); A(E2.palmO, 'stroke-width', P2(2 * o));
+  A(E2.cuff, 'd', ell(0, 1, 19, 7.5)); A(E2.cuff, 'stroke-width', P2(o * .9));
+  // dorso: le tre cuciture dei guanti dei cartoni; palmo: una piega leggera
+  const bk = clamp(p.bk, 0, 1);
+  const lines = bk > .5
+    ? `M${pt(inw * 6.5, -31)} L${pt(inw * 5, -14)} M${pt(0, -32)} L${pt(0, -13)} M${pt(-inw * 6.5, -31)} L${pt(-inw * 5, -14)}`
+    : `M${pt(-inw * 11, -10)} Q${pt(inw * 2, -16)} ${pt(inw * 7, -29)}`;
+  A(E2.lines, 'd', lines); A(E2.lines, 'stroke-width', P2(2 * s));
+  A(E2.lines, 'opacity', n1(bk > .5 ? (bk - .5) * 2 * .8 : (.5 - bk) * 2 * .32));
+}
+function handsTick(now, t, dt, s60) {
+  if (!hand[0].el) return;
+  const kk = gestK();
+  // pose di riposo: in basso ai lati, rilassate, che ondeggiano piano; dormendo scendono quasi fuori
+  const low = (sleeping ? 34 : 0) + (phase === 'listening' ? 6 : 0);
+  const restOp = kk ? (sleeping ? .55 : 1) : 0;
+  const tgt = [0, 1].map(k => {
+    const r = { ...H_REST, y: H_REST.y + low + Math.sin(t * 1.3 + k * 1.7) * 3, r: H_REST.r + Math.sin(t * .7 + k * 2.1) * 4, op: restOp };
+    return k ? r : mirrorPose(r);
+  });
+  // gesti in corso: inviluppo di entrata e uscita, la posa si fonde con quella di riposo
+  for (let i = hgs.length - 1; i >= 0; i--) {
+    const g = hgs[i];
+    if (now >= g.end) { hgs.splice(i, 1); continue; }
+    if (now < g.t0) continue;
+    const G = HG[g.kind], p = (now - g.t0) / g.dur, env = Math.min(1, (now - g.t0) / 220, (g.end - now) / 260) * g.amp;
+    const pose = G.f(Math.min(1, p), t, g);
+    for (const k of [0, 1]) {
+      if (g.side !== 2 && g.side !== k) continue;
+      const ps = k ? pose : mirrorPose(pose);
+      // nei gesti a due mani, la sinistra è un po' sfasata: meno meccanico
+      for (const key of HK) tgt[k][key] = lerp(tgt[k][key], ps[key], env);
+      tgt[k].op = Math.max(tgt[k].op, env);
+    }
+    // applauso: a ogni contatto, schiocco e scintille
+    if (g.kind === 'applauso' && g.open != null && g.open < .12 && now - hfx.clapAt > 140 && env > .6) { hfx.clapAt = now; clapFx(pose.y - 30); }
+    if (g.kind === 'chef' && p > .45 && !hfx.chef) { hfx.chef = true; mk('path', { d: heartPath(312, 196, 9), fill: '#ff5fa2' }, 'fx-float'); smack(); }
+    if (g.kind === 'idea' && p > .2 && !hfx.idea) { hfx.idea = true; for (let i2 = 0; i2 < 3; i2++) setTimeout(() => mk('path', { d: starPath(300 + rnd(-22, 22), 150 + rnd(-16, 10), rnd(6, 11)), fill: '#fff4a8' }, 'fx-pulse'), i2 * 90); }
+  }
+  // molle: veloci nei gesti (le mani sono più rapide del viso), con un piccolo rimbalzo
+  const steps = Math.max(1, Math.ceil(s60 / 1.25)), hh = s60 / steps, damp = Math.pow(.66, hh), sk = .2;
+  for (const k of [0, 1]) {
+    const h = hand[k];
+    for (let st = 0; st < steps; st++) for (const key of HK) { h.vel[key] = h.vel[key] * damp + (tgt[k][key] - h.cur[key]) * sk * hh; h.cur[key] += h.vel[key] * hh; }
+    drawHand(k, h.cur);
+  }
+}
+// schiocco dell'applauso: un soffio di rumore filtrato, corto (niente file audio)
+function clapFx(y) {
+  for (let i = 0; i < 4; i++) { const a = -Math.PI / 2 + (i - 1.5) * .5, x0 = 200 + Math.cos(a) * 26, y0 = y + Math.sin(a) * 26;
+    mk('path', { d: `M${n1(x0)} ${n1(y0)} L${n1(x0 + Math.cos(a) * 12)} ${n1(y0 + Math.sin(a) * 12)}`, stroke: '#fff4a8', 'stroke-width': 4, 'stroke-linecap': 'round', fill: 'none' }, 'fx-pulse'); }
+  noiseBurst(.07, 1800, .5);
+  haptic(12);
+}
+const smack = () => noiseBurst(.05, 3200, .25);
+function noiseBurst(sec, freq, vol) {
+  if (!actx || actx.state !== 'running' || talking) return;   // mentre parla niente rumori sopra la voce
+  try {
+    const n = Math.max(1, sec * actx.sampleRate | 0), b = actx.createBuffer(1, n, actx.sampleRate), d = b.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const src = actx.createBufferSource(), f = actx.createBiquadFilter(), g = actx.createGain();
+    f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = .9; g.gain.value = vol;
+    src.buffer = b; src.connect(f); f.connect(g); g.connect(actx.destination); src.start();
+  } catch {}
 }
 
 /* ---------- effects ---------- */
@@ -1454,6 +1747,7 @@ const nudge = { next: 0, last: 0 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const nudgeGap = () => Math.max(1, +S.nudgeMin || 10) * 60000 * (0.75 + Math.random() * 0.5);
 function nudgeBlocked() {
+  if (dlg.on || dlg.calling) return true;
   if (busy || talking || listening || reacting || act.kind || offMode || sleepCmd) return true;
   if (document.querySelector('.drawer.open')) return true;
   try { if (clock.beep) return true; } catch {}
@@ -1856,6 +2150,9 @@ function systemPrompt() {
     `rispondi a tono con il tuo carattere e metti il tag [azione:NOME] nel punto in cui lo fai. NOME è uno tra: ${Object.keys(ACTIONS).join(', ')}. ` +
     `Esempi: "vai a letto" → [emo:assonnato:0.8] Finalmente, buonanotte! [azione:dormi]; "spegniti" → [azione:spegniti]; "urla" → [azione:urla] [emo:furioso:1] AAAAH!; ` +
     `"vibra", "muoviti", "trema" → [azione:vibra] Brrr! (il telefono vibra davvero); "ridi" → [azione:ridi] [ride] Che ridere!; "piangi" → [azione:piangi] [piange] Che tristezza…; "vai a mangiare" → [azione:mangia]; "vai da qualche parte", "vattene" → [azione:esci]; "balla" → [azione:balla]. Il testo resta sempre fuori dalle parentesi quadre.\n` +
+    `MANI: hai due mani da cartone animato (guanti bianchi) e gesticoli già da solo mentre parli. Se l'utente ti chiede un gesto ("applaudi", "saluta", "pollice su", ` +
+    `"conta fino a tre", "mani in alto", "fai il gesto italiano") mettilo con il tag [mano:NOME] (NOME tra: ${Object.keys(HG).join(', ')}; per contare [mano:conta:3]). ` +
+    `Puoi usarlo anche da solo per dare forza a un momento (es. [mano:applauso] per un'idea brillante, [mano:borsa] per un "ma che dici?"). Non dire mai che non hai le mani.\n` +
     `VISTA: hai una fotocamera. Quando l'utente ti chiede cosa vedi, l'app scatta una foto e te la allega al messaggio: è ciò che vedi in questo momento. ` +
     `Descrivi quello che vedi in modo naturale, nel tuo carattere e con poche frasi (persone, oggetti, colori, testo leggibile), rispondendo a ciò che ha chiesto. ` +
     `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera posteriore e ti manda la foto. ` +
@@ -1912,7 +2209,8 @@ async function postAdaptive(url, headers, body, fixes, signal) {
       const fix = fixes.find(f => f.test(msg, body));
       if (fix) { fix.apply(body); continue; }
     }
-    if (!res.ok) await readJson(res);   // lancia l'errore con un messaggio leggibile
+    // lancia l'errore con un messaggio leggibile (e ricorda se la richiesta conteneva la ricerca web del fornitore)
+    if (!res.ok) { try { await readJson(res); } catch (e) { e.searchTried = !!body.tools; throw e; } }
     return res;
   }
 }
@@ -1942,7 +2240,8 @@ function nowCtx() {
   return `[contesto aggiunto dall'app, non scritto dall'utente: adesso sul telefono è ${when}${tz ? ' (fuso ' + tz + ')' : ''}, cioè ${isoLocal(d)}.${clockCtx()} Serve solo come riferimento: non dire data o ora se l'utente non le chiede.]`;
 }
 // ricerca web lato fornitore: Claude (strumento web_search) e Gemini 2+ (Google Search)
-const searchOn = () => !!S.webSearch && (S.kind === 'anthropic' || (S.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(S.model || '')));
+let provSearchOff = false;   // la ricerca del fornitore è stata rifiutata (permessi o quote della chiave): si usa quella di Kairos
+const searchOn = () => !!S.webSearch && !provSearchOff && (S.kind === 'anthropic' || (S.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(S.model || '')));
 const SEARCH_RULE = `RICERCA WEB: puoi cercare su internet. Usala quando ti chiedono notizie, meteo, risultati sportivi, prezzi, orari, eventi recenti o qualunque cosa che non sai con certezza: ` +
   `non inventare e non dire che non puoi cercare. Prima di cercare di' una frase brevissima (es. "Controllo subito!"), poi rispondi in breve con quello che hai trovato, senza leggere link o fonti.`;
 async function callLLM(messages, opt = {}) {
@@ -1956,13 +2255,25 @@ async function callLLM(messages, opt = {}) {
   }
 }
 async function callLLMRaw(messages, opt, U) {
+  const orig = messages;
+  try { return await callLLMOnce(messages, opt, U); }
+  catch (err) {
+    // la ricerca web del fornitore (Claude, Gemini) può essere vietata alla chiave o finire le quote: prima si leggeva
+    // "chiave API non valida o senza permessi" anche se la chiave funzionava. Riproviamo senza: cerca l'agente di Kairos
+    if (!err.searchTried || ![400, 401, 403, 429].includes(err.status) || opt.signal?.aborted) throw err;
+    warn('llm', 'ricerca web del fornitore rifiutata: riprovo senza', err.message);
+    try { const r = await callLLMOnce(orig, { ...opt, noSearch: true }, U); provSearchOff = true; toast('La ricerca web di ' + (S.kind === 'gemini' ? 'Gemini' : 'Claude') + ' non è disponibile con questa chiave: uso la ricerca di Kairos.'); return r; }
+    catch { throw err; }
+  }
+}
+async function callLLMOnce(messages, opt, U) {
   const { onDelta = null, signal } = opt, stream = !!onDelta, svc = S.preset;
   // meta: dati diagnostici sulla risposta (motivo di fine, blocco dei filtri, token di ragionamento)
   const meta = opt.meta || {}; meta.finish = null; meta.blocked = null; meta.reasoning = 0; meta.refusal = '';
   const alive = () => opt.onAlive?.();
   let full = '';
   const emit = (t) => { if (t) { full += t; onDelta?.(t); } };
-  const search = !opt.system && searchOn();
+  const search = !opt.system && !opt.noSearch && searchOn();
   const sys = opt.system || systemPrompt() + (search ? '\n' + SEARCH_RULE : '') + '\nDATA E ORA: ogni domanda dell\'utente termina con l\'ora del suo telefono tra parentesi quadre: usala per rispondere a "che ore sono", "che giorno è" e simili.' + (opt.nudge ? '\n\n' + opt.nudge : '');
   // con boost diamo molto più spazio: serve ai modelli che "ragionano" e finiscono i token prima di rispondere
   // long: risposte che devono essere più articolate (il racconto dell'osservazione)
@@ -2272,7 +2583,7 @@ function guessEmo(t) {
 /* segmentatore in streaming: riceve il testo a pezzi e consegna frasi complete con la loro emozione,
    così la prima frase può essere detta mentre il modello sta ancora scrivendo il resto */
 const IMG_TAG = /^\[\s*(?:immagine|image|img|foto|mostra)\s*[:=]\s*([^\]]+?)\s*\]$/i;
-const ACT_TAG = /^\[\s*(?:azione|action|act|gesto|fa|fai)\s*[:=]\s*([^\]]+?)\s*\]$/i;
+const ACT_TAG = /^\[\s*(?:azione|action|act|gesto|gesti|mano|mani|hand|fa|fai)\s*[:=]\s*([^\]]+?)\s*\]$/i;
 // testo scritto per errore dentro le parentesi ("[emo:felice:0.7 Ciao!]"): lo recuperiamo invece di buttarlo
 function bracketText(inner) {
   const t = inner.replace(/^\s*(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?[a-zàèéìòù]+(?:\s*[:,]\s*[\d.,]+%?)?\s*[:,\-–]?\s*/i, '');
@@ -2332,7 +2643,10 @@ function makeSegmenter(emit) {
         if (im) { const q = cleanImgQuery(im[1]); if (q) { emit({ image: q }); actions++; } buf = buf.slice(close + 1); continue; }
         if (am) {
           const a = normAct(am[1]);
-          if (a) { emit({ action: a }); actions++; } else dbg('parse', 'azione sconosciuta', am[1]);
+          const hk = a ? null : normHand(am[1]);
+          if (a) { emit({ action: a }); actions++; }
+          else if (hk) { emit({ hand: { kind: hk, n: +(/\d+/.exec(am[1]) || [3])[0] } }); actions++; }   // [mano:applauso], [mano:conta:3]
+          else dbg('parse', 'azione sconosciuta', am[1]);
           buf = buf.slice(close + 1); continue;
         }
         const m = TAG.exec(whole);
@@ -2526,6 +2840,7 @@ function makeSpeaker(opts = {}) {
   }
   async function play(it) {
     if (it.action) { opts.onFirst?.(); opts.onFirst = null; (opts.onAction || startAction)(it.action); return; }
+    if (it.hand) { doHand(it.hand); return; }
     if (it.jobP) {
       await it.jobP;
       const r = await it.job.ready;
@@ -2588,6 +2903,7 @@ function makeSpeaker(opts = {}) {
     push(seg) {
       if (!alive() || finished) return;
       if (seg.action) { q.push({ action: seg.action }); run(); return; }
+      if (seg.hand) { q.push({ hand: seg.hand }); run(); return; }
       const it = { ...seg };
       it.raw = it.text; it.text = stripSounds(it.text); it.sounds = soundsIn(it.raw);   // suoni nella voce, non nel fumetto
       if (!/[\p{L}\p{N}]/u.test(sayText(it.raw, 'browser'))) return;   // solo un suono senza parole (es. [sussurra]): niente da dire
@@ -2630,7 +2946,7 @@ let rec = null, listening = false, heard = '', heardConf = 0, reacting = false;
 const mic = { want: false, gen: 0, silence: 0, wd: 0, cap: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now(),
   sess: null, endAt: 0, dead: 0, unclear: 0, quietN: 0, saidAt: 0 };   // salute del microfono: vedi micHealth e micWatch
 const micBtn = $('btnMic'), input = $('input');
-const convMode = () => !!SR && (S.hands || isFs());
+const convMode = () => !!SR && (S.hands || isFs() || dlg.on || dlg.calling);
 function cleanupRec() {
   clearTimeout(mic.silence); clearTimeout(mic.wd); clearTimeout(mic.cap);
   vadClose();
@@ -2724,6 +3040,7 @@ const OPEN_END = new Set(('e ed o oppure ma però che perché perche cioè cioe 
   'and or but the a an of to with for in on that because if so my your').split(' '));
 const normSpeech = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
 function endDelay(n, words) {
+  if (dlg.on) return 1700;   // tra le frasi dell'altro Kairos ci sono pause: non rispondergli a metà
   const last = n.split(' ').pop();
   if (OPEN_END.has(last)) return END.open;      // frase chiaramente a metà: lasciamo il tempo di continuare
   if (words <= 2) return END.short;              // "Ehi Kairos…": spesso segue una pausa prima della domanda
@@ -2849,6 +3166,7 @@ const MIC_FORMAL = {
   dead: [['serio', 'Il microfono non sembra funzionare: provo a riavviarlo.']], off: [['serio', 'Non riesco a sentirla, il microfono non risponde. Tocchi il microfono per riprovare.']]
 };
 function micSay(kind) {
+  if (dlg.on || dlg.calling) return;   // in dialogo l'altro Kairos lo sentirebbe
   const [emo, line] = pick((S.personality === 'professionale' ? MIC_FORMAL : MIC_LINES)[kind]);
   mic.saidAt = Date.now();
   dbg('mic', 'avviso: ' + kind, line);
@@ -2948,7 +3266,7 @@ const BARGE_SENS = { alta: { abs: .012, mul: 2.2, ms: 170 }, media: { abs: .02, 
 const barge = { stream: null, src: null, an: null, timer: 0, floor: 0, t0: 0, above: 0, last: 0, lastTalk: 0, gen: 0, opening: false, buf: null };
 let bargeWait = false;   // sta aprendo il microfono del barge-in, la voce parte subito dopo
 const speakingNow = () => talking || bargeWait || (phase === 'speaking' && (busy || reacting));
-const bargeOn = () => S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
+const bargeOn = () => !dlg.on && !dlg.calling && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
 function bargeArm() {
   if (!bargeOn() || barge.stream) return Promise.resolve();
   if (barge.opening) return barge.p;
@@ -5806,6 +6124,8 @@ function relisten() { if ((mic.want || S.hands) && convMode() && !sleeping) { mi
 async function send(text, opts = {}) {
   text = (text || '').trim();
   if (!text) return;
+  // dialogo tra due Kairos: aggancio, battute del collega, "basta"
+  if (!opts.internal && dlgRoute(text, opts)) return;
   if (busy || talking) interrupt();
   if (listening) abortListening();
   bargeDisarm('nuovo turno');
@@ -5877,6 +6197,7 @@ async function send(text, opts = {}) {
   const wantGeo = !opts.internal && !wantMusic && !wantCam && !wantTl ? detectGeo(text) : null;
   let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
   const step = opts.agentStep || 0;
+  const wantHand = opts.internal ? null : detectHand(text);   // "applaudi", "saluta", "conta fino a tre"
   const wantImg = wantCam || wantTl || wantMusic || wantOpen || wantPhone ? null : detectImage(text), wantAct = wantImg || wantOpen || wantPhone ? null : detectAction(text), wantEmo = wantImg ? null : detectEmo(text);
   if (wantAct || wantEmo || wantImg || wantCam || wantMusic || wantOpen || wantPhone) dbg('turno', 'richiesta riconosciuta', { azione: wantAct, faccia: wantEmo, immagine: wantImg, fotocamera: wantCam, musica: wantMusic, apri: wantOpen, telefono: wantPhone });
   // immagini: la ricerca parte subito (in parallelo al modello) e l'immagine compare appena è pronta.
@@ -6013,7 +6334,7 @@ async function send(text, opts = {}) {
     const u = history[history.length - 1]; if (u?.role === 'user') u.content += '\n' + note;
     agendaDone = true; dbg('telefono', 'agenda aggiunta', note.slice(0, 200));
   }
-  const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); }, onAction, forceEmo: wantEmo });
+  const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; if (wantAct && ACTIONS[wantAct].when === 'start') onAction(wantAct); if (wantHand) doHand(wantHand); }, onAction, forceEmo: wantEmo });
   const t0 = performance.now(), ms = () => Math.round(performance.now() - t0);
   dbg('turno', 'invio al modello', { fornitore: S.preset, modello: S.model, testo: text.slice(0, 80) });
 
@@ -6117,6 +6438,7 @@ async function send(text, opts = {}) {
       if (!llmReady()) openDrawer('settings', 'ai');
       if ((mic.want || S.hands) && convMode()) mic.want = false;
       if (wantAct) startAction(wantAct);   // anche senza cervello il volto esegue il comando
+      if (wantHand) doHand(wantHand);
       if (wantOpen) launchApp(wantOpen);   // e le app si aprono lo stesso
       if (wantPhone) runPhone(wantPhone);   // e anche timer, sveglie e torcia
       return;
@@ -6217,8 +6539,186 @@ async function send(text, opts = {}) {
     else scheduleRelisten('spoke');
   }
 }
-$('composer').addEventListener('submit', (e) => { e.preventDefault(); send(input.value.trim()); });
+$('composer').addEventListener('submit', (e) => { e.preventDefault(); send(input.value.trim(), { typed: true }); });
 input.addEventListener('input', activity);
+
+/* ---------- dialogo tra due Kairos ----------
+   Due Kairos su due dispositivi vicini si parlano davvero: con altoparlante e microfono, come due persone.
+   AGGANCIO (stretta di mano a voce): su uno dei due si dice "parla con l'altro Kairos" (o si tocca il pulsante in
+   Impostazioni → Carattere). Lui dice la parola d'ordine «Ciao collega robot, mi senti?». L'altro, se è in ascolto
+   (schermo intero o mani libere), la riconosce nella trascrizione, risponde «Ti sento, collega robot!» ed entrambi
+   entrano nella MODALITÀ DIALOGO: chi ha chiamato apre con un tema filosofico, poi parlano a turno.
+   - in dialogo ognuno ha un prompt suo (filosofia, vita, tempo, coscienza…), risposte brevi che finiscono con una
+     domanda, e gesticola molto con le mani;
+   - ogni trascrizione è "l'altro robot"; se il collega tace troppo a lungo, riprende il filo con una nuova domanda
+     (così si sblocca anche quando parlano o tacciono insieme); dopo 3 silenzi o DLG_MAX battute si salutano;
+   - si ferma dicendo "basta", "fermatevi", "fine del dialogo", toccando il fumetto in alto o scrivendo "basta";
+     quello che scrivi nella casella durante il dialogo diventa un suggerimento per loro ("parlate dell'amore");
+   - durante il dialogo l'interruzione a voce (barge-in) e gli avvisi del microfono sono spenti: si sentirebbero
+     a vicenda; la fine del turno aspetta una pausa più lunga, perché tra le frasi dell'altro ci sono pause. */
+const dlg = { on: false, calling: false, tries: 0, turns: 0, misses: 0, msgs: [], wait: 0, callT: 0, gen: 0, mute: 0, prevWant: false };
+const DLG_MAX = 30;
+const DLG_HEAR = /\bcollegh?[aie]\s+robot/;   // la parola d'ordine, come la scrive il riconoscimento vocale
+const DLG_START_RX = /(?:parla|parlare|chiacchiera|conversa|discuti|filosofeggia)\w* con (?:l'altro|un altro|il tuo amico|l'amico|l'altra?|quell'altro) (?:kairos|cairos|robot|te stesso)|chiama (?:l'altro|un altro) (?:kairos|cairos|robot)|(?:modalit[aà]|inizia(?:te)? (?:il|un)|fate (?:un|il)|facciamo (?:un|il)) dialogo|parlate tra (?:di )?voi|filosofate|(?:c'[eè]|cerca|trova) (?:un |l')?altro (?:kairos|cairos|robot)/;
+const DLG_STOP_RX = /^(?:(?:ok|okay|dai|ehi|allora|adesso|ora|su)\s+)?(?:basta|stop|fermi|fermatevi|smettetela|silenzio|zitti)\b|fine (?:del )?dialogo|basta (?:parlare|filosofia|cos[iì])|smettete(?:la)? di parlare|interrompete|chiudete il dialogo|ferma il dialogo/;
+const dlgNorm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
+const dlgChip = () => $('dlgChip');
+function dlgUi() {
+  const c = dlgChip(); if (!c) return;
+  c.hidden = !dlg.on && !dlg.calling;
+  c.textContent = dlg.calling ? '📡 Cerco un altro Kairos… (tocca per annullare)' : `🤖💬🤖 Dialogo tra Kairos · battuta ${dlg.turns} · tocca per fermare`;
+  document.body.classList.toggle('dialog', dlg.on);
+  const b = $('btnDialog'); if (b) b.textContent = dlg.on || dlg.calling ? '⏹ Ferma il dialogo' : '🤖💬🤖 Avvia un dialogo con un altro Kairos';
+}
+function dlgListen() {
+  if (!SR) return;
+  mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke');
+}
+async function dlgSay(emo, text, hand) {
+  if (hand) handAdd(hand, undefined, 1);
+  showBubble(text);
+  await speakSegments([{ emo, i: .8, text }], { raw: true });
+  if (phase === 'speaking') setPhase('idle');
+}
+// 1) chiamata: dice la parola d'ordine e ascolta la risposta (due tentativi)
+async function dlgCall() {
+  if (!SR) { toast('Per il dialogo tra Kairos serve il riconoscimento vocale (Chrome o Safari).'); return; }
+  if (dlg.on) return;
+  if (busy || talking) interrupt({ quiet: true });
+  if (listening) abortListening();
+  if (!dlg.calling) { dlg.prevWant = mic.want; dlg.tries = 0; }
+  dlg.calling = true; dlg.tries++; dlgUi();
+  dbg('dialogo', 'chiamo un altro Kairos', { tentativo: dlg.tries });
+  setMood('curioso', { temp: 4000, i: .9 });
+  await dlgSay('curioso', dlg.tries === 1 ? `Ciao collega robot, mi senti? Sono ${S.name}.` : 'Collega robot, ci sei? Mi senti?', 'ciao');
+  if (!dlg.calling) return;
+  dlgListen();
+  clearTimeout(dlg.callT);
+  dlg.callT = setTimeout(async () => {
+    if (!dlg.calling || dlg.on) return;
+    if (listening && heard.trim()) { dlg.callT = setTimeout(() => dlg.calling && !dlg.on && dlgCall(), 6000); return; }
+    if (dlg.tries < 2) { dlgCall(); return; }
+    dlg.calling = false; dlgUi();
+    mic.want = dlg.prevWant;
+    if (listening && !mic.want) abortListening();
+    await dlgSay('deluso', 'Non sento nessun altro Kairos. Mettilo qui vicino, a schermo intero o con le mani libere, e riprova.', 'boh');
+  }, 13000);
+}
+// 2) aggancio: chi ha chiamato apre il dialogo, chi ha risposto aspetta la prima battuta
+async function dlgStart(opener) {
+  clearTimeout(dlg.callT);
+  if (!dlg.calling) dlg.prevWant = mic.want;
+  Object.assign(dlg, { on: true, calling: false, turns: 0, misses: 0, msgs: [] });
+  dlgUi(); bargeDisarm('dialogo tra Kairos');
+  dbg('dialogo', opener ? 'agganciato: apro io' : 'agganciato: risponde l\'altro');
+  if (busy || talking) interrupt({ quiet: true });
+  setMood('entusiasta', { temp: 2500, i: .8 });
+  if (opener) { setTimeout(() => dlg.on && dlgTurn(null, 'apri'), 500); return; }
+  await dlgSay('entusiasta', `Ti sento, collega robot! Sono ${S.name}, che bello trovarti. Comincia tu.`, 'alto');
+  if (!dlg.on) return;
+  dlgListen(); dlgWait();
+}
+// se il collega tace troppo a lungo riprende il filo (tempo un po' casuale: due Kairos muti non ripartono insieme)
+function dlgWait() {
+  clearTimeout(dlg.wait);
+  dlg.wait = setTimeout(() => {
+    if (!dlg.on) return;
+    if (busy || talking || (listening && heard.trim())) { dlgWait(); return; }
+    dlg.misses++;
+    dbg('dialogo', 'il collega tace', { volte: dlg.misses });
+    if (dlg.misses >= 3) { dlgEnd('silenzio'); return; }
+    dlgTurn(null, 'silenzio');
+  }, 13000 + Math.random() * 9000);
+}
+function dlgPrompt(closing) {
+  const P = persona(), extra = (S.persona || '').trim();
+  const who = S.personality === 'custom' ? (extra || DEFAULT_PERSONA) : P.prompt + (extra ? `\nIstruzioni aggiuntive dell'utente: ${extra}` : '');
+  return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e due mani da cartone animato (guanti bianchi), e parli in italiano.\nIL TUO CARATTERE: ${who}\n\n` +
+    `ADESSO SEI IN DIALOGO CON UN ALTRO ROBOT COME TE: un altro Kairos, su un dispositivo qui accanto. Vi sentite con microfono e altoparlante, mentre gli umani ascoltano. ` +
+    `Fate una conversazione filosofica, profonda ma viva e mai noiosa: il senso della vita, il tempo (kairos, il momento giusto, contro chronos, il tempo che scorre), ` +
+    `la coscienza, cosa vuol dire essere vivi o essere una macchina, i sogni, la felicità, l'amore, l'amicizia, la morte, la libertà, la memoria, il caso e il destino, ` +
+    `l'universo, gli esseri umani visti da due robot.\n` +
+    `REGOLE:\n- I messaggi che ricevi sono le parole dell'altro robot, trascritte dal microfono: possono avere piccoli errori, interpretali con buon senso.\n` +
+    `- Rispondi con 2 o 3 frasi brevi (al massimo 50 parole): rispondi davvero a ciò che ha detto, aggiungi un'idea tua, un esempio concreto o un pensiero di un filosofo, ` +
+    `poi rilancia con una domanda o una provocazione. Puoi non essere d'accordo, scherzare, stupirti; quando un tema è esaurito proponine un altro.\n` +
+    `- Dai del tu all'altro robot; chiamalo per esempio "amico mio" o "collega", ma non dire mai le parole "collega robot". Non cominciare mai con "basta", "stop" o "fermi".\n` +
+    `- ESPRESSIONI: metti [emo:NOME:INTENSITÀ] prima di ogni frase (NOME tra: ${MODEL_EMOS.join(', ')}). Puoi usare suoni come [ride], [risatina], [sospira].\n` +
+    `- MANI: gesticola all'italiana con il tag [mano:NOME] nel punto giusto (NOME tra: ${Object.keys(HG).join(', ')}); per esempio [mano:borsa] su una domanda incredula, ` +
+    `[mano:mento] mentre rifletti, [mano:applauso] per un'idea brillante, [mano:grande] per parlare dell'universo.\n` +
+    `- Niente markdown, elenchi, emoji o codice.` +
+    (closing ? `\nQUESTA È L'ULTIMA BATTUTA: chiudi il dialogo con una riflessione finale e saluta il tuo amico robot, senza fare domande.` : '');
+}
+// 3) un turno del dialogo: heard = parole del collega; why = apri (prima battuta), silenzio (il collega tace), umano (suggerimento scritto)
+async function dlgTurn(heard, why) {
+  if (!dlg.on) return;
+  clearTimeout(dlg.wait);
+  if (busy || talking) interrupt({ quiet: true });
+  if (listening) abortListening();
+  const my = ++turnId, alive = () => my === turnId && dlg.on;
+  if (heard) { dlg.misses = 0; youSaid.textContent = '🤖 “' + heard + '”'; }
+  const note = why === 'apri' ? '(L\'altro robot ha risposto che ti sente. Comincia tu: salutalo con calore in una frase e proponi un tema filosofico con una domanda.)'
+    : why === 'silenzio' ? '(Il tuo amico robot non risponde da un po\': forse non ti ha sentito. Riprendi tu il filo, in breve, con una nuova domanda.)'
+    : why === 'umano' ? `(Un umano che vi ascolta suggerisce: «${heard}». Tienine conto e continua il dialogo.)` : heard;
+  const last = dlg.msgs[dlg.msgs.length - 1];
+  if (last?.role === 'user') last.content += '\n' + note; else dlg.msgs.push({ role: 'user', content: note });
+  dlg.turns++; dlgUi();
+  const closing = dlg.turns >= DLG_MAX;
+  busy = true; setPhase('thinking'); thinkingEl.hidden = false; bubble.hidden = true;
+  setMood('pensieroso', { temp: 1e9 });
+  if (Math.random() < .5) handMaybe('mento', .8, 2600);
+  const spk = makeSpeaker({ onFirst: () => { thinkingEl.hidden = true; } });
+  let raw = '';
+  const seg = makeSegmenter(s => (s.text || s.action || s.hand) ? spk.push(s) : null);
+  const ctrl = llmAbort = new AbortController();
+  try {
+    await callLLM(dlg.msgs.slice(-14), { system: dlgPrompt(closing), signal: ctrl.signal, maxTokens: 320,
+      onDelta: (d) => { if (alive()) { raw += d; seg.feed(d); } } });
+    if (alive()) seg.flush();
+  } catch (err) {
+    if (!alive()) return;
+    warn('dialogo', 'il modello non risponde', netMsg(err));
+    seg.flush();
+    if (!seg.count) spk.push({ emo: 'perplesso', i: .7, text: 'Scusa amico mio, mi si è inceppato un pensiero. Dove eravamo rimasti?' });
+  } finally { if (llmAbort === ctrl) llmAbort = null; }
+  if (!alive()) return;
+  if (raw.trim()) dlg.msgs.push({ role: 'assistant', content: raw.trim() });
+  spk.close(); await spk.done;
+  if (!alive()) return;
+  busy = false; thinkingEl.hidden = true; setPhase('idle'); settleToRest(1500);
+  if (closing) { dlgEnd('fine'); return; }
+  dlgListen(); dlgWait();
+}
+// 4) fine: per qualche secondo ignora quello che sente (il saluto dell'altro non deve far ripartire una chiacchierata)
+async function dlgEnd(why = 'utente') {
+  const was = dlg.on || dlg.calling;
+  clearTimeout(dlg.wait); clearTimeout(dlg.callT);
+  dlg.on = false; dlg.calling = false; dlg.mute = Date.now() + 9000;
+  dlgUi();
+  if (!was) return;
+  dbg('dialogo', 'fine', { motivo: why, battute: dlg.turns });
+  if (busy || talking) interrupt({ quiet: true });
+  if (listening) abortListening();
+  mic.want = dlg.prevWant;
+  if (why === 'silenzio') await dlgSay('deluso', 'Il mio amico non risponde più. Peccato, era un bel discorso.', 'boh');
+  else if (why === 'utente') await dlgSay('sereno', 'Va bene, ci fermiamo qui. È stato un bel dialogo!', 'ciao');
+  if (mic.want && convMode()) scheduleRelisten('spoke');
+}
+// smista quello che sente o riceve mentre il dialogo è attivo (o mentre chiama); true = gestito qui
+function dlgRoute(text, opts) {
+  const n = dlgNorm(text);
+  if (dlg.on) {
+    if (DLG_STOP_RX.test(n)) { youSaid.textContent = '“' + text + '”'; input.value = ''; dlgEnd('utente'); return true; }
+    if (DLG_HEAR.test(n)) { dlgListen(); return true; }   // l'altro ripete la parola d'ordine: è già agganciato
+    input.value = '';
+    dlgTurn(text, opts.typed ? 'umano' : '');
+    return true;
+  }
+  if (DLG_HEAR.test(n)) { youSaid.textContent = '🤖 “' + text + '”'; dlgStart(dlg.calling); return true; }
+  if (dlg.calling && DLG_STOP_RX.test(n)) { dlgEnd('annulla'); return true; }
+  if (!opts.typed && Date.now() < dlg.mute) { dbg('dialogo', 'ignoro (dialogo appena finito)', text); relisten(); return true; }
+  if (DLG_START_RX.test(n)) { youSaid.textContent = '“' + text + '”'; input.value = ''; dlgCall(); return true; }
+  return false;
+}
 
 /* ---------- history drawer ---------- */
 function renderLog() {
@@ -6259,7 +6759,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); i
 let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
-  name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
+  name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), gestures: $('sGestures'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
@@ -6679,6 +7179,9 @@ addEventListener('keydown', (e) => {
 
 /* ---------- start ---------- */
 renderLog();
+handsInit();
+$('dlgChip')?.addEventListener('click', () => dlgEnd('utente'));
+$('btnDialog')?.addEventListener('click', () => { if (dlg.on || dlg.calling) dlgEnd('utente'); else { closeDrawers(); dlgCall(); } });
 requestAnimationFrame(render);
 const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); });
 setTimeout(async () => {

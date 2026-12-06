@@ -247,3 +247,21 @@ body.fs .tl-badge{top:calc(10px + var(--safe-t));opacity:.75}
 .tab-panel[hidden]{display:none}
 .tab-panel section:first-child{margin-top:12px}
 #nudgeBox[hidden],#bargeBox[hidden],#installBox[hidden]{display:none}
+
+/* ---------- mani (guanti da cartone animato) ---------- */
+#hands{filter:drop-shadow(0 0 5px var(--glow))}
+.glove-o{fill:none;stroke:var(--glow);stroke-linecap:round;stroke-linejoin:round;transition:stroke .5s}
+.glove-w{fill:#f7f9ff;stroke:none}
+.glove-f{fill:none;stroke-linecap:round;stroke-linejoin:round}
+.glove-w.glove-f{stroke:#f7f9ff}
+.glove-l{fill:none;stroke:#26304f;stroke-linecap:round}
+.glove-c{fill:#f7f9ff;stroke:var(--glow);transition:stroke .5s}
+body.low-fx #hands{filter:none}
+
+/* ---------- dialogo tra Kairos ---------- */
+.dlg-chip{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);left:50%;transform:translateX(-50%);z-index:30;
+  border:1px solid var(--glow);background:rgba(10,14,30,.82);color:#e9f1ff;font:500 14px/1.2 Fredoka,system-ui,sans-serif;
+  padding:8px 14px;border-radius:999px;box-shadow:0 0 18px -4px var(--glow);cursor:pointer;max-width:92vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dlg-chip[hidden]{display:none}
+body.fs .dlg-chip{top:calc(env(safe-area-inset-top,0px) + 12px)}
+

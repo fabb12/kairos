@@ -38,6 +38,9 @@
   </div>
 </header>
 
+<!-- dialogo tra due Kairos: stato e pulsante per fermarlo (visibile anche a schermo intero) -->
+<button type="button" class="dlg-chip" id="dlgChip" hidden></button>
+
 <main class="stage">
   <div class="bot-wrap" id="botWrap">
     <svg id="bot" viewBox="60 90 280 250" aria-label="Volto del robot">
@@ -98,6 +101,8 @@
             <path id="teeth" stroke="#fff" fill="none" stroke-linecap="round" opacity="0"/>
           </g>
         </g>
+        <!-- mani da cartone animato (guanti bianchi): disegnate da app.js, seguono il corpo -->
+        <g id="hands"></g>
       </g>
       <g id="fx"></g>
     </svg>
@@ -197,6 +202,23 @@
         <h3>Carattere</h3>
         <div class="persona-grid" id="personaGrid" role="group" aria-label="Carattere"></div>
         <label id="personaLabel">Istruzioni aggiuntive (facoltative) <textarea id="sPersona" rows="3"></textarea></label>
+      </section>
+      <section>
+        <h3>Mani e gesti</h3>
+        <label>Quanto gesticola
+          <select id="sGestures">
+            <option value="italiana">All'italiana · gesticola molto</option>
+            <option value="misurate">Misurate · qualche gesto</option>
+            <option value="spente">Spente · mani nascoste (solo a comando)</option>
+          </select>
+        </label>
+        <p class="hint">Prova a dire: "applaudi", "saluta", "pollice su", "conta fino a tre", "mani in alto", "fai il gesto italiano".</p>
+      </section>
+      <section>
+        <h3>Dialogo tra Kairos</h3>
+        <p class="hint">Metti due dispositivi con Kairos vicini, entrambi a schermo intero o con le mani libere. Tocca qui (o di' "parla con l'altro Kairos"):
+          lui chiama «collega robot», l'altro risponde e iniziano a filosofare sulla vita. Per fermarli di' "basta" o tocca il fumetto in alto.</p>
+        <button type="button" class="ghost" id="btnDialog">🤖💬🤖 Avvia un dialogo con un altro Kairos</button>
       </section>
       <section>
         <h3>Risposte e memoria</h3>
