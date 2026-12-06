@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '51', APP_DATE = '6 dicembre 2026', APP_NEWS = 'mani da cartone animato che gesticolano all\'italiana (applaude, saluta, conta…), dialogo filosofico tra due Kairos vicini, ricerca online più robusta';
+const APP_VERSION = '52', APP_DATE = '6 dicembre 2026', APP_NEWS = 'mani in 3D e in prospettiva, più grandi e vicine al volto: escono solo per dare enfasi all\'espressione del momento';
 
 /* ---------- storage ---------- */
 const store = {
@@ -35,7 +35,7 @@ const DEFAULT_PERSONA =
 const DEFAULTS = {
   preset: 'openai', kind: 'openai', base: PRESETS.openai.base, key: '', model: PRESETS.openai.model, temp: 0.8,
   name: 'Kairos', userName: '', persona: '', memory: true,   // userName: il nome dell'utente, chiesto al primo avvio
-  tts: true, hands: false, gestures: 'italiana',   // hands: conversazione a mani libere; gestures: quanto gesticola con le mani lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0, ttsLeadMs: null,
+  tts: true, hands: false, gestures: 'misurate',   // hands: conversazione a mani libere; gestures: quanto gesticola con le mani lang: 'it-IT', voice: '', rate: 1.05, pitch: 1.25, lipDelay: 0, ttsLeadMs: null,
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
@@ -68,6 +68,8 @@ if (S.caCap == 3000 && !store.get('kairos.caCapMig')) { S.caCap = DEFAULTS.caCap
 store.set('kairos.caCapMig', 1);
 // migrazione: nella v43 il richiamo dell'attenzione era acceso di default e finiva salvato nelle impostazioni: si spegne una volta
 if (!store.get('kairos.nudgeMig')) { if (S.nudge) { S.nudge = false; save(); } store.set('kairos.nudgeMig', 1); }
+// v52: le mani ora escono solo per dare enfasi: chi aveva il vecchio predefinito passa a "misurate"
+if (!store.get('kairos.gestMig')) { if (S.gestures === 'italiana') { S.gestures = 'misurate'; save(); } store.set('kairos.gestMig', 1); }
 
 /* ---------- server delle chiavi ----------
    Ogni chiamata dell'app passa da qui. Se per quel servizio l'utente non ha una sua chiave ma il server ce l'ha,

@@ -45,11 +45,12 @@ body.fs .fs-hint.show{opacity:1}
 /* "spegniti": il volto si abbassa finché non lo tocchi */
 .bot-wrap{transition:opacity 1.2s,filter 1.2s}
 body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
-/* ---------- mani (guanti da cartone animato) ---------- */
-.glove-h{fill:none;stroke:var(--glow);opacity:.45;stroke-linecap:round;stroke-linejoin:round;transition:stroke .5s}
-.glove-o{fill:none;stroke:#0d1330;stroke-linecap:round;stroke-linejoin:round}
-.glove-w{fill:#fbfcff;stroke:none}
+/* ---------- mani (guanti da cartone animato, in 3D) ---------- */
+#hands{filter:drop-shadow(0 6px 8px rgba(0,0,0,.45))}
+body.low-fx #hands{filter:none}
+.glove-body{fill:url(#gloveGrad);stroke:#0d1330;stroke-linejoin:round}
 .glove-f{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.glove-w.glove-f{stroke:#fbfcff}
+.glove-o{stroke:#0d1330}
+.glove-b{stroke:#dfe4ee}
+.glove-hi{stroke:#ffffff;opacity:.9}
 .glove-l{fill:none;stroke:#2a3150;stroke-linecap:round}
-.glove-c{fill:#fbfcff;stroke:#0d1330}
