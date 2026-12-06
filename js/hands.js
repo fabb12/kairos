@@ -22,7 +22,7 @@ const HS = 1.5;            // grandezza delle mani rispetto al volto
 const H_CAM = { x: 200, y: 222, f: 560 };   // punto di vista: centro del volto, a 560 unità davanti allo schermo
 const FIST = { c0: .8, c1: 1, c2: 1, c3: 1, c4: 1 };
 // posa di una mano (quella a destra dello schermo; la sinistra è specchiata). x, y: polso sullo schermo; z: verso di te;
-// yaw: gira la mano (0 palmo verso di te, ±180 dorso); pitch: + palmo verso l'alto, − dita verso di te; roll: inclinazione
+// yaw: gira la mano (0 palmo verso di te, ±180 dorso); pitch: + dita verso di te, − dita lontano da te; roll: inclinazione
 const HP = (o) => { const r = { x: 288, y: 318, z: 30, yaw: -18, pitch: 8, roll: 10, s: 1, sp: .3, c0: 0, c1: 0, c2: 0, c3: 0, op: 1, ...o }; if (r.c4 == null) r.c4 = r.c3; return r; };   // il mignolo segue l'anulare
 const H_HIDE = HP({ x: 300, y: 470, z: -60, pitch: 35, roll: 25, op: 0, c0: .3, c1: .3, c2: .3, c3: .3 });   // nascosta, sotto il volto
 const mirrorPose = (o) => (o ? { ...o, x: 400 - o.x, yaw: -o.yaw, roll: -o.roll } : o);
@@ -37,7 +37,9 @@ const HG = {
   apre:      { n: 2, dur: 1500, f: (p) => HP({ x: 298, y: 300 - Math.sin(p * Math.PI) * 8, z: 35, yaw: -30, pitch: 42, roll: 28, sp: .8 }) },
   borsa:     { n: 1, dur: 1600, m: /sarcastico|perplesso|scettico|arrabbiato|furioso|infastidito|stupito|sorpreso|confuso|sospettoso/,
                f: (p, t, g) => HP({ x: 282, y: 316 + sw2(t, g.fast ? 17 : 12) * 6, z: 55, yaw: -12, pitch: -8 + sw2(t, g.fast ? 17 : 12) * 16, roll: -4, sp: -1, c0: .15, c1: .28, c2: .22, c3: .3 }) },
-  punta:     { n: 1, dur: 1100, f: (p) => HP({ x: 262, y: 306, z: 70 + 30 * Math.sin(Math.min(1, p * 2.5) * Math.PI), yaw: -20, pitch: -62, roll: 5, sp: 0, ...FIST, c1: 0 }) },
+  // indica TE: l'indice va dritto verso chi guarda (in prospettiva si accorcia e la punta si ingrandisce), con una spinta in avanti
+  punta:     { n: 1, dur: 1500, f: (p) => { const j = Math.min(1, p * 4), z = 110 + 80 * Math.sin(j * Math.PI / 2) - (p > .25 && p < .6 ? 14 * Math.sin((p - .25) / .35 * Math.PI) : 0);
+               return HP({ x: 240, y: 282, z, yaw: -18, pitch: 65, roll: 4, sp: 0, ...FIST, c0: .55, c1: 0 }); } },
   ditino:    { n: 1, dur: 1400, m: /scettico|serio|sarcastico|malizioso|infastidito|determinato/, f: (p, t) => HP({ x: 274, y: 258, z: 45, yaw: -15, pitch: -5, roll: sw2(t, 15) * 20, sp: 0, ...FIST, c1: 0 }) },
   pollice:   { n: 1, dur: 1400, m: /felice|entusiasta|orgoglioso|compiaciuto|divertito|euforico/, f: (p) => HP({ x: 270, y: 296 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 45, yaw: -25, pitch: 0, roll: 75, ...FIST, c0: 0 }) },
   chef:      { n: 1, dur: 1800, m: /felice|innamorato|entusiasta|compiaciuto|euforico/, f: (p) => p < .45 ? HP({ x: 222, y: 276, z: 85, yaw: -20, pitch: -25, roll: -10, sp: -1, c0: .15, c1: .3, c2: .25, c3: .3 })
@@ -107,6 +109,7 @@ const HAND_RX = [
   ['applauso', "applaudi|applaudire|batti (?:le )?mani|battere le mani|(?:fai |fammi )?(?:un )?applauso|clap"],
   ['ciao', "saluta(?:mi)?(?: con la mano)?\\b|fai ciao|fammi ciao|salutami"],
   ['giu', "pollice (?:in |all')?gi[uù]|pollice verso|dislike|bocciat[oa] con la mano"],
+  ['punta', "indicami|puntami(?: il dito)?|indica (?:me|verso di me)|punta(?: il dito)? (?:verso di me|contro di me|su di me)"],
   ['pollice', "pollice (?:in )?su|fai (?:il )?pollice|like"],
   ['ok', "fai (?:il |un )?(?:segno (?:dell')?)?ok(?:ay)?\\b|ok con (?:la mano|le dita)"],
   ['vittoria', "(?:fai |fammi )?(?:la )?v (?:di|della) vittoria|(?:fai |fammi )?il segno (?:della pace|di pace|della vittoria)|fai (?:la )?pace con le dita"],
@@ -184,6 +187,9 @@ function handPlan(text, emo, W, words, add, t) {
   const mm = /mamma mia|ti prego|per carit[aà]|santo cielo/.exec(low);
   if (mm) H(W.find(x => mm[0].startsWith(x.w))?.t ?? 0, 'preghiera', .75);
   if (/(?:ho|mi [eè] venuta) un'idea/.test(low)) H(0, 'idea', .7);
+  // quando si rivolge proprio a te ("tocca a te", "proprio tu"): ti indica, con il dito puntato verso di te
+  const pt = /\b(proprio tu|proprio te|tocca a te|dico a te|parlo (?:proprio )?con te|sei tu|anche tu|e tu\?)/.exec(low);
+  if (pt) H(W.find(x => pt[1].split(' ').pop().startsWith(x.w))?.t ?? 0, 'punta', .7);
   // elenchi: conta sulle dita solo se ci sono almeno due voci ("primo… secondo…")
   const list = W.filter(x => /^(primo|prima|secondo|seconda|terzo|terza|quarto|quarta)$/.test(x.w));
   if (list.length >= 2) list.slice(0, 4).forEach((x, n) => { if (used < 4) { add(x.t - 100, 'H', 900, 1, undefined, { hk: 'conta', n: n + 1 }); used++; lastAt = x.t; } });
@@ -234,7 +240,9 @@ function handsInit() {
       // ogni parte: sagoma grigia con il contorno, sopra la parte illuminata bianca spostata verso la luce
       parts[name] = name === 'palm' || name === 'cuff'
         ? { g: pg, body: mk2(pg, 'glove-body'), hi: mk2(pg, 'glove-hi'), line: mk2(pg, 'glove-l') }
-        : { g: pg, out: mk2(pg, 'glove-o glove-f'), base: mk2(pg, 'glove-b glove-f'), hi: mk2(pg, 'glove-w glove-f') };
+        : (() => { const f = { g: pg, out: [], base: [], hi: [] };   // una falange per tratto: prima tutti i contorni, poi i pieni
+            for (const [key, cls] of [['out', 'glove-o glove-f'], ['base', 'glove-b glove-f'], ['hi', 'glove-w glove-f']]) for (let j = 0; j < 3; j++) f[key].push(mk2(pg, cls));
+            return f; })();
     }
     h.el = { g: grp, parts };
     const r = k ? H_HIDE : mirrorPose(H_HIDE);
@@ -307,15 +315,20 @@ function drawHand(k, p) {
       A(P.line, 'd', it.line); if (it.line) A(P.line, 'stroke-width', P2(1.7 * sc * pc[3]));
       continue;
     }
-    // dito come un tubo dalla punta tonda: contorno nero, ombra grigia, parte illuminata bianca spostata verso la luce
-    const q = it.pts.reduce((s, v) => s + v[3], 0) / it.pts.length, w = it.w * sc * q;
-    const d = 'M' + it.pts.map(v => P2(v[0]) + ' ' + P2(v[1])).join(' L');
-    const dh = 'M' + it.pts.map(v => P2(v[0] - w * .12) + ' ' + P2(v[1] - w * .1)).join(' L');
-    A(P.out, 'd', d); A(P.out, 'stroke-width', P2(w + 2 * o));
-    A(P.base, 'd', d); A(P.base, 'stroke-width', P2(w));
-    A(P.hi, 'd', dh); A(P.hi, 'stroke-width', P2(w * .74));
+    // dito come un tubo dalla punta tonda, una falange alla volta (ognuna con la sua prospettiva: verso di te si ingrossa):
+    // contorno nero, ombra grigia, parte illuminata bianca spostata verso la luce
+    for (let j = 0; j < 3; j++) {
+      const a = it.pts[j], b = it.pts[j + 1];
+      if (!b) { A(P.out[j], 'd', ''); A(P.base[j], 'd', ''); A(P.hi[j], 'd', ''); continue; }
+      const w = it.w * sc * (j ? (a[3] + b[3]) / 2 : b[3]) * (1 - j * .03), seg = (dx, dy) => `M${P2(a[0] + dx)} ${P2(a[1] + dy)} L${P2(b[0] + dx)} ${P2(b[1] + dy)}`;
+      A(P.out[j], 'd', seg(0, 0)); A(P.out[j], 'stroke-width', P2(w + 2 * o));
+      A(P.base[j], 'd', seg(0, 0)); A(P.base[j], 'stroke-width', P2(w));
+      A(P.hi[j], 'd', seg(-w * .12, -w * .1)); A(P.hi[j], 'stroke-width', P2(w * .74));
+    }
   }
 }
+// rigidità delle molle per ogni grandezza: il polso guida, la rotazione segue, le dita si chiudono a cascata (pollice e indice prima, mignolo per ultimo)
+const H_SPRING = { x: .2, y: .2, z: .17, yaw: .13, pitch: .13, roll: .14, s: .22, sp: .16, c0: .2, c1: .22, c2: .18, c3: .15, c4: .12, op: .25 };
 function handsTick(now, t, dt, s60) {
   if (!hand[0].el) return;
   const tgt = [0, 1].map(k => (k ? { ...H_HIDE } : mirrorPose(H_HIDE)));
@@ -327,7 +340,10 @@ function handsTick(now, t, dt, s60) {
     if (now >= g.end) { hgs.splice(i, 1); continue; }
     if (now < g.t0) continue;
     const G = HG[g.kind], p = (now - g.t0) / g.dur, env = Math.min(1, (now - g.t0) / 200, (g.end - now) / 280) * g.amp;
-    const pose = G.f(Math.min(1, p), t, g);
+    const pose = { ...G.f(Math.min(1, p), t, g) };
+    // arrivo con un piccolo rimbalzo di grandezza, e una mano viva che non sta mai perfettamente ferma
+    const age = (now - g.t0) / 1000, pop = age < .45 ? Math.sin(age / .45 * Math.PI) * .07 : 0;
+    pose.s *= 1 + pop; pose.x += Math.sin(t * 1.7 + g.t0) * 1.6; pose.y += Math.sin(t * 1.25 + g.t0 * .7) * 2.2; pose.roll += Math.sin(t * 1.1 + g.t0) * 2.5;
     for (const k of [0, 1]) {
       if (g.side !== 2 && g.side !== k) continue;
       const ps = k ? pose : mirrorPose(pose);
@@ -342,7 +358,7 @@ function handsTick(now, t, dt, s60) {
   const steps = Math.max(1, Math.ceil(s60 / 1.25)), hh = s60 / steps, damp = Math.pow(.66, hh);
   for (const k of [0, 1]) {
     const h = hand[k];
-    for (let st = 0; st < steps; st++) for (const key of HK) { const sk = key === 'yaw' || key === 'pitch' || key === 'roll' ? .15 : .2; h.vel[key] = h.vel[key] * damp + (tgt[k][key] - h.cur[key]) * sk * hh; h.cur[key] += h.vel[key] * hh; }
+    for (let st = 0; st < steps; st++) for (const key of HK) { const sk = H_SPRING[key]; h.vel[key] = h.vel[key] * damp + (tgt[k][key] - h.cur[key]) * sk * hh; h.cur[key] += h.vel[key] * hh; }
     drawHand(k, h.cur);
   }
 }
