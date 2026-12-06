@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '48', APP_DATE = '6 dicembre 2026', APP_NEWS = 'dice l\'ora solo se gliela chiedi e usa il tuo nome solo ogni tanto';
+const APP_VERSION = '49', APP_DATE = '6 dicembre 2026', APP_NEWS = 'se il microfono resta acceso ma non sente nulla te lo dice ("non sento, prova a ripetere") e lo riavvia';
 
 /* ---------- storage ---------- */
 const store = {
@@ -43,6 +43,7 @@ const DEFAULTS = {
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
   bargeIn: !/iP(hone|ad|od)/.test(navigator.userAgent), bargeSens: 'media', debug: false,
+  micQuiet: 60,   // in conversazione, secondi di silenzio dopo cui dice "non sento, prova a ripetere" (0 = mai)
   tlEvery: 5, tlCam: 'environment', tlMax: 48,   // osservazione a intervalli: minuti tra una foto e l'altra, fotocamera, foto conservate
   camMode: 'auto',  // fotocamera per "cosa vedi?": auto = posteriore, frontale solo quando riguarda l'utente (emozioni, aspetto…)
   auddKey: '', musicSecs: 8,  // riconoscimento della musica con AudD: chiave e secondi di ascolto
@@ -1150,6 +1151,7 @@ function activity() {
 }
 setInterval(() => {
   const nowMs = Date.now();
+  micWatch(nowMs);
   // in conversazione continua: dopo 5 minuti senza sentire nessuno si appisola (un tocco o un movimento lo risveglia)
   if (listening && !heard.trim() && nowMs - mic.lastSpeech > 300000) { abortListening(); sleeping = true; setMood('assonnato', { temp: 1e9 }); return; }
   if (busy || talking || listening || reacting) { lastActivity = nowMs; return; }
@@ -2365,13 +2367,14 @@ function speakSegments(segs, opts = {}) {
      rumore di fondo adattivo capisce quando la TUA voce si è fermata anche se la stanza non è in silenzio */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let rec = null, listening = false, heard = '', heardConf = 0, reacting = false;
-const mic = { want: false, gen: 0, silence: 0, wd: 0, cap: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now() };
+const mic = { want: false, gen: 0, silence: 0, wd: 0, cap: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now(),
+  sess: null, endAt: 0, dead: 0, unclear: 0, quietN: 0, saidAt: 0 };   // salute del microfono: vedi micHealth e micWatch
 const micBtn = $('btnMic'), input = $('input');
 const convMode = () => !!SR && (S.hands || isFs());
 function cleanupRec() {
   clearTimeout(mic.silence); clearTimeout(mic.wd); clearTimeout(mic.cap);
   vadClose();
-  listening = false; rec = null; micBtn.classList.remove('on');
+  listening = false; rec = null; micBtn.classList.remove('on'); mic.endAt = Date.now();
   if (phase === 'listening') setPhase('idle');
 }
 function abortListening() {
@@ -2392,6 +2395,7 @@ function startListening() {
   try { r = new SR(); } catch { return false; }
   rec = r; r.lang = S.lang || 'it-IT'; r.interimResults = true; r.continuous = false; r.maxAlternatives = 1;
   heard = ''; heardConf = 0; mic.lastErr = '';
+  const sess = mic.sess = { t0: Date.now(), audio: false, speech: false };   // il browser riceve audio? sente una voce?
   dbg('mic', 'ascolto avviato');
   listening = true; micBtn.classList.add('on'); setPhase('listening');
   setMood('ascolto', { temp: 1e9 }); youSaid.textContent = 'Ti ascolto…';
@@ -2415,8 +2419,9 @@ function startListening() {
   };
   guard(5000);   // se non parte entro 5 s, lo chiudiamo e riproviamo
   r.onstart = () => { if (alive()) { mic.errs = 0; guard(15000); vadOpen(gen); } };
-  r.onsoundstart = () => { if (alive()) micLvl.v = Math.max(micLvl.v, .35); };
-  r.onspeechstart = () => { if (alive()) { micLvl.v = Math.max(micLvl.v, .6); activity(); } };
+  r.onaudiostart = () => { if (alive()) sess.audio = true; };
+  r.onsoundstart = () => { if (alive()) { sess.audio = true; micLvl.v = Math.max(micLvl.v, .35); } };
+  r.onspeechstart = () => { if (alive()) { sess.audio = sess.speech = true; micLvl.v = Math.max(micLvl.v, .6); activity(); } };
   r.onresult = (e) => {
     if (!alive()) return;
     let txt = '', conf = 1, fin = false;
@@ -2540,6 +2545,7 @@ function ended() {
 // quello che è stato sentito va al modello solo se è un discorso vero: niente rumore, intercalari o eco
 function voiceInput(txt, conf, err) {
   const why = txt ? speechCheck(txt, conf) : '';
+  micHealth(txt, !!txt && !why, err);
   if (txt && !why) { dbg('stt', 'trascrizione', { txt, conf: +(conf || 0).toFixed(2) }); send(txt); return; }
   if (txt) dbg('stt', 'scartata: ' + why, txt);
   else if (err && err !== 'aborted') dbg('stt', 'nessuna parola', err);
@@ -2553,9 +2559,90 @@ function scheduleRelisten(err = '') {
   // dopo aver parlato, senza barge-in, aspettiamo che la coda della voce (e il suo eco) si spenga
   const delay = err === 'network' || err === 'audio-capture' || err === 'start' ? Math.min(10000, 800 * 2 ** Math.min(mic.errs, 4))
     : err === 'aborted' ? 500 : err === 'spoke' ? (S.bargeIn ? 150 : 450) : 120;
+  // il microfono si chiude subito senza sentire nulla: non lo riapriamo a raffica (sul telefono ogni volta suona)
+  const wait = mic.dead >= 3 ? Math.max(delay, Math.min(5000, 400 * 2 ** Math.min(mic.dead - 2, 4))) : delay;
   mic.restart = setTimeout(() => {
     if (mic.want && convMode() && !busy && !talking && !reacting && !listening && !sleeping && !act.kind && !document.hidden) startListening();
-  }, delay);
+  }, wait);
+}
+
+/* ---------- microfono acceso che non sente niente ----------
+   In conversazione il riconoscimento ripartiva all'infinito anche quando il microfono non riceveva nulla
+   (occupato da un'altra app, cuffie Bluetooth staccate, permesso revocato, servizio del browser bloccato):
+   sembrava in ascolto ma era sordo. Ora, a ogni ascolto finito senza parole:
+   - microfono guasto: se il browser non riceve audio e chiude subito (o dà errori) più volte di fila, lo dice,
+     spegne il rilevatore di voce (un secondo ascolto del microfono può renderlo sordo) e riprova con pause
+     crescenti; se continua, smette di ascoltare e chiede di toccare il microfono;
+   - voce sentita ma nessuna parola capita, due volte di fila → "non ho capito bene, puoi ripetere?";
+   - silenzio lungo (S.micQuiet secondi, poi il doppio, poi il triplo, al massimo 3 volte) → "non sento nulla,
+     se mi stai parlando prova a ripetere". Dopo 5 minuti di silenzio si appisola, come prima;
+   - sorveglianza: se l'ascolto resta aperto troppo a lungo o dovrebbe ripartire e non riparte, lo riavvia. */
+const MIC_LINES = {
+  quiet: [['perplesso', 'Non sento nulla. Se mi stai parlando, prova a ripetere.'], ['curioso', 'Ci sei? Non ti sento: prova a ripetere, magari più vicino al telefono.'],
+    ['perplesso', 'Qui è tutto silenzio. Se hai detto qualcosa, ripetilo pure.']],
+  unclear: [['perplesso', 'Ti sento, ma non capisco le parole. Prova a ripetere un po\' più vicino.'], ['confuso', 'Non ho capito bene, puoi ripetere?']],
+  dead: [['preoccupato', 'Il microfono non sembra funzionare: provo a riavviarlo.']],
+  off: [['deluso', 'Non riesco a sentirti, il microfono non risponde. Tocca il microfono per riprovare.']]
+};
+const MIC_FORMAL = {
+  quiet: [['sereno', 'Non sento nulla. Se mi sta parlando, provi a ripetere.']], unclear: [['perplesso', 'Mi scusi, non ho capito. Può ripetere?']],
+  dead: [['serio', 'Il microfono non sembra funzionare: provo a riavviarlo.']], off: [['serio', 'Non riesco a sentirla, il microfono non risponde. Tocchi il microfono per riprovare.']]
+};
+function micSay(kind) {
+  const [emo, line] = pick((S.personality === 'professionale' ? MIC_FORMAL : MIC_LINES)[kind]);
+  mic.saidAt = Date.now();
+  dbg('mic', 'avviso: ' + kind, line);
+  react(emo, line, 3500);
+}
+function micFree() {
+  if (busy || talking || reacting || act.kind || sleeping || offMode || sleepCmd || document.hidden) return false;
+  if (document.querySelector('.drawer.open')) return false;
+  try { if (clock.beep) return false; } catch {}
+  return true;
+}
+// bilancio di un ascolto appena finito (ok = è arrivata una frase vera)
+function micHealth(txt, ok, err) {
+  const s = mic.sess, now = Date.now(); mic.sess = null;
+  if (!s) return;
+  if (ok) { mic.dead = mic.unclear = mic.quietN = 0; return; }
+  if (err === 'aborted' || err === 'not-allowed' || err === 'service-not-allowed') return;
+  const dur = now - s.t0;
+  // ascolto "morto": nessun audio arrivato e chiuso quasi subito (o per un errore del microfono / della rete)
+  if (!s.audio && (dur < 1500 || err === 'audio-capture' || err === 'network' || err === 'start')) mic.dead++;
+  else mic.dead = 0;
+  if (s.speech && !txt) mic.unclear++;
+  if (!mic.want || !convMode()) return;
+  if (mic.dead >= 10) {
+    warn('mic', 'il microfono non riceve audio: smetto di ascoltare', { err, ascolti_vuoti: mic.dead });
+    mic.dead = 0; mic.want = false;
+    toast('Il microfono non risponde: controlla il permesso o se un\'altra app lo sta usando, poi toccalo per riprovare.');
+    if (micFree()) micSay('off');
+    return;
+  }
+  if (mic.dead === 6) {
+    warn('mic', 'il microfono non riceve audio: lo riavvio', { err });
+    if (vad.used && !vad.broken) { vad.broken = true; vadClose(); }   // due ascolti insieme possono rendere sordo il riconoscimento
+    bargeDisarm('microfono da riavviare');
+    if (micFree()) micSay('dead');
+    return;
+  }
+  if (mic.unclear >= 2 && now - mic.saidAt > 20000 && micFree()) { mic.unclear = 0; micSay('unclear'); }
+}
+// controllo periodico (ogni 3 s): ascolto bloccato, ascolto che non riparte, silenzio lungo
+function micWatch(now) {
+  if (!mic.want || !convMode() || sleeping || document.hidden) return;
+  if (listening && mic.sess && now - mic.sess.t0 > 45000) {
+    warn('mic', 'ascolto aperto da troppo senza risultato: lo riavvio');
+    abortListening(); scheduleRelisten('aborted'); return;
+  }
+  if (!listening && micFree() && now - mic.endAt > 12000) {
+    dbg('mic', "doveva riascoltare ma non è ripartito: riavvio l'ascolto");
+    startListening(); return;
+  }
+  if (mic.lastSpeech > mic.saidAt) mic.quietN = 0;   // ha parlato (o ha appena risposto) dall'ultimo avviso
+  const q = +S.micQuiet || 0;
+  if (!q || mic.quietN >= 3 || mic.dead >= 3 || !micFree()) return;   // microfono guasto: lo dice micHealth
+  if (now - Math.max(mic.lastSpeech, mic.saidAt) > q * 1000 * (mic.quietN + 1)) { mic.quietN++; micSay('quiet'); }
 }
 // avvio/arresto deciso dall'utente
 function toggleListening() {
@@ -5491,7 +5578,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
