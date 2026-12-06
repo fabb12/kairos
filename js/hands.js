@@ -221,16 +221,17 @@ function drawHand(k, p) {
   // pollice: di lato; quando le dita si chiudono a punta (mano a borsa) sale verso le altre punte
   const thAng = inw * (60 + 14 * Math.max(0, sp) - 46 * Math.max(0, -sp)) * D;
   const fd = [
-    finger(inw * 13, -13, thAng, 21, clamp(p.c0, 0, 1)),
-    finger(inw * 9.5, -32, inw * (14 * sp) * D, 24, clamp(p.c1, 0, 1)),
-    finger(0, -34, 0, 27, clamp(p.c2, 0, 1)),
-    finger(-inw * 9.5, -31, -inw * (14 * sp) * D, 23, clamp(p.c3, 0, 1))
+    finger(inw * 14.5, -13, thAng, 19.5, clamp(p.c0, 0, 1)),
+    finger(inw * 11, -32, inw * (14 * sp) * D, 22, clamp(p.c1, 0, 1)),
+    finger(0, -34, 0, 24.5, clamp(p.c2, 0, 1)),
+    finger(-inw * 11, -31, -inw * (14 * sp) * D, 21, clamp(p.c3, 0, 1))
   ];
   const all = fd.join('');
   // palmo (ellisse) e polsino
   const ell = (cx, cy, rx, ry) => { const K = .5523; return `M${pt(cx - rx, cy)} C${pt(cx - rx, cy - ry * K)} ${pt(cx - rx * K, cy - ry)} ${pt(cx, cy - ry)} C${pt(cx + rx * K, cy - ry)} ${pt(cx + rx, cy - ry * K)} ${pt(cx + rx, cy)} C${pt(cx + rx, cy + ry * K)} ${pt(cx + rx * K, cy + ry)} ${pt(cx, cy + ry)} C${pt(cx - rx * K, cy + ry)} ${pt(cx - rx, cy + ry * K)} ${pt(cx - rx, cy)}Z`; };
-  const palm = ell(0, -20, 17.5, 17);
-  const o = 2.6 * s, fw = 11.5 * s, halo = 4.5 * s;
+  const palm = ell(0, -20, 20, 18.5);   // palmo paffuto
+  const o = 2.6 * s, fw = 14.5 * s,   // dita cicciotte
+    halo = 4.5 * s;
   A(E2.haloF, 'd', all); A(E2.haloF, 'stroke-width', P2(fw + 2 * (o + halo)));
   A(E2.haloP, 'd', palm); A(E2.haloP, 'stroke-width', P2(2 * (o + halo)));
   A(E2.outF, 'd', all); A(E2.outF, 'stroke-width', P2(fw + 2 * o));
@@ -242,11 +243,11 @@ function drawHand(k, p) {
     A(E2.fo[i], 'd', fd[i]); A(E2.fo[i], 'stroke-width', P2(fw + 1.7 * s));
     A(E2.fw[i], 'd', fd[i]); A(E2.fw[i], 'stroke-width', P2(fw));
   }
-  A(E2.cuff, 'd', ell(0, 1, 19.5, 7.8)); A(E2.cuff, 'stroke-width', P2(o * .9));
+  A(E2.cuff, 'd', ell(0, 1, 21.5, 8.6)); A(E2.cuff, 'stroke-width', P2(o * .9));
   // dorso: le tre cuciture dei guanti dei cartoni; palmo: una piega leggera
   const bk = clamp(p.bk, 0, 1);
   const lines = bk > .5
-    ? `M${pt(inw * 6.5, -31)} L${pt(inw * 5, -14)} M${pt(0, -32)} L${pt(0, -13)} M${pt(-inw * 6.5, -31)} L${pt(-inw * 5, -14)}`
+    ? `M${pt(inw * 7.5, -31)} L${pt(inw * 6, -14)} M${pt(0, -32)} L${pt(0, -13)} M${pt(-inw * 7.5, -31)} L${pt(-inw * 6, -14)}`
     : `M${pt(-inw * 11, -10)} Q${pt(inw * 2, -16)} ${pt(inw * 7, -29)}`;
   A(E2.lines, 'd', lines); A(E2.lines, 'stroke-width', P2(2.2 * s));
   A(E2.lines, 'opacity', n1(bk > .5 ? (bk - .5) * 2 * .85 : (.5 - bk) * 2 * .4));
