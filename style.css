@@ -249,14 +249,13 @@ body.fs .tl-badge{top:calc(10px + var(--safe-t));opacity:.75}
 #nudgeBox[hidden],#bargeBox[hidden],#installBox[hidden]{display:none}
 
 /* ---------- mani (guanti da cartone animato) ---------- */
-#hands{filter:drop-shadow(0 0 5px var(--glow))}
-.glove-o{fill:none;stroke:var(--glow);stroke-linecap:round;stroke-linejoin:round;transition:stroke .5s}
-.glove-w{fill:#f7f9ff;stroke:none}
+.glove-h{fill:none;stroke:var(--glow);opacity:.45;stroke-linecap:round;stroke-linejoin:round;transition:stroke .5s}
+.glove-o{fill:none;stroke:#0d1330;stroke-linecap:round;stroke-linejoin:round}
+.glove-w{fill:#fbfcff;stroke:none}
 .glove-f{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.glove-w.glove-f{stroke:#f7f9ff}
-.glove-l{fill:none;stroke:#26304f;stroke-linecap:round}
-.glove-c{fill:#f7f9ff;stroke:var(--glow);transition:stroke .5s}
-body.low-fx #hands{filter:none}
+.glove-w.glove-f{stroke:#fbfcff}
+.glove-l{fill:none;stroke:#2a3150;stroke-linecap:round}
+.glove-c{fill:#fbfcff;stroke:#0d1330}
 
 /* ---------- dialogo tra Kairos ---------- */
 .dlg-chip{position:fixed;top:calc(env(safe-area-inset-top,0px) + 62px);left:50%;transform:translateX(-50%);z-index:30;

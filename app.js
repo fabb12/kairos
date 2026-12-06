@@ -1355,7 +1355,7 @@ function render(now) {
    Ogni mano è descritta da pochi numeri (posizione del polso, rotazione, scala, apertura e piegatura di ogni dito,
    palmo o dorso) che seguono delle molle: i gesti si fondono uno nell'altro senza scatti. */
 const HK = ['x', 'y', 'r', 's', 'sp', 'c0', 'c1', 'c2', 'c3', 'bk', 'op'];
-const H_REST = { x: 308, y: 352, r: 16, s: .92, sp: .25, c0: .35, c1: .3, c2: .35, c3: .42, bk: 0, op: 1 };
+const H_REST = { x: 306, y: 356, r: 16, s: .92, sp: .25, c0: .35, c1: .3, c2: .35, c3: .42, bk: 0, op: 1 };
 const FIST = { c0: .85, c1: 1, c2: 1, c3: 1 };
 const hand = [{}, {}].map(() => ({ cur: {}, vel: {}, el: null }));
 const hgs = [];   // gesti delle mani in corso
@@ -1374,12 +1374,12 @@ const HG = {
   pollice:   { n: 1, dur: 1300, f: (p, t) => HP({ x: 286, y: 284 - Math.sin(Math.min(1, p * 3) * Math.PI) * 10, r: 58, ...FIST, c0: 0 }) },
   chef:      { n: 1, dur: 1700, f: (p) => p < .45 ? HP({ x: 224, y: 268, r: -18, s: .9, sp: -1, c0: .1, c1: .1, c2: .1, c3: .1 })
                                                  : HP({ x: 300, y: 226, r: 26, sp: 1, s: 1.05 }) },
-  applauso:  { n: 2, dur: 2600, f: (p, t, g) => { const o = Math.abs(Math.sin(t * Math.PI * (g.slow ? 1.4 : 3.4))); g.open = o; return HP({ x: 214 + o * 40, y: 300, r: -28 + o * 10, sp: .1 }); } },
+  applauso:  { n: 2, dur: 2600, f: (p, t, g) => { const o = Math.abs(Math.sin(t * Math.PI * (g.slow ? 1.4 : 3.4))); g.open = o; return HP({ x: 219 + o * 40, y: 304, r: -28 + o * 10, sp: .1 }); } },
   ciao:      { n: 1, dur: 2000, f: (p, t) => HP({ x: 302, y: 206, r: Math.sin(t * 11) * 24, sp: .6 }) },
   boh:       { n: 2, dur: 1500, f: (p) => HP({ x: 312, y: 286 - Math.sin(p * Math.PI) * 12, r: 58, sp: .6 }) },
   grande:    { n: 2, dur: 1500, f: (p) => HP({ x: 318 + p * 14, y: 236, r: 38, sp: 1 }) },
   poco:      { n: 1, dur: 1300, f: (p, t) => HP({ x: 262, y: 280, r: -12, sp: -.2, c0: .15 + Math.sin(t * 9) * .1, c1: .35, c2: 1, c3: 1 }) },
-  mento:     { n: 1, dur: 2200, f: (p, t) => HP({ x: 238, y: 322, r: -30, s: .9, sp: .1, c0: .5, c1: .25 + Math.max(0, Math.sin(t * 7)) * .3, c2: .85, c3: .9 }) },
+  mento:     { n: 1, dur: 2200, f: (p, t) => HP({ x: 240, y: 338, r: -30, s: .9, sp: .1, c0: .5, c1: .25 + Math.max(0, Math.sin(t * 7)) * .3, c2: .85, c3: .9 }) },
   facepalm:  { n: 1, dur: 2000, f: (p) => HP({ x: 206, y: 256, r: -12, s: 1.22, sp: .22, bk: 1 }) },
   occhi:     { n: 2, dur: 2200, f: (p) => HP({ x: 252, y: 266, r: -6, s: 1.08, sp: p > .4 && p < .7 ? .9 : .05, bk: 1 }) },
   guance:    { n: 2, dur: 1800, f: (p) => HP({ x: 292, y: 302, r: -24, sp: .2 }) },
@@ -1520,13 +1520,23 @@ function handPlan(text, emo, W, words, add, t) {
   if (W.length > 14 && used < 2) { const x = W[W.length * .6 | 0]; if (x) H(x.t, Math.random() < .5 ? 'spiega' : 'borsa', .45); }
 }
 
-/* disegno: per ogni mano 6 elementi SVG (contorni sotto, bianco sopra, cuciture, polsino) creati una volta sola */
+/* disegno, come nei cartoni animati: un alone neon fuori, un contorno scuro netto, il bianco del guanto e una linea
+   sottile tra un dito e l'altro (le dita sono ritagliate fuori dal palmo, così non si vedono segni dentro la mano) */
+const HS = 1.2;   // grandezza delle mani rispetto al volto
+const FING_ORDER = [3, 2, 1, 0];   // anulare, medio, indice, pollice: quelli dopo stanno davanti
 function handsInit() {
-  const g = $('hands'); if (!g) return;
+  const g = $('hands'), defs = document.querySelector('#bot defs'); if (!g || !defs) return;
   hand.forEach((h, k) => {
+    const cp = document.createElementNS(SVGNS, 'clipPath'); cp.id = 'hclip' + k;
+    const cpp = document.createElementNS(SVGNS, 'path'); cpp.setAttribute('clip-rule', 'evenodd'); cp.appendChild(cpp); defs.appendChild(cp);
     const grp = document.createElementNS(SVGNS, 'g'); g.appendChild(grp);
-    const mk2 = (cls) => { const n = document.createElementNS(SVGNS, 'path'); n.setAttribute('class', cls); grp.appendChild(n); return n; };
-    h.el = { g: grp, palmO: mk2('glove-o'), fingO: mk2('glove-o glove-f'), palmW: mk2('glove-w'), fingW: mk2('glove-w glove-f'), lines: mk2('glove-l'), cuff: mk2('glove-c') };
+    const mk2 = (cls, parent = grp) => { const n = document.createElementNS(SVGNS, 'path'); n.setAttribute('class', cls); parent.appendChild(n); return n; };
+    const el2 = { g: grp, clip: cpp, haloF: mk2('glove-h glove-f'), haloP: mk2('glove-h'), outF: mk2('glove-o glove-f'), outP: mk2('glove-o'), palmW: mk2('glove-w') };
+    const fg = document.createElementNS(SVGNS, 'g'); fg.setAttribute('clip-path', `url(#hclip${k})`); grp.appendChild(fg);
+    el2.fo = []; el2.fw = [];
+    for (const i of FING_ORDER) { el2.fo[i] = mk2('glove-o glove-f', fg); el2.fw[i] = mk2('glove-w glove-f', fg); }
+    el2.lines = mk2('glove-l'); el2.cuff = mk2('glove-c');
+    h.el = el2;
     const r = k ? H_REST : mirrorPose(H_REST);
     for (const key of HK) { h.cur[key] = r[key]; h.vel[key] = 0; }
     h.cur.op = 0;
@@ -1537,37 +1547,47 @@ function drawHand(k, p) {
   const h = hand[k], E2 = h.el; if (!E2) return;
   if (p.op < .02) { A(E2.g, 'opacity', 0); return; }
   A(E2.g, 'opacity', n1(Math.min(1, p.op)));
-  const side = k ? 1 : -1, inw = -side, s = p.s, a = p.r * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
+  const side = k ? 1 : -1, inw = -side, s = p.s * HS, a = p.r * Math.PI / 180, ca = Math.cos(a), sa = Math.sin(a);
   const W = (lx, ly) => [p.x + s * (lx * ca - ly * sa), p.y + s * (lx * sa + ly * ca)];
   const pt = (lx, ly) => { const q = W(lx, ly); return P2(q[0]) + ' ' + P2(q[1]); };
-  // dita: base, nocca e punta; piegandosi la punta torna verso il palmo (vista di fronte)
+  // dita: base (dentro il palmo), nocca e punta; piegandosi la punta torna verso il palmo (vista di fronte)
   const finger = (bx, by, ang, L, c) => {
     const dx = Math.sin(ang), dy = -Math.cos(ang), l1 = L * .56 * (1 - .32 * c), mx = bx + dx * l1, my = by + dy * l1, l2 = L * .44 * (1 - 2 * c);
-    return `M${pt(bx, by)} L${pt(mx, my)} L${pt(mx + dx * l2, my + dy * l2)}`;
+    return `M${pt(bx - dx * 6, by - dy * 6)} L${pt(mx, my)} L${pt(mx + dx * l2, my + dy * l2)}`;
   };
   const sp = p.sp, D = Math.PI / 180;
-  let fd = '';
-  fd += finger(inw * 9.5, -32, inw * (14 * sp) * D, 24, clamp(p.c1, 0, 1));
-  fd += finger(0, -34, 0, 27, clamp(p.c2, 0, 1));
-  fd += finger(-inw * 9.5, -31, -inw * (14 * sp) * D, 23, clamp(p.c3, 0, 1));
   // pollice: di lato; quando le dita si chiudono a punta (mano a borsa) sale verso le altre punte
   const thAng = inw * (60 + 14 * Math.max(0, sp) - 46 * Math.max(0, -sp)) * D;
-  fd += finger(inw * 13, -13, thAng, 21, clamp(p.c0, 0, 1));
+  const fd = [
+    finger(inw * 13, -13, thAng, 21, clamp(p.c0, 0, 1)),
+    finger(inw * 9.5, -32, inw * (14 * sp) * D, 24, clamp(p.c1, 0, 1)),
+    finger(0, -34, 0, 27, clamp(p.c2, 0, 1)),
+    finger(-inw * 9.5, -31, -inw * (14 * sp) * D, 23, clamp(p.c3, 0, 1))
+  ];
+  const all = fd.join('');
   // palmo (ellisse) e polsino
   const ell = (cx, cy, rx, ry) => { const K = .5523; return `M${pt(cx - rx, cy)} C${pt(cx - rx, cy - ry * K)} ${pt(cx - rx * K, cy - ry)} ${pt(cx, cy - ry)} C${pt(cx + rx * K, cy - ry)} ${pt(cx + rx, cy - ry * K)} ${pt(cx + rx, cy)} C${pt(cx + rx, cy + ry * K)} ${pt(cx + rx * K, cy + ry)} ${pt(cx, cy + ry)} C${pt(cx - rx * K, cy + ry)} ${pt(cx - rx, cy + ry * K)} ${pt(cx - rx, cy)}Z`; };
   const palm = ell(0, -20, 17.5, 17);
-  const o = 3.2 * s, fw = 11.5 * s;
-  A(E2.fingO, 'd', fd); A(E2.fingW, 'd', fd);
-  A(E2.fingO, 'stroke-width', P2(fw + 2 * o)); A(E2.fingW, 'stroke-width', P2(fw));
-  A(E2.palmO, 'd', palm); A(E2.palmW, 'd', palm); A(E2.palmO, 'stroke-width', P2(2 * o));
-  A(E2.cuff, 'd', ell(0, 1, 19, 7.5)); A(E2.cuff, 'stroke-width', P2(o * .9));
+  const o = 2.6 * s, fw = 11.5 * s, halo = 4.5 * s;
+  A(E2.haloF, 'd', all); A(E2.haloF, 'stroke-width', P2(fw + 2 * (o + halo)));
+  A(E2.haloP, 'd', palm); A(E2.haloP, 'stroke-width', P2(2 * (o + halo)));
+  A(E2.outF, 'd', all); A(E2.outF, 'stroke-width', P2(fw + 2 * o));
+  A(E2.outP, 'd', palm); A(E2.outP, 'stroke-width', P2(2 * o));
+  A(E2.palmW, 'd', palm);
+  // dita ritagliate fuori dal palmo, ognuna con il suo contorno sottile: si vede dove finisce un dito e comincia l'altro
+  A(E2.clip, 'd', 'M-600 -600H1000V1000H-600Z' + palm);
+  for (let i = 0; i < 4; i++) {
+    A(E2.fo[i], 'd', fd[i]); A(E2.fo[i], 'stroke-width', P2(fw + 1.7 * s));
+    A(E2.fw[i], 'd', fd[i]); A(E2.fw[i], 'stroke-width', P2(fw));
+  }
+  A(E2.cuff, 'd', ell(0, 1, 19.5, 7.8)); A(E2.cuff, 'stroke-width', P2(o * .9));
   // dorso: le tre cuciture dei guanti dei cartoni; palmo: una piega leggera
   const bk = clamp(p.bk, 0, 1);
   const lines = bk > .5
     ? `M${pt(inw * 6.5, -31)} L${pt(inw * 5, -14)} M${pt(0, -32)} L${pt(0, -13)} M${pt(-inw * 6.5, -31)} L${pt(-inw * 5, -14)}`
     : `M${pt(-inw * 11, -10)} Q${pt(inw * 2, -16)} ${pt(inw * 7, -29)}`;
-  A(E2.lines, 'd', lines); A(E2.lines, 'stroke-width', P2(2 * s));
-  A(E2.lines, 'opacity', n1(bk > .5 ? (bk - .5) * 2 * .8 : (.5 - bk) * 2 * .32));
+  A(E2.lines, 'd', lines); A(E2.lines, 'stroke-width', P2(2.2 * s));
+  A(E2.lines, 'opacity', n1(bk > .5 ? (bk - .5) * 2 * .85 : (.5 - bk) * 2 * .4));
 }
 function handsTick(now, t, dt, s60) {
   if (!hand[0].el) return;
