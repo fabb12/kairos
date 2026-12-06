@@ -3,26 +3,27 @@
 'use strict';
 
 /* ---------- mani da cartone animato: guanti bianchi, in prospettiva, solo per dare enfasi ----------
-   Due guanti bianchi a quattro dita, con il polsino, grandi e vicini al volto. Di solito NON si vedono: escono da sotto
+   Due guanti bianchi da cartone (quattro dita e pollice), con il polsino, grandi e vicini al volto. Di solito NON si vedono: escono da sotto
    solo quando servono a rafforzare un'espressione o una frase, e poi tornano giù.
    - IN 3D: ogni mano è un piccolo modello tridimensionale (palmo paffuto con spessore, dita corte a tre falangi che si piegano
      davvero verso il palmo, pollice, polsino) ruotato nello spazio (imbardata, beccheggio, rollio) e proiettato in
      prospettiva dal punto di vista di chi guarda: un indice puntato verso di te si accorcia e si ingrandisce, due mani
      che applaudono si vedono di taglio, il dorso con le tre cuciture appare quando la mano si gira. Le parti sono
-     disegnate dalla più lontana alla più vicina: stile minimale da cartone, dita paffute, pieno bianco e un solo contorno netto;
+     disegnate dalla più lontana alla più vicina, nello stile dei guanti dei cartoni: bianco pieno, ombra grigia piatta dal lato
+     opposto alla luce, contorno nero, polsino a rotolo, quattro dita e pollice;
    - ALLINEATE ALL'ESPRESSIONE: i gesti delle emozioni partono insieme al cambio di espressione (nel suo picco) e
      finiscono se l'espressione cambia; quelli del parlato scattano solo se l'emozione del momento li giustifica
      (la mano a borsa su una domanda incredula, non su una domanda gentile);
    - QUANDO: comandi ("applaudi", "saluta", "conta fino a tre"…) e tag [mano:NOME] del modello sempre; da soli,
      secondo Impostazioni → Carattere (S.gestures): "misurate" (predefinito) solo per enfatizzare emozioni forti e
      poche parole chiave, "italiana" più spesso, "spente" mai. */
-const HK = ['x', 'y', 'z', 'yaw', 'pitch', 'roll', 's', 'sp', 'c0', 'c1', 'c2', 'c3', 'op'];
+const HK = ['x', 'y', 'z', 'yaw', 'pitch', 'roll', 's', 'sp', 'c0', 'c1', 'c2', 'c3', 'c4', 'op'];   // c0 pollice … c4 mignolo (piega 0-1)
 const HS = 1.5;            // grandezza delle mani rispetto al volto
 const H_CAM = { x: 200, y: 222, f: 560 };   // punto di vista: centro del volto, a 560 unità davanti allo schermo
-const FIST = { c0: .8, c1: 1, c2: 1, c3: 1 };
+const FIST = { c0: .8, c1: 1, c2: 1, c3: 1, c4: 1 };
 // posa di una mano (quella a destra dello schermo; la sinistra è specchiata). x, y: polso sullo schermo; z: verso di te;
 // yaw: gira la mano (0 palmo verso di te, ±180 dorso); pitch: + palmo verso l'alto, − dita verso di te; roll: inclinazione
-const HP = (o) => ({ x: 288, y: 318, z: 30, yaw: -18, pitch: 8, roll: 10, s: 1, sp: .3, c0: 0, c1: 0, c2: 0, c3: 0, op: 1, ...o });
+const HP = (o) => { const r = { x: 288, y: 318, z: 30, yaw: -18, pitch: 8, roll: 10, s: 1, sp: .3, c0: 0, c1: 0, c2: 0, c3: 0, op: 1, ...o }; if (r.c4 == null) r.c4 = r.c3; return r; };   // il mignolo segue l'anulare
 const H_HIDE = HP({ x: 300, y: 470, z: -60, pitch: 35, roll: 25, op: 0, c0: .3, c1: .3, c2: .3, c3: .3 });   // nascosta, sotto il volto
 const mirrorPose = (o) => (o ? { ...o, x: 400 - o.x, yaw: -o.yaw, roll: -o.roll } : o);
 const hand = [{}, {}].map(() => ({ cur: {}, vel: {}, el: null, order: '' }));
@@ -45,7 +46,7 @@ const HG = {
                f: (p, t, g) => { const o = Math.abs(Math.sin(t * Math.PI * (g.slow ? 1.4 : 3.4))); g.open = o; return HP({ x: 222 + o * 34, y: 306, z: 50, yaw: -78 + o * 18, pitch: 12, roll: -12, sp: .05 }); } },
   ciao:      { n: 1, dur: 2000, f: (p, t) => HP({ x: 300, y: 214, z: 25, yaw: -10, pitch: 5, roll: sw2(t, 11) * 22, sp: .6 }) },
   boh:       { n: 2, dur: 1600, m: /perplesso|confuso|deluso|annoiato|scettico|imbarazzato/, f: (p) => HP({ x: 306, y: 296 - Math.sin(p * Math.PI) * 10, z: 35, yaw: -35, pitch: 60, roll: 38, sp: .6 }) },
-  grande:    { n: 2, dur: 1600, m: /entusiasta|stupito|euforico|sorpreso|sognante/, f: (p) => HP({ x: 316 + p * 10, y: 244, z: 25, yaw: -45, pitch: 15, roll: 32, sp: 1 }) },
+  grande:    { n: 2, dur: 1600, m: /entusiasta|stupito|euforico|sorpreso|sognante/, f: (p) => HP({ x: 300 + p * 8, y: 246, z: 25, yaw: -45, pitch: 15, roll: 32, sp: 1 }) },
   poco:      { n: 1, dur: 1400, f: (p, t) => HP({ x: 262, y: 290, z: 70, yaw: -55, pitch: 0, roll: -5, sp: -.2, c0: .2 + sw2(t, 9) * .1, c1: .35, c2: 1, c3: 1 }) },
   mento:     { n: 1, dur: 2300, m: /pensieroso|curioso|scettico|concentrato|annoiato/, f: (p, t) => HP({ x: 250, y: 318, z: 80, yaw: -45, pitch: 35, roll: -28, c0: .5, c1: .25 + Math.max(0, sw2(t, 7)) * .3, c2: .9, c3: .95 }) },
   facepalm:  { n: 1, dur: 2100, m: /imbarazzato|deluso|colpevole|infastidito|annoiato/, f: (p) => HP({ x: 212, y: 268, z: 95, yaw: 172, pitch: -12, roll: -10, s: 1.08, sp: .25 }) },
@@ -53,29 +54,32 @@ const HG = {
   guance:    { n: 2, dur: 1900, m: /sorpreso|stupito|innamorato|spaventato|commosso/, f: (p) => HP({ x: 290, y: 306, z: 55, yaw: -160, pitch: 5, roll: -24, sp: .2 }) },
   preghiera: { n: 2, dur: 1700, m: /triste|preoccupato|disperato|infastidito|arrabbiato|perplesso|empatico/, f: (p, t) => HP({ x: 213, y: 318 + sw2(t, 11) * 6, z: 60, yaw: -84, pitch: 10 + sw2(t, 11) * 8, roll: -4, sp: -.1 }) },
   stop:      { n: 1, dur: 1300, f: (p) => HP({ x: 284, y: 268, z: 70 + 25 * Math.sin(Math.min(1, p * 3) * Math.PI), yaw: -5, pitch: -5, roll: -4, sp: .35 }) },
-  conta:     { n: 1, dur: 1100, f: (p, t, g) => { const k = g.n || 1; return HP({ x: 290, y: 266, z: 40, yaw: -15, pitch: 0, roll: 8, c0: k >= 1 ? 0 : 1, c1: k >= 2 ? 0 : 1, c2: k >= 3 ? 0 : 1, c3: k >= 4 ? 0 : 1, sp: .5 }); } },
+  conta:     { n: 1, dur: 1100, f: (p, t, g) => { const k = g.n || 1; return HP({ x: 290, y: 266, z: 40, yaw: -15, pitch: 0, roll: 8, c0: k >= 1 ? 0 : 1, c1: k >= 2 ? 0 : 1, c2: k >= 3 ? 0 : 1, c3: k >= 4 ? 0 : 1, c4: k >= 5 ? 0 : 1, sp: .5 }); } },
   pugno:     { n: 1, dur: 1500, m: /entusiasta|euforico|determinato|orgoglioso/, f: (p, t) => HP({ x: 300, y: 222 + sw2(t, 12) * 10, z: 35, yaw: -70, pitch: 0, roll: 6, ...FIST }) },
-  alto:      { n: 2, dur: 1800, m: /entusiasta|euforico|felice|spaventato/, f: (p, t) => HP({ x: 316, y: 186 + sw2(t, 8) * 6, z: 20, yaw: -15, pitch: 5, roll: 18, sp: .85 }) },
+  alto:      { n: 2, dur: 1800, m: /entusiasta|euforico|felice|spaventato/, f: (p, t) => HP({ x: 302, y: 192 + sw2(t, 8) * 6, z: 20, yaw: -15, pitch: 5, roll: 18, sp: .85 }) },
   orecchio:  { n: 1, dur: 1900, f: () => HP({ x: 322, y: 236, z: 10, yaw: -105, pitch: 0, roll: -20, sp: 0, c0: .3, c1: .35, c2: .35, c3: .35 }) },
   cosicosi:  { n: 1, dur: 1500, m: /scettico|perplesso|pensieroso|annoiato/, f: (p, t) => HP({ x: 280, y: 302, z: 55, yaw: 0, pitch: 72, roll: sw2(t, 9) * 24, sp: .1 }) },
   idea:      { n: 1, dur: 1400, f: (p) => HP({ x: 298, y: 218 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 30, yaw: -25, pitch: 0, roll: -4, ...FIST, c1: 0 }) },
   gratta:    { n: 1, dur: 2100, m: /perplesso|confuso|imbarazzato/, f: (p, t) => HP({ x: 300, y: 168, z: -5, yaw: -150, pitch: 10, roll: -40, sp: .2, c0: .3, c1: .45 + sw2(t, 14) * .3, c2: .45 + Math.sin(t * 14 + 1) * .3, c3: .5 + Math.sin(t * 14 + 2) * .3 }) },
   io:        { n: 1, dur: 1300, m: /orgoglioso|commosso|determinato/, f: () => HP({ x: 232, y: 352, z: 40, yaw: -155, pitch: 10, roll: -48, sp: .1, c0: .2 }) },
+  ok:        { n: 1, dur: 1500, m: /felice|compiaciuto|soddisfatto|entusiasta|divertito/, f: (p) => HP({ x: 284, y: 262 - Math.sin(Math.min(1, p * 3) * Math.PI) * 6, z: 45, yaw: -30, pitch: 0, roll: 10, sp: .8, c0: .35, c1: .55, c2: 0, c3: 0, c4: 0 }) },
+  vittoria:  { n: 1, dur: 1600, m: /felice|entusiasta|euforico|orgoglioso|divertito/, f: (p) => HP({ x: 286, y: 250 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 40, yaw: -10, pitch: 0, roll: 8, sp: 1, c0: .9, c1: 0, c2: 0, c3: 1, c4: 1 }) },
+  giu:       { n: 1, dur: 1500, m: /deluso|annoiato|scettico|infastidito|triste|sarcastico/, f: (p) => HP({ x: 268, y: 290 + Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 45, yaw: -25, pitch: 0, roll: -105, ...FIST, c0: 0 }) },
   mostra:    { n: 2, dur: 2800, f: (p) => HP({ x: 298, y: 252, z: 40, yaw: -10 + Math.sin(p * Math.PI) * 175, pitch: 5, roll: 10, sp: .6 }) }
 };
 const HAND_ALIAS = { applaudi: 'applauso', applausi: 'applauso', battimani: 'applauso', clap: 'applauso', saluta: 'ciao', saluto: 'ciao', wave: 'ciao',
-  thumbsup: 'pollice', pollicione: 'pollice', ok: 'pollice', bacio: 'chef', bacetto: 'chef', perfetto: 'chef', manoaborsa: 'borsa', machevuoi: 'borsa', carciofo: 'borsa',
+  thumbsup: 'pollice', pollicione: 'pollice', okay: 'ok', okei: 'ok', pace: 'vittoria', v: 'vittoria', vittoria: 'vittoria', pollicegiu: 'giu', dislike: 'giu', thumbsdown: 'giu', bocciato: 'giu', bacio: 'chef', bacetto: 'chef', perfetto: 'chef', manoaborsa: 'borsa', machevuoi: 'borsa', carciofo: 'borsa',
   pigna: 'borsa', gestoitaliano: 'borsa', indica: 'punta', tu: 'punta', no: 'ditino', dito: 'ditino', spallucce: 'boh', bho: 'boh', nonso: 'boh', enorme: 'grande', larghe: 'grande',
   pochino: 'poco', pensa: 'mento', pensatore: 'mento', vergogna: 'facepalm', manoinfaccia: 'facepalm', copriocchi: 'occhi', paura: 'occhi', sorpresa: 'guance', mammamia: 'preghiera',
-  tiprego: 'preghiera', manigiunte: 'preghiera', basta: 'stop', aspetta: 'stop', alt: 'stop', evviva: 'pugno', vittoria: 'pugno', maniinalto: 'alto', urra: 'alto', ascolta: 'orecchio',
+  tiprego: 'preghiera', manigiunte: 'preghiera', basta: 'stop', aspetta: 'stop', alt: 'stop', evviva: 'pugno', maniinalto: 'alto', urra: 'alto', ascolta: 'orecchio',
   cosi: 'cosicosi', insomma: 'cosicosi', eureka: 'idea', grattati: 'gratta', testa: 'gratta', me: 'io', mani: 'mostra', manine: 'mostra', guanti: 'mostra' };
 const normHand = (x) => { x = (x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, ''); const n = x.replace(/\d+$/, ''); return HG[n] ? n : HAND_ALIAS[n] || null; };
-// "conta fino a 3" e [mano:conta:3]: un gesto per numero (con la seconda mano oltre il quattro)
+// "conta fino a 3" e [mano:conta:3]: un gesto per numero (con la seconda mano oltre il cinque)
 function handCount(n, at = 0) {
-  n = clamp(Math.round(+n || 3), 1, 8);
+  n = clamp(Math.round(+n || 3), 1, 10);
   for (let k = 1; k <= n; k++) {
     const d = k === n ? 1700 : 900;   // l'ultimo numero resta un po' di più
-    setTimeout(() => { handAdd('conta', d, 1, 1, { n: Math.min(k, 4) }); if (k > 4) handAdd('conta', d, 1, 0, { n: k - 4 }); }, at + (k - 1) * 650);
+    setTimeout(() => { handAdd('conta', d, 1, 1, { n: Math.min(k, 5) }); if (k > 5) handAdd('conta', d, 1, 0, { n: k - 5 }); }, at + (k - 1) * 650);
   }
 }
 let handLast = 0, handSide = 1;   // 1 = mano a destra dello schermo
@@ -102,7 +106,10 @@ function handMaybe(kind, prob = 1, dur, side, extra) {
 const HAND_RX = [
   ['applauso', "applaudi|applaudire|batti (?:le )?mani|battere le mani|(?:fai |fammi )?(?:un )?applauso|clap"],
   ['ciao', "saluta(?:mi)?(?: con la mano)?\\b|fai ciao|fammi ciao|salutami"],
+  ['giu', "pollice (?:in |all')?gi[uù]|pollice verso|dislike|bocciat[oa] con la mano"],
   ['pollice', "pollice (?:in )?su|fai (?:il )?pollice|like"],
+  ['ok', "fai (?:il |un )?(?:segno (?:dell')?)?ok(?:ay)?\\b|ok con (?:la mano|le dita)"],
+  ['vittoria', "(?:fai |fammi )?(?:la )?v (?:di|della) vittoria|(?:fai |fammi )?il segno (?:della pace|di pace|della vittoria)|fai (?:la )?pace con le dita"],
   ['chef', "bacio dello chef|fai lo chef"],
   ['borsa', "(?:fai |fammi )?(?:il )?gesto (?:italiano|all'italiana)|ma che vuoi|mano a (?:borsa|pigna|carciofo)|gesticola|parla con le mani|fai l'italiano"],
   ['facepalm', "facepalm|mano in faccia|mettiti le mani in faccia|mano sulla fronte"],
@@ -139,7 +146,7 @@ function doHand(h) {
 const EMO_HANDS = { sorpreso: ['guance', .5], stupito: ['guance', .6], imbarazzato: ['facepalm', .6], colpevole: ['facepalm', .45], spaventato: ['occhi', .65],
   perplesso: [['gratta', 'borsa'], .5], confuso: ['gratta', .55], entusiasta: [['pugno', 'alto', 'applauso'], .5], euforico: [['alto', 'pugno'], .6],
   sarcastico: [['applauso', 'borsa'], .35], arrabbiato: ['borsa', .5], furioso: ['borsa', .65], infastidito: [['borsa', 'facepalm'], .35], pensieroso: ['mento', .4],
-  innamorato: ['guance', .4], orgoglioso: [['io', 'pollice'], .4], scettico: [['cosicosi', 'mento'], .35], deluso: [['boh', 'facepalm'], .35], preoccupato: ['preghiera', .3] };
+  innamorato: ['guance', .4], orgoglioso: [['io', 'pollice', 'vittoria'], .4], scettico: [['cosicosi', 'mento'], .35], deluso: [['boh', 'facepalm', 'giu'], .35], preoccupato: ['preghiera', .3] };
 let handEmoAt = 0;
 function emoHands(name, i) {
   const k = gestK(), e = EMO_HANDS[name];
@@ -215,82 +222,98 @@ function smoothClosed(P) {
   return d + 'Z';
 }
 const P2 = (n) => n.toFixed(1);
-const PARTS = ['cuff', 'palm', 'f0', 'f1', 'f2', 'f3'];
+const PARTS = ['cuff', 'palm', 'f0', 'f1', 'f2', 'f3', 'f4'];
 function handsInit() {
-  const g = $('hands'), defs = document.querySelector('#bot defs'); if (!g || !defs) return;
-  // chiaroscuro del guanto: luce dall'alto a sinistra
-  defs.insertAdjacentHTML('beforeend', '<radialGradient id="gloveGrad" cx=".36" cy=".3" r=".85"><stop offset="0" stop-color="#ffffff"/><stop offset=".7" stop-color="#f7f8fc"/><stop offset="1" stop-color="#e6eaf3"/></radialGradient>');
+  const g = $('hands'); if (!g) return;
   hand.forEach((h, k) => {
     const grp = document.createElementNS(SVGNS, 'g'); g.appendChild(grp);
     const mk2 = (parent, cls) => { const n = document.createElementNS(SVGNS, 'path'); n.setAttribute('class', cls); parent.appendChild(n); return n; };
     const parts = {};
     for (const name of PARTS) {
       const pg = document.createElementNS(SVGNS, 'g'); grp.appendChild(pg);
+      // ogni parte: sagoma grigia con il contorno, sopra la parte illuminata bianca spostata verso la luce
       parts[name] = name === 'palm' || name === 'cuff'
-        ? { g: pg, body: mk2(pg, 'glove-body') }
-        : { g: pg, out: mk2(pg, 'glove-o glove-f'), base: mk2(pg, 'glove-b glove-f') };
+        ? { g: pg, body: mk2(pg, 'glove-body'), hi: mk2(pg, 'glove-hi'), line: mk2(pg, 'glove-l') }
+        : { g: pg, out: mk2(pg, 'glove-o glove-f'), base: mk2(pg, 'glove-b glove-f'), hi: mk2(pg, 'glove-w glove-f') };
     }
     h.el = { g: grp, parts };
     const r = k ? H_HIDE : mirrorPose(H_HIDE);
     for (const key of HK) { h.cur[key] = r[key]; h.vel[key] = 0; }
   });
 }
+// la zona illuminata di una sagoma: la stessa sagoma un po' più piccola e spostata verso la luce (in alto a sinistra)
+function litShape(P) {
+  let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const v of P) { x0 = Math.min(x0, v[0]); x1 = Math.max(x1, v[0]); y0 = Math.min(y0, v[1]); y1 = Math.max(y1, v[1]); }
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, k = .84, dx = -(x1 - x0) * .085, dy = -(y1 - y0) * .085;
+  return smoothClosed(P.map(v => [cx + (v[0] - cx) * k + dx, cy + (v[1] - cy) * k + dy]));
+}
 function drawHand(k, p) {
   const h = hand[k], E2 = h.el; if (!E2) return;
   if (p.op < .02) { A(E2.g, 'opacity', 0); return; }
   A(E2.g, 'opacity', n1(clamp(p.op, 0, 1)));
   const th = k ? -1 : 1;   // da che parte sta il pollice (verso il centro del volto)
-  const R = rotM(k ? p.yaw : -p.yaw, p.pitch, k ? p.roll : -p.roll), sc = p.s * HS;
+  const R = rotM(p.yaw, p.pitch, p.roll), sc = p.s * HS;   // la posa della sinistra è già specchiata (mirrorPose)
   // punto locale → [x schermo, y schermo, profondità, scala prospettica]
   const W = (x, y, z) => {
     const v = R(x, y, z), X = p.x + v[0] * sc, Y = p.y + v[1] * sc, Z = p.z + v[2] * sc, q = H_CAM.f / (H_CAM.f - Z);
     return [H_CAM.x + (X - H_CAM.x) * q, H_CAM.y + (Y - H_CAM.y) * q, Z, q];
   };
+  const facing = R(0, 0, 1)[2] > 0;   // il palmo è rivolto verso chi guarda?
   const items = [];
-  // palmo: due ellissi (davanti e dietro, spessore 10) e il loro inviluppo
+  // palmo: due ellissi (davanti e dietro, con spessore) e il loro inviluppo
   const pp = [];
-  for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, x = 22 * Math.cos(a), y = 21 + 20 * Math.sin(a) * (Math.sin(a) > 0 ? 1 : .9); pp.push(W(x, y, 6.5), W(x, y, -6.5)); }
-  const pc = W(0, 20, 0);
-  items.push({ name: 'palm', z: pc[2], d: smoothClosed(hull(pp)) });
-  // polsino: un cilindretto attorno al polso
+  for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, x = 21 * Math.cos(a), y = 20 + 20 * Math.sin(a) * (Math.sin(a) > 0 ? 1 : .9); pp.push(W(x, y, 6), W(x, y, -6)); }
+  const pc = W(0, 20, 0), ph = hull(pp);
+  // una piccola piega alla base del pollice, solo sul palmo (come nei guanti dei cartoni)
+  const crease = facing ? (() => { const a = W(th * 6, 6, 6.3), b = W(th * 4, 14, 6.3), c = W(th * 9, 21, 6.3); return `M${P2(a[0])} ${P2(a[1])} Q${P2(b[0])} ${P2(b[1])} ${P2(c[0])} ${P2(c[1])}`; })() : '';
+  items.push({ name: 'palm', z: pc[2], d: smoothClosed(ph), hi: litShape(ph), line: crease });
+  // polsino: un rotolo morbido attorno al polso, più largo del polso
   const cp = [];
-  for (let i = 0; i < 14; i++) { const a = i / 14 * Math.PI * 2, x = 23 * Math.cos(a), z = 16 * Math.sin(a); cp.push(W(x, 5, z), W(x, -6, z)); }
-  items.push({ name: 'cuff', z: W(0, -3, 0)[2] - 6, d: smoothClosed(hull(cp)) });
-  // dita: tre falangi che si piegano verso il palmo (curl 1 = pugno)
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2, ca = Math.cos(a), sa = Math.sin(a);
+    for (const [y, r] of [[5, .86], [3, 1], [-4, 1], [-6.5, .88]]) cp.push(W(24 * r * ca, y, 17 * r * sa)); }   // bordo arrotondato
+  const ch = hull(cp);
+  items.push({ name: 'cuff', z: W(0, -3, 0)[2] - 6, d: smoothClosed(ch), hi: litShape(ch), line: '' });
+  // dita: indice, medio, anulare, mignolo; tre falangi che si piegano verso il palmo (piega 1 = pugno)
   const sp = p.sp, D = Math.PI / 180;
-  const FD = [[th * 13, 37, th * 14, [10, 7.5, 5.5], p.c1, 'f1'], [0, 39, 0, [11, 8, 6], p.c2, 'f2'], [-th * 13, 36, -th * 14, [9.5, 7, 5.5], p.c3, 'f3']];
-  for (const [bx, by, ang, L, cRaw, name] of FD) {
+  const FD = [[th * 14, 37, th * 14, [10.5, 8, 6.5], p.c1, 'f1', 12.5], [th * 4.7, 39, th * 4, [11.5, 8.5, 7], p.c2, 'f2', 12.5],
+    [-th * 4.7, 38, -th * 4, [10.5, 8, 6.5], p.c3, 'f3', 12.5], [-th * 14, 34, -th * 14, [8.5, 6.5, 5], p.c4 ?? p.c3, 'f4', 11.5]];
+  for (const [bx, by, ang, L, cRaw, name, w] of FD) {
     const c = clamp(cRaw, 0, 1), a = ang * sp * D, d0 = [Math.sin(a), Math.cos(a), 0];
     let pt = [bx - d0[0] * 5, by - 5, 0];
     const pts = [W(...pt)], cum = [78, 168, 236];
     L.forEach((l, j) => { const t2 = cum[j] * c * D, dir = [d0[0] * Math.cos(t2), d0[1] * Math.cos(t2), Math.sin(t2)]; pt = [pt[0] + dir[0] * l, pt[1] + dir[1] * l, pt[2] + dir[2] * l]; pts.push(W(...pt)); });
     const zm = pts.reduce((s, q) => s + q[2], 0) / pts.length;
-    items.push({ name, z: zm - pc[2] > 3 ? zm : Math.min(zm, pc[2]) - 1, pts, w: 19.5 });
+    items.push({ name, z: zm - pc[2] > 3 ? zm : Math.min(zm, pc[2]) - 1, pts, w });
   }
-  // pollice: di lato al palmo; nella mano a borsa sale verso le altre punte, piegato attraversa il palmo
+  // pollice: grosso, di lato al palmo; nella mano a borsa sale verso le altre punte, piegato attraversa il palmo
   const tu = Math.max(0, -sp), dOpen = nrm([th * .85, .55 + .1 * Math.max(0, sp), .28]), dUp = nrm([th * .12, 1, .55]), dIn = nrm([-th * .75, .35, .6]);
   const td = mix3(dOpen, dUp, tu), c0 = clamp(p.c0, 0, 1);
-  let tp = [th * 17, 14, 3];
+  let tp = [th * 17, 13, 3];
   const tpts = [W(...tp)];
-  [[9.5, .55], [8, 1.15]].forEach(([l, kk]) => { const dir = mix3(td, dIn, Math.min(1, c0 * kk)); tp = [tp[0] + dir[0] * l, tp[1] + dir[1] * l, tp[2] + dir[2] * l]; tpts.push(W(...tp)); });
+  [[10.5, .55], [9, 1.15]].forEach(([l, kk]) => { const dir = mix3(td, dIn, Math.min(1, c0 * kk)); tp = [tp[0] + dir[0] * l, tp[1] + dir[1] * l, tp[2] + dir[2] * l]; tpts.push(W(...tp)); });
   const tz = tpts.reduce((s, q) => s + q[2], 0) / tpts.length;
-  items.push({ name: 'f0', z: Math.max(tz, pc[2] + .5), pts: tpts, w: 20 });
+  items.push({ name: 'f0', z: Math.max(tz, pc[2] + .5), pts: tpts, w: 14.5 });
   // dal più lontano al più vicino
   items.sort((a, b) => a.z - b.z);
   const order = items.map(i => i.name).join();
   if (order !== h.order) { h.order = order; for (const it of items) E2.g.appendChild(E2.parts[it.name].g); }
-  const o = 2.4 * sc;
+  const o = 2.3 * sc;
   for (const it of items) {
     const P = E2.parts[it.name];
     if (it.d) {
-      A(P.body, 'd', it.d); A(P.body, 'stroke-width', P2(o * (it.name === 'cuff' ? .9 : 1)));
+      A(P.body, 'd', it.d); A(P.body, 'stroke-width', P2(o * (it.name === 'cuff' ? .95 : 1)));
+      A(P.hi, 'd', it.hi);
+      A(P.line, 'd', it.line); if (it.line) A(P.line, 'stroke-width', P2(1.7 * sc * pc[3]));
       continue;
     }
-    // dito come un salsicciotto: contorno scuro e pieno bianco, senza altre righe
+    // dito come un tubo dalla punta tonda: contorno nero, ombra grigia, parte illuminata bianca spostata verso la luce
     const q = it.pts.reduce((s, v) => s + v[3], 0) / it.pts.length, w = it.w * sc * q;
     const d = 'M' + it.pts.map(v => P2(v[0]) + ' ' + P2(v[1])).join(' L');
+    const dh = 'M' + it.pts.map(v => P2(v[0] - w * .12) + ' ' + P2(v[1] - w * .1)).join(' L');
     A(P.out, 'd', d); A(P.out, 'stroke-width', P2(w + 2 * o));
     A(P.base, 'd', d); A(P.base, 'stroke-width', P2(w));
+    A(P.hi, 'd', dh); A(P.hi, 'stroke-width', P2(w * .74));
   }
 }
 function handsTick(now, t, dt, s60) {

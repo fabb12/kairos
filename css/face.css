@@ -48,7 +48,10 @@ body.off .bot-wrap{opacity:.22;filter:saturate(.3)}
 /* ---------- mani (guanti da cartone animato, in 3D) ---------- */
 #hands{filter:drop-shadow(0 6px 8px rgba(0,0,0,.45))}
 body.low-fx #hands{filter:none}
-.glove-body{fill:url(#gloveGrad);stroke:#0d1330;stroke-linejoin:round}
+.glove-body{fill:#d3d8e2;stroke:#15151b;stroke-linejoin:round}
+.glove-hi{fill:#ffffff}
+.glove-l{fill:none;stroke:#15151b;stroke-linecap:round;opacity:.8}
 .glove-f{fill:none;stroke-linecap:round;stroke-linejoin:round}
-.glove-o{stroke:#0d1330}
-.glove-b{stroke:#fbfcff}
+.glove-o{stroke:#15151b}
+.glove-b{stroke:#d3d8e2}
+.glove-w{stroke:#ffffff}
