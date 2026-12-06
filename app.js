@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '49', APP_DATE = '6 dicembre 2026', APP_NEWS = 'se il microfono resta acceso ma non sente nulla te lo dice ("non sento, prova a ripetere") e lo riavvia';
+const APP_VERSION = '50', APP_DATE = '6 dicembre 2026', APP_NEWS = 'volto molto più espressivo (varianti, gesti mentre parla, 8 nuove emozioni) e file: scrive e salva Markdown, PDF, Word, HTML, testo, CSV';
 
 /* ---------- storage ---------- */
 const store = {
@@ -240,6 +240,15 @@ const E = {
   infastidito: { label: 'infastidito', c: '#ff7a4f', c2: '#ffb04f', ltL: .4, ltR: .4, laL: 10, laR: 10, bo: 1, byL: -38, byR: -38, bal: 12, bar: 12, mW: 48, mC: -6, mAs: -8, gx: .5, tilt: 3 },
   arrabbiato:  { label: 'arrabbiato', c: '#ff3b3b', c2: '#ff7a00', eLw: 50, eRw: 50, eLh: 44, eRh: 44, ltL: .25, ltR: .25, laL: 18, laR: 18, lb: .15, bo: 1, byL: -34, byR: -34, bal: 20, bar: 20, mW: 62, mC: -14, mO: 8, teeth: .6, wv: 3, shake: 1.4, bob: .6, fx: 'anger' },
   furioso:     { label: 'furioso', c: '#ff2020', c2: '#ff5a00', eLw: 52, eRw: 52, eLh: 46, eRh: 46, ltL: .35, ltR: .35, laL: 26, laR: 26, lb: .25, shine: .6, bo: 1, byL: -30, byR: -30, bal: 26, bar: 26, barc: 0, mW: 76, mC: -20, mO: 22, teeth: 1, wv: 4, shake: 3.5, bob: .5, fx: 'anger' },
+  // nuove sfumature
+  compiaciuto: { label: 'compiaciuto', c: '#ffd36b', c2: '#ff9a5a', eLw: 52, eRw: 52, eLh: 44, eRh: 44, lift: .7, ltL: .06, ltR: .06, lb: .1, bo: .7, byL: -54, byR: -50, barc: 9, mW: 62, mC: 24, mAs: 8, blush: .35, tilt: -6, bob: .7 },
+  speranzoso:  { label: 'speranzoso', c: '#9ff0ff', c2: '#ffd36b', eLw: 50, eRw: 50, eLh: 58, eRh: 58, ltL: 0, ltR: 0, shine: 1.8, bo: .9, byL: -64, byR: -64, bal: -10, bar: -10, barc: 8, mW: 48, mC: 12, mO: 3, gy: -.5, tilt: 4, bob: 1 },
+  nostalgico:  { label: 'nostalgico', c: '#c9a6ff', c2: '#ff9ac8', eLh: 44, eRh: 44, lift: .25, ltL: .38, ltR: .38, shine: 1.5, bo: .9, byL: -54, byR: -54, bal: -10, bar: -10, mW: 48, mC: 9, wv: 2, gx: .7, gy: -.3, tilt: -6, bob: .5 },
+  determinato: { label: 'determinato', c: '#ff8a3d', c2: '#ffd04f', eLw: 50, eRw: 50, eLh: 46, eRh: 46, ltL: .3, ltR: .3, laL: 8, laR: 8, lb: .15, bo: 1, byL: -40, byR: -40, bal: 10, bar: 10, barc: 3, mW: 52, mC: 2, mAs: 4, gy: -.1, tilt: -2, bob: .7 },
+  colpevole:   { label: 'colpevole', c: '#9fa8ff', c2: '#ff9ab8', eLw: 44, eRw: 44, eLh: 44, eRh: 44, ltL: .25, ltR: .25, laL: -8, laR: -8, bo: 1, byL: -54, byR: -54, bal: -15, bar: -15, mW: 42, mC: -6, wv: 4, mAs: 6, blush: .45, gx: -.6, gy: .8, tilt: -4, fx: 'sweat' },
+  euforico:    { label: 'euforico', c: '#ffe04f', c2: '#ff4fd8', eLw: 56, eRw: 56, eLh: 50, eRh: 50, lift: .6, ltL: 0, ltR: 0, lb: .1, shine: 1.6, bo: 1, byL: -70, byR: -70, barc: 12, mW: 100, mC: 38, mO: 36, teeth: .9, tongue: .6, blush: .7, laugh: .45, bob: 3, fx: 'sparkle' },
+  sognante:    { label: 'sognante', c: '#c3a6ff', c2: '#7af0ff', eLh: 50, eRh: 50, lift: .25, ltL: .34, ltR: .34, shine: 1.7, bo: .8, byL: -60, byR: -60, bal: -6, bar: -6, mW: 50, mC: 14, mAs: 4, gx: .4, gy: -.8, tilt: 7, bob: .6, fx: 'sparkle' },
+  sospettoso:  { label: 'sospettoso', c: '#9fe870', c2: '#b06bff', eLh: 48, eRh: 48, ltL: .42, ltR: .42, laL: 6, laR: 6, lb: .2, bo: 1, byL: -40, byR: -40, bal: 10, bar: 10, mW: 40, mC: -4, mAs: -8, gx: .85, tilt: 4, bob: .4 },
   disgustato:  { label: 'disgustato', c: '#a6e83a', c2: '#5fbf3a', ltL: .32, ltR: .42, laL: 6, lb: .25, bo: 1, byL: -40, byR: -46, bal: 14, bar: 6, mW: 54, mC: -12, mO: 6, teeth: .7, wv: 8, mAs: 12, gx: -.4, tilt: -8 }
 };
 const ALIASES = {
@@ -249,16 +258,19 @@ const ALIASES = {
   toccato: 'commosso', grato: 'commosso', moved: 'commosso', fiero: 'orgoglioso', proud: 'orgoglioso', furbo: 'malizioso', smug: 'malizioso', ironico: 'sarcastico', sarcastic: 'sarcastico', sarcasmo: 'sarcastico', beffardo: 'sarcastico', canzonatorio: 'sarcastico',
   serious: 'serio', neutrale: 'serio', formale: 'serio', empatia: 'empatico', comprensivo: 'empatico', rassicurante: 'empatico', dolce: 'empatico', empathic: 'empatico',
   perplexed: 'perplesso', critico: 'infastidito', offeso: 'infastidito', sprezzante: 'infastidito', seccato: 'infastidito', contrariato: 'deluso',
-  relieved: 'sollevato', curious: 'curioso', interessato: 'curioso', thinking: 'pensieroso', riflessivo: 'pensieroso', focused: 'concentrato', determinato: 'concentrato',
-  surprised: 'sorpreso', confused: 'confuso', dubbioso: 'scettico', skeptical: 'scettico', sospettoso: 'scettico',
+  relieved: 'sollevato', curious: 'curioso', interessato: 'curioso', thinking: 'pensieroso', riflessivo: 'pensieroso', focused: 'concentrato',
+  surprised: 'sorpreso', confused: 'confuso', dubbioso: 'scettico', skeptical: 'scettico',
   bored: 'annoiato', sleepy: 'assonnato', stanco: 'assonnato', disappointed: 'deluso', sad: 'triste', malinconico: 'triste',
   embarrassed: 'imbarazzato', timido: 'imbarazzato', worried: 'preoccupato', ansioso: 'preoccupato', scared: 'spaventato', paura: 'spaventato', impaurito: 'spaventato',
-  sorridente: 'felice', cattivo: 'arrabbiato', incazzato: 'arrabbiato', nervoso: 'infastidito', pazzo: 'stordito', ubriaco: 'stordito', terrorizzato: 'spaventato', piangente: 'triste', depresso: 'triste', sognante: 'innamorato', geloso: 'infastidito', schifo: 'disgustato', sonno: 'assonnato', stupore: 'stupito',
+  sorridente: 'felice', cattivo: 'arrabbiato', incazzato: 'arrabbiato', nervoso: 'infastidito', pazzo: 'stordito', ubriaco: 'stordito', terrorizzato: 'spaventato', piangente: 'triste', depresso: 'triste', geloso: 'infastidito', schifo: 'disgustato', sonno: 'assonnato', stupore: 'stupito',
+  fiducioso: 'speranzoso', speranza: 'speranzoso', hopeful: 'speranzoso', nostalgia: 'nostalgico', deciso: 'determinato', pentito: 'colpevole', colpa: 'colpevole', guilty: 'colpevole',
+  soddisfatto: 'compiaciuto', compiaciuta: 'compiaciuto', euforia: 'euforico', sospetto: 'sospettoso', suspicious: 'sospettoso', trasognato: 'sognante',
   irritato: 'infastidito', dizzy: 'stordito', frastornato: 'stordito', nauseato: 'stordito', annoyed: 'infastidito', angry: 'arrabbiato', rabbia: 'arrabbiato', furious: 'furioso', disgust: 'disgustato', schifato: 'disgustato'
 };
 const MODEL_EMOS = ['neutro', 'serio', 'empatico', 'sarcastico', 'perplesso', 'sereno', 'felice', 'divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'orgoglioso', 'malizioso', 'sollevato',
   'curioso', 'pensieroso', 'concentrato', 'sorpreso', 'confuso', 'scettico', 'annoiato', 'assonnato', 'deluso', 'triste',
-  'imbarazzato', 'preoccupato', 'spaventato', 'stordito', 'infastidito', 'arrabbiato', 'furioso', 'disgustato'];
+  'imbarazzato', 'preoccupato', 'spaventato', 'stordito', 'infastidito', 'arrabbiato', 'furioso', 'disgustato',
+  'compiaciuto', 'speranzoso', 'nostalgico', 'determinato', 'colpevole', 'euforico', 'sognante', 'sospettoso'];
 const normEmo = (x) => {
   x = (x || '').toLowerCase().trim();
   if (E[x]) return x;
@@ -427,11 +439,11 @@ let moodTimer = 0, settleTimer = 0;
 let spring = .09, colorK = .07;   // velocità della transizione: più lenta quando torna allo stato base
 const gest = { kind: null, t0: 0, dur: 0, dir: 1 };   // gesti brevi sovrapposti all'espressione (es. occhi al cielo)
 let T = target('neutro');
-const cur = {}; const vel = {};
+const cur = {}; const vel = {}, TGT = {};
 for (const k of NUM_KEYS) { cur[k] = T[k]; vel[k] = 0; }
 let col = T.rgb.slice(), col2 = T.rgb2.slice(), lastGlow = '', lastGlow2 = '';
 const blk = { start: 0, dur: 180, amp: 1, next: performance.now() + 2500, double: false };
-let talking = false, talk = 0, talkW = 1, talkTarget = 0, lastFlap = 0;
+let talking = false, talk = 0, talkW = 1, talkTarget = 0, lastFlap = 0, talkTe = 0, talkTo = 0;
 const gaze = { x: 0, y: 0, tx: 0, ty: 0, mx: 0, my: 0, mNext: 0 };
 let lastPointer = 0, saccade = { x: 0, y: 0, t: 0 };
 let sleeping = false, lastActivity = Date.now(), sleepCmd = false;   // sleepCmd: messo a letto o spento a comando (non va disturbato)
@@ -456,8 +468,15 @@ function setMood(name, opts = {}) {
   spring = opts.slow ? .032 : .09; colorK = opts.slow ? .025 : .07;
   if (!opts.temp) { base = name; baseI = i; }
   const changed = name !== mood;
+  // stessa emozione richiesta di nuovo subito (la voce del dispositivo la imposta due volte): niente nuova variante
+  const fresh = changed || Math.abs(i - moodI) > .15 || performance.now() - expr.t0 > 900 || !!opts.mix;
   mood = name; moodI = i;
-  T = target(name, i);
+  if (fresh) {
+    T = target(name, i);
+    if (opts.mix && E[opts.mix] && opts.mix !== name) blendT(T, target(opts.mix, i), .4);   // [emo:felice+sorpreso]
+    flavor(T, name, i);
+    exprKick(name, i, changed);
+  }
   if (persona().noFx && name !== 'stordito') T.fx = null;
   $('moodLabel').textContent = E[name].label + (i < .5 ? ' (lieve)' : '');
   if (opts.temp) moodTimer = setTimeout(() => setMood(sleeping ? 'assonnato' : base, { i: sleeping ? 1 : baseI }), opts.temp);
@@ -485,6 +504,224 @@ function settleToRest(delay = 1100) {
   }, delay);
 }
 function restMood(opts = {}) { const P = persona(); setMood(P.rest, { i: P.restI, ...opts }); }
+
+/* ---------- motore delle espressioni: mai due volte uguali ----------
+   Prima ogni emozione era una posa fissa: stessa faccia ogni volta, con piccoli guizzi casuali. Ora il volto è costruito
+   a strati, come nell'animazione dei personaggi (FACS: unità d'azione del viso che si sommano; BEAT: gesti che seguono
+   il ritmo e il significato del parlato; principi Disney: anticipazione, picco e assestamento):
+   1. VARIANTI: ogni emozione ha più versioni (il sorriso a occhi chiusi, quello largo, quello storto…) scelte a caso
+      senza ripetere l'ultima, con piccole differenze casuali e asimmetrie tra lato destro e sinistro, a volte specchiate;
+   2. DINAMICA: un'emozione nuova arriva con un picco (un po' più forte) e poi si assesta; tenuta a lungo si ammorbidisce;
+   3. MESCOLANZE: il modello può unire due emozioni ([emo:felice+sorpreso:0.8]);
+   4. VITA: rumore organico lento su sopracciglia, palpebre, angoli della bocca e testa (più vivo quando parla);
+   5. GESTI DEL PARLATO: dal testo di ogni frase vengono pianificati i gesti nel punto giusto: sopracciglia che scattano
+      sulle parole importanti, testa che annuisce sui "sì" e scuote sui "no", sopracciglia su e testa inclinata nelle
+      domande, sguardo in alto sui "mmh, vediamo", ammiccamenti, mezzi sorrisi, sospiri a fine frase, battiti sulle pause;
+   6. GESTI SPONTANEI: da fermo si guarda intorno, si morde le labbra, sorride tra sé, sospira, strizza gli occhi;
+      mentre ascolti annuisce ogni tanto quando parli ("ti seguo");
+   7. BOCCA PIÙ VERA: i denti si vedono su E, I, S, Z, F; la lingua su L, T, D, N; parla un po' di lato, ogni frase diversa. */
+const VARIANTS = {
+  felice: [{ lift: .75, ltL: .04, ltR: .04, mO: 2, teeth: .1, mC: 34 }, { eLh: 50, eRh: 50, mO: 18, teeth: .9, mW: 92 }, { mAs: 12, mC: 24, ltR: .2, tilt: -8 }, { lift: .6, blush: .7, tilt: 6, gy: -.2 }],
+  divertito: [{ laugh: 1.3, mO: 38 }, { lift: .8, ltL: .05, ltR: .05, laugh: .8, tilt: -9 }, { mAs: 16, mO: 14, laugh: .4, byL: -66, byR: -52 }, { laugh: .6, gx: .5, gy: -.3, blush: .8 }],
+  entusiasta: [{ star: 0, shine: 1.9, mO: 36, bob: 2.8 }, { lift: .5, mO: 26, laugh: .5 }, { eLh: 66, eRh: 66, byL: -74, byR: -74, mO: 40 }],
+  sereno: [{ lift: .5, ltL: .45, ltR: .45, mC: 12 }, { gy: -.4, gx: .4, mC: 16, tilt: -6 }, { ltL: .2, ltR: .2, mAs: 5, mC: 10 }],
+  triste: [{ mC: -26, wv: 5, gy: .8 }, { gx: -.6, gy: .7, ltL: .35, ltR: .35, tilt: -10 }, { laL: -20, laR: -20, bal: -22, bar: -22, shine: 1.8 }, { mO: 6, wv: 8, mC: -18 }],
+  arrabbiato: [{ mO: 1, teeth: 0, mW: 48, mC: -10 }, { mO: 16, teeth: 1, mW: 70 }, { mAs: -16, mO: 8, teeth: .9, byL: -30, byR: -40 }],
+  sorpreso: [{ mO: 44, mW: 34 }, { mO: 14, mW: 22, eLh: 70, eRh: 70 }, { byL: -78, byR: -62, eLh: 70, eRh: 60, mO: 26, mAs: -6 }],
+  stupito: [{ mO: 34 }, { star: 0, eLh: 68, eRh: 68, shine: 2, mO: 30 }],
+  pensieroso: [{ gx: -.7, gy: -.8 }, { gx: .7, gy: -.8, byL: -44, byR: -54, bal: 6, bar: -8, mAs: 8 }, { gx: .3, gy: .5, ltL: .5, ltR: .5, mW: 30, mAs: -10 }],
+  curioso: [{ tilt: 12, gx: .4 }, { tilt: -12, gx: -.4, byL: -50, byR: -68, bal: 2, bar: -6, ltL: .15, ltR: 0 }, { eLh: 62, eRh: 62, mO: 12, mW: 28 }],
+  sarcastico: [{ mAs: 20, ltL: .5 }, { gy: -.5, gx: .5, mAs: 12 }, { byL: -70, byR: -40, bal: -6, bar: 8, ltL: .3, ltR: .48, mAs: -16, tilt: 5 }],
+  empatico: [{ tilt: -10, gy: .2 }, { tilt: 8, mC: 12, lift: .3 }, { shine: 1.6, bal: -14, bar: -14 }],
+  imbarazzato: [{ gx: .9, gy: .6 }, { gx: -.9, gy: .6, tilt: 8 }, { lift: .6, mC: 14, mAs: 8, blush: 1 }],
+  scettico: [{ ltL: .55, ltR: .15, laL: 10, laR: 0, byL: -36, byR: -62, bal: 14, bar: -6, mAs: 10, gx: .4 }, { mC: -8, mW: 40, gx: -.6 }],
+  perplesso: [{ tilt: -9, gx: -.15, byL: -64, byR: -72 }, { mO: 4, wv: 6, mAs: -8 }],
+  deluso: [{ gy: .9, gx: 0 }, { mAs: -10, mC: -16, tilt: 6 }],
+  infastidito: [{ gx: -.6, mAs: 8 }, { ltL: .5, ltR: .5, mW: 40, mC: -2 }],
+  orgoglioso: [{ lift: .4, ltL: .4, ltR: .4, mC: 22, mAs: 4 }, { gy: -.6, tilt: -8, mAs: 14 }],
+  malizioso: [{ ltL: .22, ltR: .42, laL: 0, laR: 8, byL: -64, byR: -42, bal: -4, bar: 8, mAs: -16, gx: -.5, tilt: -5 }, { mO: 6, teeth: .6, mC: 16 }],
+  innamorato: [{ tilt: 6 }, { heart: 0, lift: .65, ltL: .08, ltR: .08, gy: -.4, blush: 1 }],
+  preoccupato: [{ gx: .5, gy: .3 }, { mW: 36, mO: 2, wv: 8, gx: -.4 }],
+  spaventato: [{ gx: .7 }, { mO: 26, teeth: .9 }],
+  annoiato: [{ gx: -.9, gy: -.4 }, { ltL: .62, ltR: .5, mAs: -8 }],
+  commosso: [{ lift: .5, mC: 24 }, { gy: -.3, wv: 5, mC: 14 }],
+  concentrato: [{ gx: .3, gy: .3, mAs: 6 }, { mW: 34, mC: 0, ltL: .5, ltR: .5 }]
+};
+const MIRROR = [['eLw', 'eRw'], ['eLh', 'eRh'], ['ltL', 'ltR'], ['laL', 'laR'], ['byL', 'byR'], ['bal', 'bar']];
+const JIT = { eLw: 2, eRw: 2, eLh: 2.5, eRh: 2.5, ltL: .04, ltR: .04, laL: 2, laR: 2, lb: .04, byL: 2.5, byR: 2.5, bal: 2, bar: 2, barc: 1.5, mW: 4, mC: 2.5, mAs: 3, tilt: 2, gx: .12, gy: .08 };
+const lastVar = {}, LIDS = new Set(['ltL', 'ltR', 'lb']);
+function flavor(o, name, i) {
+  const vs = VARIANTS[name];
+  if (vs && i >= .3) {
+    let k = Math.random() * vs.length | 0;
+    if (vs.length > 1 && k === lastVar[name]) k = (k + 1 + (Math.random() * (vs.length - 1) | 0)) % vs.length;
+    lastVar[name] = k;
+    const w = .6 + Math.random() * .4;
+    for (const [key, v] of Object.entries(vs[k])) if (key === 'heart' || key === 'star') o[key] = v; else if (typeof o[key] === 'number') o[key] = lerp(o[key], BASE[key] + (v - BASE[key]) * i, w);
+  }
+  // ogni volta un po' diversa: l'ampiezza dell'emozione cambia del ±15% e i due lati non sono mai identici
+  const amp = .85 + Math.random() * .3;
+  // (le palpebre non si amplificano: occhi socchiusi diventerebbero chiusi)
+  for (const [key, j] of Object.entries(JIT)) o[key] = BASE[key] + (o[key] - BASE[key]) * (LIDS.has(key) ? 1 : amp) + (Math.random() - .5) * 2 * j * (.4 + .6 * i);
+  // espressioni asimmetriche: a volte specchiate (il sopracciglio alzato è ora il destro, ora il sinistro)
+  const asym = Math.abs(o.byL - o.byR) > 6 || Math.abs(o.ltL - o.ltR) > .12 || Math.abs(o.mAs) > 6;
+  if (asym && Math.random() < .5) { for (const [a, b] of MIRROR) [o[a], o[b]] = [o[b], o[a]]; o.mAs = -o.mAs; o.tilt = -o.tilt; o.gx = -o.gx; }
+  for (const key of ['ltL', 'ltR', 'lb', 'laugh', 'heart', 'star']) o[key] = clamp(o[key], 0, key === 'laugh' ? 1.4 : 1);
+  return o;
+}
+// mescola due emozioni: la seconda pesa il 40% (forma) e tinge un po' il colore
+function blendT(a, b, k = .4) {
+  for (const key of NUM_KEYS) if (key !== 'heart' && key !== 'star') a[key] = lerp(a[key], b[key], k);
+  a.rgb = mixRGB(a.rgb, b.rgb, k * .6); a.rgb2 = mixRGB(a.rgb2, b.rgb2, k * .6);
+  return a;
+}
+// picco e assestamento: all'arrivo l'emozione "esagera" un attimo, poi si stabilizza; tenuta a lungo si ammorbidisce
+const expr = { t0: 0, peak: 1, emph: 0 };
+const DYN = new Set(['eLw', 'eLh', 'eRw', 'eRh', 'laL', 'laR', 'byL', 'byR', 'bal', 'bar', 'barc', 'mW', 'mC', 'mO', 'mAs', 'tilt', 'blush']);
+function exprKick(name, i, changed) {
+  expr.t0 = performance.now();
+  expr.peak = changed ? 1.1 + Math.random() * .14 + (/sorpreso|stupito|spaventato|entusiasta|furioso/.test(name) ? .14 : 0) : 1.04;
+  if (changed && /sorpreso|stupito|spaventato/.test(name)) ovAdd('widen', 500, .8);   // sussulto
+  if (changed && /felice|divertito|entusiasta/.test(name) && Math.random() < .5) ovAdd('bounce', 420, .6);
+  if (changed && /triste|deluso|sollevato|annoiato/.test(name) && Math.random() < .5) ovAdd('sigh', 1300, .7);
+}
+function exprEnv(now) {
+  const age = (now - expr.t0) / 1000;
+  let env = 1 + (expr.peak - 1) * Math.exp(-age / .5);
+  if (!talking && age > 6 && phase !== 'listening') env *= 1 - Math.min(.16, (age - 6) * .015);
+  return env + expr.emph * .1;
+}
+
+/* gesti sovrapposti (unità d'azione): ognuno ha un inviluppo (attacco, tenuta, rilascio) e somma i suoi spostamenti */
+const ov = [];
+function ovAdd(kind, dur, amp = 1, dir = Math.random() < .5 ? -1 : 1, delay = 0) {
+  if (ov.length > 14) ov.shift();
+  ov.push({ kind, t0: performance.now() + delay, dur, amp, dir });
+}
+const bumpE = (p, a = .15, r = .35) => p < a ? Math.sin(p / a * Math.PI / 2) : p > 1 - r ? Math.sin((1 - p) / r * Math.PI / 2) : 1;
+const D0 = { by: 0, byL: 0, byR: 0, bal: 0, eh: 0, lt: 0, lb: 0, mC: 0, mO: 0, mW: 0, mAs: 0, teeth: 0, gx: 0, gy: 0, aX: 0, aY: 0, aR: 0, sc: 0, blush: 0 };
+const D = { ...D0 };
+function ovEval(now) {
+  Object.assign(D, D0);
+  for (let k = ov.length - 1; k >= 0; k--) {
+    const g = ov[k], p = (now - g.t0) / g.dur;
+    if (p < 0) continue;
+    if (p >= 1) { ov.splice(k, 1); continue; }
+    const a = g.amp, d = g.dir, e = bumpE(p), s2 = Math.sin(p * Math.PI * 2);
+    switch (g.kind) {
+      case 'flash': { const f = bumpE(p, .12, .55); D.by -= 8 * a * f; D.eh += 3 * a * f; D.lt -= .06 * a * f; break; }        // sopracciglia che scattano
+      case 'nod': D.aY += 5 * a * Math.sin(p * Math.PI * 2 * (g.n || 1)) * (1 - p * .4); D.gy += .08 * a * e; break;            // sì
+      case 'shake': D.aX += 7 * a * Math.sin(p * Math.PI * 4) * (1 - p); D.aR += 2.5 * a * Math.sin(p * Math.PI * 4) * (1 - p); break;   // no
+      case 'tilt': D.aR += 6 * a * d * e; D.gx += .1 * d * a * e; break;
+      case 'question': { const f = bumpE(p, .45, .2); D.by -= 7 * a * f; D.eh += 3.5 * a * f; D.aR += 5 * a * d * f; if (d > 0) D.byR -= 3 * a * f; else D.byL -= 3 * a * f; break; }
+      case 'squint': D.lt += .22 * a * e; D.lb += .22 * a * e; D.by += 3 * a * e; break;
+      case 'widen': { const f = bumpE(p, .08, .6); D.eh += 8 * a * f; D.by -= 7 * a * f; D.lt -= .12 * a * f; D.mO += 4 * a * f; break; }
+      case 'smirk': D.mAs += 11 * a * d * e; D.mC += 4 * a * e; if (d > 0) D.byR -= 6 * a * e; else D.byL -= 6 * a * e; break;
+      case 'smile': D.mC += 9 * a * e; D.lb += .12 * a * e; D.mW += 6 * a * e; break;
+      case 'purse': D.mW -= 16 * a * e; D.mC -= 3 * a * e; D.mAs += 6 * a * d * e; D.mO -= 3 * a * e; break;                    // labbra strette, di lato
+      case 'glance': { const f = bumpE(p, .1, .25); D.gx += .75 * a * d * f; D.gy += (g.gy ?? -.15) * a * f; break; }
+      case 'lookup': D.gx += .45 * a * d * e; D.gy -= .85 * a * e; if (d > 0) D.byR -= 5 * a * e; else D.byL -= 5 * a * e; D.mAs += 4 * a * d * e; break;   // "mmh, vediamo…"
+      case 'sigh': { const f = Math.sin(Math.PI * p); D.lt += .35 * a * f; D.aY += 6 * a * f; D.mO += 5 * a * f; D.by += 2 * a * f; D.gy += .25 * a * f; break; }
+      case 'frown': D.bal += 9 * a * e; D.by += 4 * a * e; D.mC -= 3 * a * e; break;
+      case 'lean': D.sc += .045 * a * e; D.by -= 2 * a * e; break;                                                              // si sporge verso di te
+      case 'bounce': D.aY -= 9 * a * Math.sin(Math.PI * p); break;
+      case 'pout': D.mW -= 12 * a * e; D.mC -= 7 * a * e; D.mAs += 3 * d * a * e; break;
+      case 'bite': D.mW -= 8 * a * e; D.mO -= 2 * a * e; D.teeth += .9 * a * e; D.mC += 2 * a * e; D.mAs += 6 * d * a * e; break;   // si morde il labbro
+      case 'cheek': D.lb += .25 * a * e; D.blush += .25 * a * e; D.mC += 4 * a * e; break;
+      case 'double': { const f = p < .25 ? Math.sin(p / .25 * Math.PI) : p > .4 && p < .75 ? Math.sin((p - .4) / .35 * Math.PI) : 0; D.gx += .7 * d * a * f; if (p > .4) D.eh += 6 * a * f; break; }   // ci ripensa e riguarda
+      case 'beat': D.aY += 2.5 * a * Math.sin(Math.PI * p); D.by -= 2 * a * Math.sin(Math.PI * p); break;                        // battito del ritmo
+    }
+  }
+  return D;
+}
+// rumore organico (somma di sinusoidi con frequenze non multiple): mai periodico
+const nz = (t, s) => Math.sin(t * .71 + s * 12.9) * .5 + Math.sin(t * 1.37 + s * 7.3) * .3 + Math.sin(t * 2.93 + s * 3.1) * .2;
+
+/* gesti del parlato pianificati dal testo della frase (tempi stimati dalla lunghezza, come il labiale) */
+const SP_INT = /^(molto|moltissimo|tantissim\w|davvero|assolutamente|proprio|super|incredibil\w|enorm\w|gigantesc\w|fantastic\w|pazzesc\w|tutt[oia]|sempre|mai|nessun\w*|niente|nulla|importantissim\w|bellissim\w|fortissim\w|veramente|totalmente|follia)$/;
+const SP_NEG = /^(no|non|nessun\w*|niente|nulla|mai|neanche|nemmeno|neppure)$/;
+const SP_YES = /^(s[iì]|certo|certamente|esatto|esattamente|giusto|perfetto|ok|okay|chiaro|ovvio|ovviamente|sicuro|sicuramente|appunto|infatti)$/;
+const SP_HES = /^(mmh+|mh+|ehm+|uhm+|beh|be'|allora|dunque|vediamo|forse|magari|credo|penso|insomma|diciamo|boh|chiss[aà]|probabilmente|ipotesi)$/;
+const SP_LIST = /^(primo|prima|secondo|seconda|terzo|terza|poi|inoltre|infine|anche|oppure|quindi|ultimo)$/;
+const SP_YOU = /^(tu|te|ti|tuo|tua|tuoi|tue|voi|vi|vostro|lei)$/;
+const speech = { t0: 0, ev: [], as: 0 };
+function speechPlan(text, emo, rate = 1) {
+  const per = 1000 / (CPS * Math.max(.4, rate)), ev = [];
+  const words = []; let t = 0;
+  // tempo di ogni parola, con le pause della punteggiatura (come lipFromText)
+  const re = /([\p{L}\p{N}'’]+)|([.!?…]+)|([,;:]+)|(\s+)|([^\s])/gu; let m;
+  while ((m = re.exec(text))) {
+    if (m[1]) { words.push({ w: m[1].toLowerCase().replace(/[’']$/, ''), raw: m[1], t, d: m[1].length * per }); t += m[1].length * per; }
+    else if (m[2]) { words.push({ p: m[2], t }); t += per * 4 * m[2].length; }
+    else if (m[3]) { words.push({ p: ',', t }); t += per * 2.5; }
+    else t += per * (m[4] ? 1 : 1);
+  }
+  const W = words.filter(x => x.w), add = (at, kind, dur, amp = 1, dir, extra) => ev.push({ at: Math.max(0, at), kind, dur, amp, dir: dir ?? (Math.random() < .5 ? -1 : 1), ...extra });
+  const q = /\?\s*$/.test(text.trim()), ex = /!\s*$/.test(text.trim());
+  const happy = /felice|divertito|entusiasta|sereno|innamorato|orgoglioso|euforico|compiaciuto/.test(emo), sad = /triste|deluso|commosso|nostalgico|colpevole/.test(emo);
+  const angry = /arrabbiato|furioso|infastidito|determinato/.test(emo), sarc = /sarcastico|malizioso|scettico|sospettoso/.test(emo);
+  // parola più "pesante" all'inizio: battito delle sopracciglia (beat)
+  const first = W.slice(0, 4).sort((a, b) => b.w.length - a.w.length)[0];
+  if (first && first.w.length > 4 && Math.random() < .7) add(first.t, 'flash', 420, .45 + Math.random() * .3);
+  let lastBeat = -1e9, negDone = false, yesDone = false, listDir = 1;
+  W.forEach((x, k) => {
+    const caps = x.raw.length > 2 && x.raw === x.raw.toUpperCase() && /\p{Lu}/u.test(x.raw);
+    if (SP_INT.test(x.w) || caps) { add(x.t, 'flash', 480, caps ? 1 : .8); if (Math.random() < .5) add(x.t, 'widen', 500, .45); if (angry) add(x.t, 'frown', 700, .8); else if (happy && Math.random() < .5) add(x.t, 'cheek', 800, .6); lastBeat = x.t; }
+    else if (SP_NEG.test(x.w) && !negDone && (x.w !== 'non' || Math.random() < .45)) { add(x.t, 'shake', 650, x.w === 'no' ? .8 : .45); negDone = true; }
+    else if (SP_YES.test(x.w) && !yesDone) { add(x.t, 'nod', 700, .7, 1, { n: 1 + (Math.random() < .4 ? 1 : 0) }); yesDone = true; }
+    else if (SP_HES.test(x.w)) { add(x.t - 80, 'lookup', 1000, .7); if (Math.random() < .5) add(x.t, 'purse', 900, .6); }
+    else if (SP_LIST.test(x.w) && k > 0) { add(x.t, 'tilt', 900, .5, listDir); listDir = -listDir; }
+    else if (SP_YOU.test(x.w) && Math.random() < .5) add(x.t, 'lean', 900, .6);
+    else if (x.w.length > 6 && x.t - lastBeat > 1700 && Math.random() < .55) { add(x.t, Math.random() < .6 ? 'beat' : 'flash', 380, .5 + Math.random() * .4); lastBeat = x.t; }
+  });
+  // emozione: gesti tipici sparsi nella frase
+  const mid = t * (.3 + Math.random() * .4);
+  if (sarc && Math.random() < .7) add(mid, 'smirk', 1300, .9);
+  if (happy && Math.random() < .5) add(mid, 'smile', 1200, .7);
+  if (/curioso|perplesso/.test(emo) && Math.random() < .6) add(mid, 'tilt', 1400, .8);
+  if (/pensieroso/.test(emo)) add(t * .2, 'lookup', 1400, .8);
+  if (/empatico/.test(emo)) { add(t * .25, 'tilt', 1800, .6); add(t * .6, 'nod', 1100, .35); }
+  if (/imbarazzato|colpevole/.test(emo) && Math.random() < .6) add(mid, 'glance', 900, .8, undefined, { gy: .5 });
+  // pause: battito di ciglia, sguardo che si sposta un attimo
+  for (const x of words) if (x.p === ',' && Math.random() < .3) add(x.t, Math.random() < .5 ? 'glance' : 'beat', 520, .45);
+  // fine frase
+  if (q) add(Math.max(0, t - 1300), 'question', 1900, .9);
+  else if (ex) { add(Math.max(0, t - 500), 'flash', 500, 1); if (happy) add(t - 400, 'bounce', 450, .7); }
+  else if (sad && Math.random() < .6) add(t - 200, 'sigh', 1300, .7);
+  else if (Math.random() < .55) add(t - 250, 'nod', 600, .4);
+  ev.sort((a, b) => a.at - b.at);
+  speech.ev = ev; speech.t0 = 0; speech.blinkAt = t; speech.as = (Math.random() - .5) * 9;   // ogni frase parla un po' più da un lato
+}
+// fa partire i gesti della frase nel momento in cui la voce arriva a quel punto
+function speechTick(now) {
+  if (!talking) { if (speech.ev.length && speech.t0 && now - speech.t0 > 15000) speech.ev.length = 0; return; }
+  if (!speech.t0) { if (talk > .08 || lip.clock === 'type') speech.t0 = now; else return; }
+  const el = now - speech.t0;
+  while (speech.ev.length && speech.ev[0].at <= el) {
+    const g = speech.ev.shift();
+    ovAdd(g.kind, g.dur, g.amp * (.75 + .25 * moodI), g.dir);
+    if (g.n) ov[ov.length - 1].n = g.n;
+    if (g.gy != null) ov[ov.length - 1].gy = g.gy;
+    if (g.kind === 'flash' || g.kind === 'nod') expr.emph = 1;
+    if ((g.kind === 'question' || g.kind === 'nod' || g.kind === 'sigh') && Math.random() < .5) startBlink(now);
+  }
+}
+/* gesti spontanei quando non parla, e "ti seguo" mentre parli tu */
+const idleG = { next: performance.now() + 5000, bc: 0 };
+function idleTick(now) {
+  if (sleeping || act.kind) return;
+  if (phase === 'listening') {
+    if (micLvl.v > .55 && now > idleG.bc) { ovAdd(Math.random() < .75 ? 'nod' : 'flash', 650, .35 + Math.random() * .25, 1); idleG.bc = now + 1800 + Math.random() * 2600; }
+    return;
+  }
+  if (talking || phase !== 'idle' || now < idleG.next) return;
+  const low = /assonnato|annoiato|triste|deluso/.test(mood), pos = /felice|sereno|divertito|innamorato|compiaciuto/.test(mood);
+  const pool = ['glance', 'glance', 'lookup', 'purse', 'tilt', 'double', 'squint', 'bite', ...(pos ? ['smile', 'smile', 'cheek'] : []), ...(low ? ['sigh', 'sigh', 'pout'] : []), ...(mood === 'sarcastico' ? ['smirk', 'smirk'] : [])];
+  const k = pool[Math.random() * pool.length | 0];
+  ovAdd(k, k === 'glance' ? 900 + Math.random() * 900 : k === 'sigh' ? 1500 : 1100 + Math.random() * 600, .6 + Math.random() * .4);
+  if (k === 'glance' && Math.random() < .4) startBlink(now);
+  idleG.next = now + 3500 + Math.random() * 7000;
+}
 function setPhase(p) {
   if (phase === p) return;
   phase = p;
@@ -700,30 +937,31 @@ function nextBlinkDelay() {
 }
 
 /* ---------- lip-sync: forme della bocca (visemi) dal testo ---------- */
-const VIS = { a: [1, 1.05], à: [1, 1.05], e: [.62, 1.12], è: [.7, 1.12], é: [.6, 1.12], i: [.36, 1.2], ì: [.36, 1.2], í: [.36, 1.2], y: [.36, 1.15],
+const VIS = { a: [1, 1.05], à: [1, 1.05], e: [.62, 1.12, .55], è: [.7, 1.12, .45], é: [.6, 1.12, .55], i: [.36, 1.2, .9], ì: [.36, 1.2, .9], í: [.36, 1.2, .9], y: [.36, 1.15, .8],
   o: [.76, .72], ò: [.8, .72], ó: [.76, .72], u: [.44, .55], ù: [.44, .55], ú: [.44, .55],
-  m: [0, .95], b: [0, .95], p: [0, .95], f: [.12, 1.05], v: [.12, 1.05] };
+  m: [0, .95], b: [0, .95], p: [0, .95], f: [.12, 1.05, 1], v: [.12, 1.05, 1],
+  s: [.16, 1.12, 1], z: [.18, 1.1, 1], c: [.24, 1.05, .6], g: [.26, 1, .3], t: [.22, 1, .5, .8], d: [.24, 1, .4, .8], n: [.22, 1, .3, .7], l: [.3, 1, .3, 1], r: [.26, 1, .2, .6] };
 function viseme(ch) {
   ch = ch.toLowerCase();
   if (VIS[ch]) return VIS[ch];
   if (/\s/.test(ch)) return [.06, 1];
   if (/[.,;:!?…\-—]/.test(ch)) return [0, 1];
-  return /\p{L}/u.test(ch) ? [.26, 1] : [.1, 1];
+  return /\p{L}/u.test(ch) ? [.26, 1, .15] : [.1, 1];
 }
 let lip = { tl: null, t0: 0, clock: 'perf', k: 0 }, lipTok = 0;
 const CPS = 14.5;   // caratteri al secondo del parlato a velocità 1
 function lipFromText(text, from, rate) {
   const per = 1 / (CPS * Math.max(.4, rate)), tl = []; let t = 0;
   for (let k = from; k < text.length; k++) {
-    const ch = text[k], [o, w] = viseme(ch);
+    const ch = text[k], [o, w, te, to] = viseme(ch);
     const d = /[.!?…]/.test(ch) ? per * 4 : /[,;:]/.test(ch) ? per * 2.5 : per;
-    tl.push({ s: t, e: t + d, o, w }); t += d;
+    tl.push({ s: t, e: t + d, o, w, te, to }); t += d;
   }
   lip = { tl, t0: performance.now() / 1000, clock: 'perf', k: 0 };
 }
 function lipFromAlign(al, t0) {
   const ch = al.characters || [], s = al.character_start_times_seconds || [], e = al.character_end_times_seconds || [];
-  const tl = ch.map((c, k) => { const [o, w] = viseme(c); return { s: s[k], e: e[k], o, w }; });
+  const tl = ch.map((c, k) => { const [o, w, te, to] = viseme(c); return { s: s[k], e: e[k], o, w, te, to }; });
   lip = { tl, t0, clock: 'audio', k: 0 };
 }
 /* sincronia labbra-voce: le labbra devono seguire ciò che SENTI, non ciò che il browser sta preparando.
@@ -755,12 +993,14 @@ function lipSample() {
   const env = lip.job?.env, e = env ? clamp((env[Math.floor(t * 100)] || 0) * 5.5, 0, 1) : -1;
   if (t < tl[0].s - .03 || t > tl[tl.length - 1].e + .08) return { o: 0, w: 1, e };
   if (e >= 0) { const nx0 = tl[k + 1], f0 = nx0 ? clamp((t - v.s) / Math.max(.01, v.e - v.s), 0, 1) : 0;
-    const b = f0 > .6 && nx0 ? { o: lerp(v.o, nx0.o, (f0 - .6) * 1.5), w: lerp(v.w, nx0.w, (f0 - .6) * 1.5) } : v;
-    return { o: lip.job.est ? Math.max(b.o, .35) : b.o, w: b.w, e }; }
+    const b = f0 > .6 && nx0 ? coart(v, nx0, (f0 - .6) * 1.5) : v;
+    return { o: lip.job.est ? Math.max(b.o, .35) : b.o, w: b.w, te: b.te, to: b.to, e }; }
   // anticipa leggermente il visema successivo (coarticolazione)
   const nx = tl[k + 1], f = nx ? clamp((t - v.s) / Math.max(.01, v.e - v.s), 0, 1) : 0;
-  return f > .6 && nx ? { o: lerp(v.o, nx.o, (f - .6) * 1.5), w: lerp(v.w, nx.w, (f - .6) * 1.5) } : v;
+  return f > .6 && nx ? coart(v, nx, (f - .6) * 1.5) : v;
 }
+// coarticolazione: la bocca va già verso la forma del suono successivo
+const coart = (a, b, k) => ({ o: lerp(a.o, b.o, k), w: lerp(a.w, b.w, k), te: lerp(a.te || 0, b.te || 0, k), to: lerp(a.to || 0, b.to || 0, k) });
 
 /* ---------- calibrazione automatica della sincronia labbra-voce (Impostazioni → Voce) ----------
    Il telefono dice al browser quanto ritardo hanno le casse, ma spesso sbaglia (cuffie Bluetooth, alcuni Android):
@@ -866,7 +1106,9 @@ function render(now) {
   motionStep(dt, t);
   // molle: le espressioni arrivano con un leggero rimbalzo, come i muscoli (passo fisso, stabile a ogni refresh)
   const steps = Math.max(1, Math.ceil(s60 / 1.25)), h = s60 / steps, damp = Math.pow(.72, h);
-  for (let st = 0; st < steps; st++) for (const k of NUM_KEYS) { vel[k] = vel[k] * damp + (T[k] - cur[k]) * spring * h; cur[k] += vel[k] * h; }
+  const env = exprEnv(now); expr.emph = Math.max(0, expr.emph - dt * 2.5);
+  for (const k of NUM_KEYS) TGT[k] = DYN.has(k) ? BASE[k] + (T[k] - BASE[k]) * env : T[k];
+  for (let st = 0; st < steps; st++) for (const k of NUM_KEYS) { vel[k] = vel[k] * damp + (TGT[k] - cur[k]) * spring * h; cur[k] += vel[k] * h; }
   cur.heart = clamp(cur.heart, 0, 1); cur.star = clamp(cur.star, 0, 1);
   const kc = K(colorK);
   col = col.map((v, i) => lerp(v, T.rgb[i], kc)); col2 = col2.map((v, i) => lerp(v, T.rgb2[i], kc));
@@ -903,6 +1145,11 @@ function render(now) {
   }
   if (now > micro.end) micro.tBL = micro.tBR = micro.tAs = 0;
   micro.bL = lerp(micro.bL, micro.tBL, K(.2)); micro.bR = lerp(micro.bR, micro.tBR, K(.2)); micro.as = lerp(micro.as, micro.tAs, K(.12));
+  // gesti del parlato e spontanei, poi rumore organico (più vivo quando parla, quasi fermo quando dorme)
+  speechTick(now); idleTick(now); ovEval(now);
+  const na = sleeping ? .25 : talking ? 1.5 : phase === 'listening' ? .7 : 1;
+  const nBL = nz(t * .9, 1) * 2.4 * na, nBR = nz(t * .9, 2) * 2.4 * na, nLid = nz(t * .6, 3) * .035 * na, nAs = nz(t * .8, 4) * 2.6 * na,
+    nC = nz(t * .5, 5) * 1.8 * na, nTilt = nz(t * .37, 6) * 1.8 * na, nEh = nz(t * .7, 7) * 1.3 * na, nBal = nz(t * .45, 8) * 1.6 * na;
 
   // sbadiglio (anche spontaneo per la personalità pigra)
   const lazy = persona().yawn && !talking && phase === 'idle';
@@ -926,7 +1173,7 @@ function render(now) {
   if (now > gaze.mNext) { gaze.mx = (Math.random() - .5) * .06; gaze.my = (Math.random() - .5) * .05; gaze.mNext = now + 220 + Math.random() * 600; }
   // movimento del telefono: gli occhi ti cercano e compensano le rotazioni
   const dz = mot.dizzy, dzx = dz ? Math.cos(t * 9) * .7 * dz : 0, dzy = dz ? Math.sin(t * 9) * .5 * dz : 0;
-  const gx = clamp(gaze.tx + gaze.mx + cur.gx + mot.vorX + mot.px * .25 + dzx, -1, 1), gy = clamp(gaze.ty + gaze.my + cur.gy - mot.py * .6 + mot.vorY + dzy, -1, 1);
+  const gx = clamp(gaze.tx + gaze.mx + cur.gx + D.gx + mot.vorX + mot.px * .25 + dzx, -1, 1), gy = clamp(gaze.ty + gaze.my + cur.gy + D.gy - mot.py * .6 + mot.vorY + dzy, -1, 1);
   let gxx = gx, gyy = gy, rollLid = 0, ks = K(dz > .1 ? .3 : now - lastPointer < 2500 ? .2 : .32);
   if (gest.kind === 'eyeroll') {
     const p = (now - gest.t0) / gest.dur;
@@ -988,36 +1235,37 @@ function render(now) {
 
   // occhi + palpebre
   const lidExtra = Math.max(sleeping ? .97 : 0, yawn * .75, mot.faceDown ? .97 : 0);
-  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid, cur.laL, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra, winkL), t);
-  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1 + rollLid, cur.laR, cur.lb + lau * .25, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
+  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5 + D.eh + nEh) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid + D.lt + nLid, cur.laL, cur.lb + lau * .25 + D.lb, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra, winkL), t);
+  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5 + D.eh - nEh * .6) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1 + rollLid + D.lt + nLid * .8, cur.laR, cur.lb + lau * .25 + D.lb, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
 
   // sopracciglia: si muovono con l'enfasi del parlato e si alzano quando ascolta
   const emph = talking ? talk * 4 : 0;
   const bob2 = Math.sin(t * 3) * 1;
   const by = (v, m) => EYE_Y + v + oy * .4 + ppy * 1.4 + bob2 + m - emph - yawn * 10 - lau * 3 - ph.listen * 3;
-  A(el.browL, 'd', browPath(LX + ox * .5 + ppx * 1.4, by(cur.byL, micro.bL), cur.bal, cur.barc, -1));
-  A(el.browR, 'd', browPath(RX + ox * .5 + ppx * 1.4, by(cur.byR, micro.bR), cur.bar, cur.barc, 1));
-  const bo = clamp(Math.max(cur.bo, (Math.abs(micro.bL) + Math.abs(micro.bR)) / 10, yawn * .6, talking ? talk * .35 : 0, ph.listen * .45), 0, 1);
+  A(el.browL, 'd', browPath(LX + ox * .5 + ppx * 1.4, by(cur.byL + D.by + D.byL + nBL, micro.bL), cur.bal + D.bal + nBal, cur.barc, -1));
+  A(el.browR, 'd', browPath(RX + ox * .5 + ppx * 1.4, by(cur.byR + D.by + D.byR + nBR, micro.bR), cur.bar + D.bal - nBal * .7, cur.barc, 1));
+  const bo = clamp(Math.max(cur.bo, (Math.abs(micro.bL) + Math.abs(micro.bR)) / 10, Math.abs(D.by) / 9 + Math.abs(D.bal) / 12, yawn * .6, talking ? talk * .35 : 0, ph.listen * .45), 0, 1);
   A(el.browL, 'opacity', n1(bo)); A(el.browR, 'opacity', n1(bo));
 
   // bocca: visemi dal testo (o dai tempi esatti di ElevenLabs) + volume reale dell'audio
-  let tw = 1;
+  let tw = 1, vte = 0, vto = 0;
   if (talking) {
     const v = lipSample(), lvl = curSrc && analyser ? audioLevelSynced() : -1;
     // voce cloud senza audio in riproduzione (non ancora partito o rete in ritardo): bocca chiusa, mai labiale "a vuoto"
     if (lip.clock === 'audio' && !curSrc) talkTarget = 0;
     // la bocca si apre solo se in quell'istante si sente davvero la voce (inviluppo dell'audio o volume misurato)
-    else if (v) { const g = v.e != null && v.e >= 0 ? v.e : lvl; talkTarget = v.o; tw = v.w; if (g >= 0) talkTarget *= g < .04 ? 0 : .5 + .7 * g; }
+    else if (v) { const g = v.e != null && v.e >= 0 ? v.e : lvl; talkTarget = v.o; tw = v.w; vte = v.te || 0; vto = v.to || 0; if (g >= 0) talkTarget *= g < .04 ? 0 : .5 + .7 * g; }
     else if (lvl >= 0) talkTarget = lvl;
     else if (lip.clock === 'type') { if (now - lastFlap > 85) { talkTarget = Math.random() < .2 ? .1 : .35 + Math.random() * .65; lastFlap = now; } }   // solo testo scritto, senza voce
     else talkTarget = 0;   // voce non ancora uscita: bocca ferma
   } else talkTarget = 0;
   talk = lerp(talk, talkTarget, K(.5)); talkW = lerp(talkW, tw, K(.4));
+  talkTe = lerp(talkTe, talking ? vte : 0, K(.45)); talkTo = lerp(talkTo, talking ? vto : 0, K(.45));
   const shapeK = clamp(talk * 1.6, 0, 1);
-  const mw = Math.max(16, (cur.mW + talk * 8 - yawn * 14) * (1 + (talkW - 1) * shapeK * .75) * aW), hw = mw / 2;
+  const mw = Math.max(16, (cur.mW + D.mW + talk * 8 - yawn * 14) * (1 + (talkW - 1) * shapeK * .75) * aW), hw = mw / 2;
   const mx = 200 + ox * .6 + ppx * .7, my = MY + cur.mY + oy * .5 + ppy * .7 - ph.listen * 1.5;
-  const open = Math.max(0, cur.mO + talk * 24 + yawn * 46 + lau * 12 + aOpen + (sleeping && !offMode ? Math.sin(t * 1.4) * 3 + 3 : 0));
-  const c = cur.mC - yawn * cur.mC, w = cur.wv * Math.sin(t * 4), as = cur.mAs + micro.as;
+  const open = Math.max(0, cur.mO + D.mO + talk * 24 + yawn * 46 + lau * 12 + aOpen + (sleeping && !offMode ? Math.sin(t * 1.4) * 3 + 3 : 0));
+  const c = cur.mC + D.mC + nC * (1 - yawn) - yawn * cur.mC, w = cur.wv * Math.sin(t * 4), as = cur.mAs + micro.as + D.mAs + nAs + speech.as * clamp(talk * 2, 0, 1);
   const yL = my + as * .3, yR = my - as, cy = my + c * .9;
   const lift = open * (.45 - clamp(c / 60, 0, .3));
   const up = `M${n1(mx - hw)} ${n1(yL)} C${n1(mx - hw / 3)} ${n1(cy - w - lift)} ${n1(mx + hw / 3)} ${n1(cy + w - lift)} ${n1(mx + hw)} ${n1(yR)}`;
@@ -1028,15 +1276,16 @@ function render(now) {
   // denti e lingua dentro la bocca
   const d = Math.min(open * .38, 7), sx = .8;
   A(el.teeth, 'd', `M${n1(mx - hw * sx)} ${n1(yL + d)} C${n1(mx - hw / 3)} ${n1(cy - w - lift + d)} ${n1(mx + hw / 3)} ${n1(cy + w - lift + d)} ${n1(mx + hw * sx)} ${n1(yR + d)}`);
-  A(el.teeth, 'stroke-width', n1(clamp(open * .38, 0, 8)));
-  A(el.teeth, 'opacity', open > 8 ? n1(cur.teeth * clamp((open - 8) / 10, 0, 1) * .9) : 0);
+  // denti: dell'espressione (sorriso aperto, rabbia), del parlato (E, I, S, Z, F) o del labbro morso
+  A(el.teeth, 'stroke-width', n1(clamp(Math.max(open * .38, D.teeth * 3.5, talkTe * 3.2), 0, 8)));
+  A(el.teeth, 'opacity', n1(clamp(Math.max(open > 8 ? cur.teeth * clamp((open - 8) / 10, 0, 1) * .9 : 0, talkTe * clamp(open / 5, 0, 1) * .8, D.teeth * .85), 0, 1)));
   const lowMid = my + .75 * (c * .9 + open * 1.3);
-  A(el.tongue, 'cx', n1(mx + w * .2)); A(el.tongue, 'cy', n1(lowMid - open * .12));
+  A(el.tongue, 'cx', n1(mx + w * .2)); A(el.tongue, 'cy', n1(lowMid - open * .12 - talkTo * open * .45));   // L, T, D, N: la punta sale verso i denti
   A(el.tongue, 'rx', n1(hw * .45)); A(el.tongue, 'ry', n1(Math.max(0, open * .32)));
-  A(el.tongue, 'opacity', open > 10 ? n1(clamp(cur.tongue, 0, 1) * .85) : 0);
+  A(el.tongue, 'opacity', n1(Math.max(open > 10 ? clamp(cur.tongue, 0, 1) * .85 : 0, talkTo * clamp((open - 3) / 6, 0, 1) * .8)));
 
   // guance: gradiente radiale che sfuma a zero sui bordi
-  const blush = cur.blush * (.85 + Math.sin(t * 2) * .15);
+  const blush = clamp(cur.blush + D.blush, 0, 1.2) * (.85 + Math.sin(t * 2) * .15);
   const bcy = 242 - cur.lb * 10 + ppy * .8;
   A(el.blushL, 'opacity', n1(blush)); A(el.blushR, 'opacity', n1(blush));
   A(el.blushL, 'cy', n1(bcy)); A(el.blushR, 'cy', n1(bcy));
@@ -1067,6 +1316,8 @@ function render(now) {
 
   // tocco: il volto si ritrae dal dito e oscilla tornando a posto
   if (poke.t0 && now - poke.t0 < 700) { const q = (now - poke.t0) / 700, f = (1 - q) ** 2; aX += -poke.dx * 12 * f + Math.sin(q * 20) * 3 * f; aY += -poke.dy * 9 * f; aS *= 1 - .06 * f; }
+  // gesti della testa (annuire, scuotere, inclinare, sporgersi) e oscillazione lenta
+  aX += D.aX; aY += D.aY; aR += D.aR + nTilt; aS *= 1 + D.sc;
   // corpo: fluttuazione, inclinazione, tremore, risata, postura di ascolto
   const fy = Math.sin(t * 1.6 * Math.max(.5, cur.bob)) * 6 * cur.bob - lau * 5 - L1 * 3 - (talking ? talk * 1.5 : 0) + aY;
   const sx2 = (cur.shake > .05 ? (Math.random() - .5) * cur.shake * 3 : 0) + (aShake ? (Math.random() - .5) * aShake * 3 : 0) + aX;
@@ -1592,6 +1843,8 @@ function systemPrompt() {
     `  sarcasmo, ironia, frecciatine → sarcastico (o malizioso se è un dispetto giocoso); critica, offesa, irritazione → infastidito, arrabbiato o deluso; ` +
     `battuta genuina, allegria → divertito o felice; serietà, informazioni → serio o neutro; vicinanza, conforto → empatico; dubbio, sorpresa → perplesso, sorpreso o scettico.\n` +
     `- MAI felice, divertito o entusiasta su una frase che critica, prende in giro o offende.\n` +
+    `- Puoi mescolare due emozioni con + quando la frase le ha entrambe (es. [emo:felice+sorpreso:0.8], [emo:triste+sereno:0.6], [emo:sarcastico+divertito:0.7]). ` +
+    `Varia: usa tutta la gamma delle emozioni e le intensità, non sempre le stesse.\n` +
     `- Se il tono cambia a metà risposta, cambia tag (es. "[emo:empatico:0.6] Capisco, è una bella domanda. [emo:sarcastico:0.8] Peccato che la risposta fosse nella domanda.").\n` +
     (P.tones ? `- ${P.tones}\n` : '') +
     `VOCE (le emozioni si devono anche SENTIRE): puoi mettere nel testo dei suoni che la tua voce fa davvero: [ride] (risata), [risatina], [sospira], [sbuffa], ` +
@@ -1613,7 +1866,7 @@ function systemPrompt() {
     `(es. [apri:WhatsApp]); se è un'app poco conosciuta aggiungi il pacchetto Android dopo una barra (es. [apri:Duolingo|com.duolingo]). ` +
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
-    `Non dire mai che non puoi aprire app o mettere musica.\n` + PHONE_RULE() + GEO_RULE() + SP_RULE() +
+    `Non dire mai che non puoi aprire app o mettere musica.\n` + FILE_RULE() + PHONE_RULE() + GEO_RULE() + SP_RULE() +
     `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
     `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
     `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte. ` +
@@ -1709,11 +1962,11 @@ async function callLLMRaw(messages, opt, U) {
   const alive = () => opt.onAlive?.();
   let full = '';
   const emit = (t) => { if (t) { full += t; onDelta?.(t); } };
-  const search = searchOn();
-  const sys = systemPrompt() + (search ? '\n' + SEARCH_RULE : '') + '\nDATA E ORA: ogni domanda dell\'utente termina con l\'ora del suo telefono tra parentesi quadre: usala per rispondere a "che ore sono", "che giorno è" e simili.' + (opt.nudge ? '\n\n' + opt.nudge : '');
+  const search = !opt.system && searchOn();
+  const sys = opt.system || systemPrompt() + (search ? '\n' + SEARCH_RULE : '') + '\nDATA E ORA: ogni domanda dell\'utente termina con l\'ora del suo telefono tra parentesi quadre: usala per rispondere a "che ore sono", "che giorno è" e simili.' + (opt.nudge ? '\n\n' + opt.nudge : '');
   // con boost diamo molto più spazio: serve ai modelli che "ragionano" e finiscono i token prima di rispondere
   // long: risposte che devono essere più articolate (il racconto dell'osservazione)
-  const maxTok = () => opt.boost ? Math.max(1500, lenCfg().tokens * 4) : opt.long ? Math.max(900, lenCfg().tokens) : lenCfg().tokens;
+  const maxTok = () => opt.maxTokens ? opt.maxTokens : opt.boost ? Math.max(1500, lenCfg().tokens * 4) : opt.long ? Math.max(900, lenCfg().tokens) : lenCfg().tokens;
   messages = cleanMessages(messages);
   if (!messages.length) throw llmErr('Nessun messaggio da inviare al modello.', 'other');
   // foto dalla fotocamera: va allegata all'ultimo messaggio dell'utente, nel formato di ogni fornitore
@@ -1963,30 +2216,32 @@ function parseIntensity(v) {
   return clamp(n, .2, 1);
 }
 // tag emotivi: [emo:sarcastico:0.7], [sarcastico], [sarcastico:0.7] (i tag non riconosciuti vengono solo tolti dal testo)
-const TAG_SRC = String.raw`\[(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?([a-zàèéìòù]+)(?:\s*[:,\s]\s*([\d.,]+%?))?\s*\]`;
+const TAG_SRC = String.raw`\[(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?([a-zàèéìòù]+)(?:\s*\+\s*([a-zàèéìòù]+))?(?:\s*[:,\s]\s*([\d.,]+%?))?\s*\]`;
 function parseSegments(raw) {
   const re = new RegExp(TAG_SRC, 'gi');
-  const segs = []; let last = 0, emo = null, inten = 1, m;
+  const segs = []; let last = 0, emo = null, inten = 1, mix = null, m;
   while ((m = re.exec(raw))) {
     const txt = raw.slice(last, m.index).trim();
-    if (txt) segs.push({ emo, i: inten, text: txt });
-    const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[2]); }
+    if (txt) segs.push({ emo, i: inten, text: txt, mix });
+    const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[3]); mix = m[2] ? normEmo(m[2]) : null; }
     last = re.lastIndex;
   }
   const tail = raw.slice(last).trim();
-  if (tail) segs.push({ emo, i: inten, text: tail });
-  return segs.map(s => ({ emo: s.emo, i: s.i, text: s.text.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim() }))
-    .filter(s => s.text).map(s => toneCheck(s.emo, s.emo ? s.i : .7, s.text));
+  if (tail) segs.push({ emo, i: inten, text: tail, mix });
+  return segs.map(s => ({ emo: s.emo, i: s.i, mix: s.mix, text: s.text.replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim() }))
+    .filter(s => s.text).map(s => withMix(toneCheck(s.emo, s.emo ? s.i : .7, s.text), s.emo, s.mix));
 }
 
 /* coerenza tra significato ed espressione: il volto non sorride mai mentre critica, offende o fa del sarcasmo.
    Il tag del modello vince, tranne quando contraddice in modo evidente il contenuto della frase. */
-const POSITIVE = new Set(['felice', 'divertito', 'entusiasta', 'innamorato', 'sereno', 'orgoglioso', 'sollevato', 'stupito', 'commosso', 'neutro']);
-const SMILEY = new Set(['felice', 'divertito', 'entusiasta', 'innamorato', 'sereno', 'orgoglioso', 'sollevato']);
+const POSITIVE = new Set(['compiaciuto', 'euforico', 'speranzoso', 'sognante', 'felice', 'divertito', 'entusiasta', 'innamorato', 'sereno', 'orgoglioso', 'sollevato', 'stupito', 'commosso', 'neutro']);
+const SMILEY = new Set(['compiaciuto', 'euforico', 'felice', 'divertito', 'entusiasta', 'innamorato', 'sereno', 'orgoglioso', 'sollevato']);
 const RX_INSULT = /\b(idiot|stupid|scem|cretin|imbecill|deficient|ridicol|patetic|penos|pessim|incapac|ignorant|sfigat|mediocr|inutil|disastr|vergogn|schif|fai pena|che pena|ma per favore|lascia perdere|non ci arrivi|non capisci (niente|nulla)|sei (proprio|davvero) un|ti prego,? smetti|perdita di tempo)/i;
 const RX_SARC = /(complimenti|che genio|genio del|bravissim\w*,|ma dai|certo,? come no|ovviamente|che sorpresa|chi l'avrebbe mai detto|addirittura|che originale|che novità|ma pensa|incredibile,? davvero|wow,? (che|proprio)|oh,? (che|una|un) )/i;
 const RX_LAUGH = /(ah ?ah|ahah|haha|ih ?ih|eh ?eh|che ridere|mi fai ridere)/i;
 const RX_CARE = /(mi dispiace|purtroppo|capisco (che|come|quanto)|è (dura|difficile)|ti sono vicin|non sei sol|sono qui per te)/i;
+// la seconda emozione di una mescolanza resta solo se il controllo di coerenza non ha cambiato la prima
+const withMix = (r, emo, mix) => (mix && r.emo === emo && mix !== emo ? { ...r, mix } : r);
 function toneCheck(emo, i, text) {
   const P = persona(), roast = S.personality === 'roast';
   if (!emo) emo = guessEmo(text);
@@ -2041,11 +2296,11 @@ function makeThinkFilter() {
 }
 function makeSegmenter(emit) {
   const TAG = new RegExp('^' + TAG_SRC, 'i');
-  let buf = '', emo = null, inten = 1, count = 0, actions = 0;
+  let buf = '', emo = null, inten = 1, mix = null, count = 0, actions = 0;
   const out = (txt) => {
     const clean = markSounds(txt).replace(/\[[^\]]*\]/g, '').replace(/[*_#`>]+/g, '').replace(/\s+/g, ' ').trim();
     if (!clean || !/[\p{L}\p{N}]/u.test(clean)) return;
-    emit(toneCheck(emo, emo ? inten : .7, clean)); count++;
+    emit(withMix(toneCheck(emo, emo ? inten : .7, clean), emo, mix)); count++;
   };
   function pump(final) {
     for (;;) {
@@ -2066,6 +2321,8 @@ function makeSegmenter(emit) {
         if (gt) { emit({ geo: gt }); actions++; buf = buf.slice(close + 1); continue; }
         const spt = spOfTag(whole);
         if (spt) { emit({ spotify: spt }); actions++; buf = buf.slice(close + 1); continue; }
+        const fl = FILE_TAG.test(whole) ? fileOfTag(whole) : null;
+        if (fl) { emit({ file: fl }); actions++; buf = buf.slice(close + 1); continue; }
         const ph = PHONE_TAG.test(whole) ? phoneOfTag(whole) : null;
         if (ph) { emit({ phone: ph }); actions++; buf = buf.slice(close + 1); continue; }
         if (PHONE_TAG.test(whole)) { dbg('parse', 'comando del telefono incompleto', whole); buf = buf.slice(close + 1); continue; }
@@ -2079,11 +2336,11 @@ function makeSegmenter(emit) {
           buf = buf.slice(close + 1); continue;
         }
         const m = TAG.exec(whole);
-        if (m) { const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[2]); } buf = buf.slice(close + 1); continue; }
+        if (m) { const n = normEmo(m[1]); if (n) { emo = n; inten = parseIntensity(m[3]); mix = m[2] ? normEmo(m[2]) : null; } buf = buf.slice(close + 1); continue; }
         const inner = whole.slice(1, -1), salv = bracketText(inner);
         // l'eventuale emozione all'inizio delle parentesi vale comunque
         const head = /^\s*(?:(?:emo|emozione|emotion|tono|tone)\s*[:=]\s*)?([a-zàèéìòù]+)(?:\s*[:,]\s*([\d.,]+%?))?/i.exec(inner);
-        if (salv) { if (head) { const n = normEmo(head[1]); if (n) { emo = n; inten = parseIntensity(head[2]); } } dbg('parse', 'testo recuperato da dentro le parentesi', salv.slice(0, 60)); buf = salv.replace(/\[/g, '(') + ' ' + buf.slice(close + 1); continue; }
+        if (salv) { if (head) { const n = normEmo(head[1]); if (n) { emo = n; inten = parseIntensity(head[2]); mix = null; } } dbg('parse', 'testo recuperato da dentro le parentesi', salv.slice(0, 60)); buf = salv.replace(/\[/g, '(') + ' ' + buf.slice(close + 1); continue; }
         buf = buf.slice(close + 1); continue;
       }
       const tagAt = buf.indexOf('['), region = tagAt < 0 ? buf : buf.slice(0, tagAt);
@@ -2151,7 +2408,8 @@ function sayText(t, engine) {
 const EMO_PROS = { felice: [1.04, 1.06], divertito: [1.07, 1.1], entusiasta: [1.12, 1.14], stupito: [1.05, 1.15], sorpreso: [1.06, 1.14], innamorato: [.95, 1.05, .9],
   triste: [.86, .88, .8], deluso: [.9, .92, .9], commosso: [.88, .95, .85], empatico: [.94, .98, .9], sereno: [.96, 1], assonnato: [.82, .9, .75], annoiato: [.88, .92, .85],
   arrabbiato: [1.08, .94], furioso: [1.15, .9], infastidito: [1.04, .96], spaventato: [1.15, 1.18], preoccupato: [1.03, 1.04, .9], imbarazzato: [.96, 1.04, .85],
-  sarcastico: [.94, .96], scettico: [.95, .95], perplesso: [.97, 1.03], curioso: [1.02, 1.05], pensieroso: [.93, .98, .9] };
+  sarcastico: [.94, .96], scettico: [.95, .95], perplesso: [.97, 1.03], curioso: [1.02, 1.05], pensieroso: [.93, .98, .9],
+  euforico: [1.12, 1.15], speranzoso: [1, 1.05], nostalgico: [.9, .96, .9], colpevole: [.92, .98, .85], determinato: [1.02, .96], compiaciuto: [.96, 1], sognante: [.9, 1.02, .9], sospettoso: [.95, .95] };
 function emoProsody(emo, i) {
   const p = EMO_PROS[emo], k = clamp(i ?? .7, 0, 1);
   if (!p) return { r: 1, p: 1, v: 1 };
@@ -2259,7 +2517,8 @@ function makeSpeaker(opts = {}) {
     opts.onFirst?.(); opts.onFirst = null;
     botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now();
     if (!opts.loud) bargeArm();
-    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
+    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp, mix: it.mix });
+    speechPlan(it.text, it.emo, it.jobP ? 1 : ttsRate());
     setPhase('speaking');
     if (it.sounds?.length) soundFace(it.sounds);
     shown += (shown ? ' ' : '') + it.text;
@@ -2292,7 +2551,7 @@ function makeSpeaker(opts = {}) {
       try { await audioReady(); } finally { bargeWait = false; }
       if (!alive()) return;
       // l'espressione parte un istante prima della voce, così è già formata quando senti la frase
-      setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp });
+      setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp, mix: it.mix });
       const ok = await speakOne(sayText(it.raw, 'browser'), () => begin(it), it.emo, opts.raw ? it.i : pI(it.i), opts.loud);
       if (ok || !alive()) return;
       ttsBroken = true;   // la voce del dispositivo non parte: per questo turno scriviamo e basta
@@ -2301,7 +2560,8 @@ function makeSpeaker(opts = {}) {
     const from = shown.length;
     it.started = true; opts.onFirst?.(); opts.onFirst = null;
     botSaid.text = (botSaid.text + ' ' + it.text).slice(-400); botSaid.t = Date.now(); bargeArm();
-    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp }); setPhase('speaking');
+    setMood(it.emo, { i: opts.raw ? it.i : pI(it.i), temp: opts.temp, mix: it.mix }); setPhase('speaking');
+    speechPlan(it.text, it.emo, 1.2);
     shown += (shown ? ' ' : '') + it.text;
     if (opts.bubble !== false) await typeOne(shown, from);
     else { lip = { tl: null, t0: 0, clock: 'type', k: 0 }; talking = true; await new Promise(r => setTimeout(r, 400 + it.text.length * 45)); talking = false; }
@@ -2892,8 +3152,8 @@ function addAlign(job, al, before) {
   if (!ch.length) return;
   const off = st[0] + .02 < job.alignEnd ? before : 0;
   for (let k = 0; k < ch.length; k++) {
-    const [o, w] = viseme(ch[k]);
-    job.tl.push({ s: st[k] + off, e: en[k] + off, o, w });
+    const [o, w, te, to] = viseme(ch[k]);
+    job.tl.push({ s: st[k] + off, e: en[k] + off, o, w, te, to });
     job.al.c.push(ch[k]); job.al.s.push(st[k] + off); job.al.e.push(en[k] + off);
   }
   job.alignEnd = en[en.length - 1] + off;
@@ -3077,8 +3337,8 @@ function caVoiceCfg(emo, i, loud) {
 function estTimeline(text, speed) {
   const per = 1 / (CPS * Math.max(.5, speed)), tl = []; let t = 0;
   for (const ch of text) {
-    const [o, w] = viseme(ch), d = /[.!?…]/.test(ch) ? per * 4 : /[,;:]/.test(ch) ? per * 2.5 : per;
-    tl.push({ s: t, e: t + d, o, w }); t += d;
+    const [o, w, te, to] = viseme(ch), d = /[.!?…]/.test(ch) ? per * 4 : /[,;:]/.test(ch) ? per * 2.5 : per;
+    tl.push({ s: t, e: t + d, o, w, te, to }); t += d;
   }
   return tl;
 }
@@ -3091,7 +3351,7 @@ function addWords(job, wt) {
     if (!isFinite(s)) continue;
     if (s > job.wEnd + .04) job.tl.push({ s: job.wEnd, e: s, o: .04, w: 1 });   // pausa tra le parole: bocca quasi chiusa
     const chars = [...w], per = (e - s) / Math.max(1, chars.length);
-    chars.forEach((ch, j) => { const [o, ww] = viseme(ch); job.tl.push({ s: s + j * per, e: s + (j + 1) * per, o, w: ww }); });
+    chars.forEach((ch, j) => { const [o, ww, te, to] = viseme(ch); job.tl.push({ s: s + j * per, e: s + (j + 1) * per, o, w: ww, te, to }); });
     job.wEnd = e;
   }
 }
@@ -4120,6 +4380,426 @@ function launchCard(L) {
   requestAnimationFrame(() => c.classList.add('show'));
   clearTimeout(launchCard.t); if (!L.keep) launchCard.t = setTimeout(hide, 25000);
 }
+
+/* ---------- file e documenti: scrive Markdown, PDF, Word, HTML, testo, CSV, JSON o codice e li salva ----------
+   "scrivi un PDF con il riassunto", "salvami un file Word con la lettera", "crea un Markdown con la lista della spesa":
+   il modello mette il tag [file:nome.estensione|cosa deve contenere] (oppure lo riconosciamo dalla frase) e dice una frase breve.
+   Poi, a risposta finita:
+   1. un secondo giro del modello scrive il contenuto completo (in Markdown per i documenti, grezzo per CSV, JSON e codice),
+      con la conversazione recente come contesto, così "fammi un PDF con quello che ci siamo detti" funziona;
+   2. il contenuto diventa il formato chiesto, senza librerie esterne (funziona anche offline):
+      PDF scritto a mano (font standard Helvetica/Courier, titoli, elenchi, tabelle, citazioni, codice, numeri di pagina),
+      Word .docx (pacchetto ZIP con document.xml e stili), HTML impaginato, testo semplice;
+   3. il file viene salvato nella cartella che l'utente ha autorizzato (File System Access: il browser chiede il permesso di
+      scrittura, che si dà una volta in Impostazioni → Assistente → File o toccando "Salva" la prima volta). Senza un tocco
+      recente il browser non mostra la richiesta: compare un pulsante da toccare. Dove le cartelle non sono disponibili
+      (iPhone, Android) il file viene scaricato (cartella Download) o condiviso. */
+const FILE_TAG = /^\[\s*(?:file|documento|doc|salva[ _-]?file|crea[ _-]?file)\s*[:=]\s*([^\]|]+?)\s*(?:\|\s*([^\]]*?)\s*)?\]$/i;
+const FILE_MIME = { md: 'text/markdown', txt: 'text/plain', pdf: 'application/pdf', html: 'text/html', htm: 'text/html', csv: 'text/csv', json: 'application/json',
+  docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xml: 'application/xml', svg: 'image/svg+xml', js: 'text/javascript', css: 'text/css' };
+const FILE_DOCS = new Set(['md', 'pdf', 'docx', 'html', 'htm', 'txt']);   // documenti: il modello scrive in Markdown e lo convertiamo
+const FILE_EXT_OF = { pdf: 'pdf', word: 'docx', docx: 'docx', doc: 'docx', documento: 'docx', markdown: 'md', md: 'md', txt: 'txt', testo: 'txt', html: 'html', web: 'html',
+  csv: 'csv', excel: 'csv', foglio: 'csv', tabella: 'csv', json: 'json', file: 'md' };
+const fileExt = (n) => (/\.([a-z0-9]{1,6})$/i.exec(n || '')?.[1] || '').toLowerCase();
+function fileName(name, ext) {
+  let n = String(name || '').normalize('NFC').replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+  ext = (ext || fileExt(n) || 'md').toLowerCase().replace(/^markdown$/, 'md').replace(/^word$/, 'docx').replace(/^doc$/, 'docx');
+  if (!n || /^\.?[a-z0-9]{1,6}$/i.test(n)) n = 'kairos-' + new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+  if (fileExt(n) !== ext) n = n.replace(/\.(?:md|markdown|txt|pdf|docx?|html?|csv|json)$/i, '') + '.' + ext;
+  return n;
+}
+function fileOfTag(whole) {
+  const m = FILE_TAG.exec(whole); if (!m) return null;
+  const raw = m[1].trim(), ext = fileExt(raw) || FILE_EXT_OF[raw.toLowerCase()] || 'md';
+  return { name: fileName(FILE_EXT_OF[raw.toLowerCase()] ? '' : raw, ext), about: (m[2] || '').trim().slice(0, 400) };
+}
+// dalla frase dell'utente, se il modello si dimentica il tag: "scrivi un pdf con…", "salva in un file word…"
+function detectFile(text) {
+  const t = (text || '').toLowerCase();
+  if (!/\b(scriv\w*|cre[ai]\w*|fa(?:mmi|i|re|resti)|prepar\w*|salv\w*|gener\w*|esport\w*|redig\w*|metti\w*|trasform\w*|convert\w*)\b/.test(t)) return null;
+  const m = /\b(?:in |un |una |il |nel |come |formato )\s*(?:file |documento )?(pdf|word|docx|markdown|md|txt|html|csv|excel|json)\b/.exec(t)
+    || /\b(pdf|word|docx|markdown|file di testo|pagina html|csv|json)\b/.exec(t)
+    || /\b(?:un|in un|nel|sul)\s+(file|documento)\b/.exec(t);
+  if (!m) return null;
+  const w = m[1] === 'file di testo' ? 'txt' : m[1] === 'pagina html' ? 'html' : m[1];
+  const ext = FILE_EXT_OF[w] || 'md';
+  const named = /\b(?:chiamat[oa]|di nome|nome)\s+[«"“']?([\w .-]{2,40}?)[»"”']?(?=[,.;!?]|$)/i.exec(text);
+  const topic = /\b(?:su|sul|sulla|sui|sulle|sullo|riguardo a|riguardo al|di|del|della|con)\s+(.{3,40}?)(?=[,.;!?]|$)/i.exec(text.replace(m[0], ' '));
+  const slug = (named?.[1] || topic?.[1] || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+  return { name: fileName(slug, ext), about: '' };
+}
+
+/* --- Markdown → blocchi (titoli, paragrafi, elenchi, citazioni, codice, tabelle, righe) --- */
+function mdBlocks(md) {
+  const L = String(md || '').replace(/\r\n?/g, '\n').split('\n'), out = [];
+  let para = [];
+  const flush = () => { if (para.length) { out.push({ t: 'p', text: para.join(' ') }); para = []; } };
+  for (let k = 0; k < L.length; k++) {
+    const line = L[k], tr = line.trim();
+    if (/^```/.test(tr)) { flush(); const code = []; for (k++; k < L.length && !/^```/.test(L[k].trim()); k++) code.push(L[k]); out.push({ t: 'code', text: code.join('\n') }); continue; }
+    if (!tr) { flush(); continue; }
+    let m;
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(tr))) { flush(); out.push({ t: 'h', level: m[1].length, text: m[2].replace(/\s*#+$/, '') }); continue; }
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(tr)) { flush(); out.push({ t: 'hr' }); continue; }
+    if ((m = /^(\s*)([-*+•]|\d+[.)])\s+(.*)$/.exec(line))) {
+      flush(); const ord = /\d/.test(m[2]);
+      out.push({ t: 'li', depth: Math.min(3, Math.floor(m[1].replace(/\t/g, '  ').length / 2)), ord, n: ord ? parseInt(m[2]) : 0, text: m[3].replace(/^\[( |x)\]\s*/i, (x, c) => c === ' ' ? '☐ ' : '☑ ') }); continue;
+    }
+    if (/^>/.test(tr)) { flush(); const q = [tr.replace(/^>\s?/, '')]; while (k + 1 < L.length && /^>/.test(L[k + 1].trim())) q.push(L[++k].trim().replace(/^>\s?/, '')); out.push({ t: 'quote', text: q.join(' ') }); continue; }
+    if (/^\|.*\|$/.test(tr)) {
+      flush(); const rows = [];
+      for (; k < L.length && /^\|.*\|$/.test(L[k].trim()); k++) { const r = L[k].trim().slice(1, -1).split('|').map(c => c.trim()); if (!r.every(c => /^:?-{2,}:?$/.test(c))) rows.push(r); }
+      k--; if (rows.length) out.push({ t: 'table', rows }); continue;
+    }
+    para.push(tr);
+  }
+  flush();
+  return out;
+}
+// testo con **grassetto**, *corsivo*, `codice` e [link](url) → pezzi con lo stile
+function mdInline(text) {
+  const runs = [], re = /(\*\*|__)(.+?)\1|(\*|_)(?!\s)(.+?)\3(?![\w])|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)/g;
+  let last = 0, m;
+  const push = (t, st = {}) => { if (t) runs.push({ text: t, ...st }); };
+  while ((m = re.exec(text))) {
+    push(text.slice(last, m.index));
+    if (m[2] != null) { for (const r of mdInline(m[2])) runs.push({ ...r, b: true }); }
+    else if (m[4] != null) { for (const r of mdInline(m[4])) runs.push({ ...r, i: true }); }
+    else if (m[5] != null) push(m[5], { code: true });
+    else push(m[6] + (m[7] && m[7] !== m[6] ? ` (${m[7]})` : ''), { link: m[7] });
+    last = re.lastIndex;
+  }
+  push(text.slice(last));
+  return runs;
+}
+const mdPlain = (t) => mdInline(t).map(r => r.text).join('');
+const escX = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+/* --- testo semplice --- */
+function mdToTxt(md) {
+  return mdBlocks(md).map(b => b.t === 'h' ? (b.level <= 2 ? mdPlain(b.text).toUpperCase() : mdPlain(b.text)) + '\n' + (b.level <= 2 ? '='.repeat(Math.min(60, mdPlain(b.text).length)) : '')
+    : b.t === 'li' ? '  '.repeat(b.depth) + (b.ord ? b.n + '. ' : '• ') + mdPlain(b.text)
+    : b.t === 'quote' ? '  « ' + mdPlain(b.text) + ' »' : b.t === 'code' ? b.text.replace(/^/gm, '    ')
+    : b.t === 'hr' ? '----------' : b.t === 'table' ? b.rows.map(r => r.map(mdPlain).join(' | ')).join('\n') : mdPlain(b.text)).join('\n\n').replace(/\n{3,}/g, '\n\n') + '\n';
+}
+/* --- HTML impaginato --- */
+function mdToHtml(md, title) {
+  const inl = (t) => mdInline(t).map(r => { let h = escX(r.text); if (r.code) h = `<code>${h}</code>`; if (r.b) h = `<strong>${h}</strong>`; if (r.i) h = `<em>${h}</em>`;
+    if (r.link && /^https?:/i.test(r.link)) h = `<a href="${escX(r.link)}">${escX(r.text.replace(/ \(https?:[^)]*\)$/, ''))}</a>`; return h; }).join('');
+  let html = '', list = [];
+  const closeLists = (d = -1) => { while (list.length && list.length - 1 > d) html += `</${list.pop()}>`; };
+  for (const b of mdBlocks(md)) {
+    if (b.t !== 'li') closeLists();
+    if (b.t === 'h') html += `<h${b.level}>${inl(b.text)}</h${b.level}>`;
+    else if (b.t === 'p') html += `<p>${inl(b.text)}</p>`;
+    else if (b.t === 'li') {
+      closeLists(b.depth);
+      while (list.length <= b.depth) { const tag = b.ord ? 'ol' : 'ul'; html += `<${tag}>`; list.push(tag); }
+      html += `<li>${inl(b.text)}</li>`;
+    }
+    else if (b.t === 'quote') html += `<blockquote>${inl(b.text)}</blockquote>`;
+    else if (b.t === 'code') html += `<pre><code>${escX(b.text)}</code></pre>`;
+    else if (b.t === 'hr') html += '<hr>';
+    else if (b.t === 'table') html += '<table>' + b.rows.map((r, k) => '<tr>' + r.map(c => k ? `<td>${inl(c)}</td>` : `<th>${inl(c)}</th>`).join('') + '</tr>').join('') + '</table>';
+  }
+  closeLists();
+  return `<!DOCTYPE html>\n<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escX(title)}</title>` +
+    '<style>body{font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:46em;margin:2em auto;padding:0 1em;color:#1d1d24}h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #ddd;padding-bottom:.2em}' +
+    'blockquote{margin:1em 0;padding:.2em 1em;border-left:4px solid #8b5cff;color:#555}pre{background:#f4f4f8;padding:1em;overflow:auto;border-radius:6px}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}' +
+    'table{border-collapse:collapse;margin:1em 0}th,td{border:1px solid #ccc;padding:.35em .7em;text-align:left}th{background:#f0eefc}</style></head><body>\n' + html + '\n</body></html>\n';
+}
+
+/* --- PDF scritto a mano: A4, font standard (non serve incorporarli), testo in WinAnsi --- */
+const PDF_W = { // larghezze (millesimi di em) dei caratteri 32-126 di Helvetica e Helvetica-Bold
+  r: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584],
+  b: [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584]
+};
+const WINANSI = { '€': 128, '‚': 130, '„': 132, '…': 133, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151, '™': 153, '☐': 111, '☑': 120 };
+function pdfChar(ch) {
+  const c = ch.codePointAt(0);
+  if (WINANSI[ch]) return WINANSI[ch];
+  if (c >= 32 && c < 127) return c;
+  if (c >= 160 && c < 256) return c;
+  const base = ch.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  return base && base.codePointAt(0) < 127 && base !== ch ? base.codePointAt(0) : 63;   // "?" se non è rappresentabile
+}
+function pdfWidth(text, font, size) {
+  if (font === 'F5') return text.length * .6 * size;
+  const W = font === 'F2' || font === 'F4' ? PDF_W.b : PDF_W.r; let w = 0;
+  for (const ch of text) { const c = pdfChar(ch), base = c >= 32 && c < 127 ? c : (ch.normalize('NFD').replace(/[̀-ͯ]/g, '').codePointAt(0) || 97); w += (base >= 32 && base < 127 ? W[base - 32] : 556); }
+  return w / 1000 * size;
+}
+const pdfStr = (t) => '(' + Array.from(t).map(ch => { const c = pdfChar(ch); return c === 40 || c === 41 || c === 92 ? '\\' + String.fromCharCode(c) : c < 127 ? String.fromCharCode(c) : '\\' + c.toString(8).padStart(3, '0'); }).join('') + ')';
+function mdToPdf(md, title) {
+  const PW = 595.28, PH = 841.89, M = 56, MAXW = PW - 2 * M, pages = [];
+  let ops = [], y = PH - M;
+  pages.push(ops);
+  const need = (h) => { if (y - h < M + 14) { ops = []; pages.push(ops); y = PH - M; } };
+  const fontOf = (r, base) => r.code ? 'F5' : (r.b || base === 'b') && r.i ? 'F4' : (r.b || base === 'b') ? 'F2' : r.i ? 'F3' : 'F1';
+  // scrive un paragrafo con stili misti andando a capo sulle parole
+  const flow = (runs, size, x0, width, opt = {}) => {
+    const lh = size * (opt.lh || 1.38), words = [];
+    for (const r of runs) for (const part of r.text.split(/(\s+)/)) if (part) words.push({ text: part, font: fontOf(r, opt.base), space: /^\s+$/.test(part) });
+    let line = [], lw = 0, first = true;
+    const emit = () => {
+      while (line.length && line[line.length - 1].space) line.pop();
+      need(lh); y -= lh;
+      let x = x0;
+      if (first && opt.prefix) { ops.push(`BT /${opt.prefixFont || 'F1'} ${size} Tf ${(x0 - opt.prefixW).toFixed(2)} ${y.toFixed(2)} Td ${pdfStr(opt.prefix)} Tj ET`); }
+      for (const w of line) { const tw = pdfWidth(w.space ? ' ' : w.text, w.font, size); if (!w.space) ops.push(`BT /${w.font} ${size} Tf ${x.toFixed(2)} ${y.toFixed(2)} Td ${pdfStr(w.text)} Tj ET`); x += tw; }
+      line = []; lw = 0; first = false;
+    };
+    for (const w of words) {
+      const tw = pdfWidth(w.space ? ' ' : w.text, w.font, size);
+      if (w.space && !line.length) continue;
+      if (!w.space && lw + tw > width && line.length) emit();
+      if (!w.space && tw > width) {   // parola più lunga della riga: la spezziamo
+        let chunk = '';
+        for (const ch of w.text) { if (pdfWidth(chunk + ch, w.font, size) > width - lw) { line.push({ ...w, text: chunk }); emit(); chunk = ''; } chunk += ch; }
+        line.push({ ...w, text: chunk }); lw += pdfWidth(chunk, w.font, size); continue;
+      }
+      line.push(w); lw += tw;
+    }
+    if (line.length || first) emit();
+  };
+  if (title) { flow([{ text: title, b: true }], 22, M, MAXW, { lh: 1.2 }); y -= 6; ops.push(`0.55 0.36 1 RG 1.5 w ${M} ${y.toFixed(2)} m ${(PW - M)} ${y.toFixed(2)} l S 0 0 0 RG`); y -= 14; }
+  const blocks = mdBlocks(md);
+  // il primo titolo uguale al titolo del documento non va ripetuto
+  if (title && blocks[0]?.t === 'h' && mdPlain(blocks[0].text).trim().toLowerCase() === title.trim().toLowerCase()) blocks.shift();
+  for (const b of blocks) {
+    if (b.t === 'h') { const size = [0, 19, 15.5, 13, 12, 11.5, 11][b.level]; y -= b.level <= 2 ? 10 : 6; need(size * 3); flow(mdInline(b.text), size, M, MAXW, { base: 'b', lh: 1.25 }); y -= 4; }
+    else if (b.t === 'p') { flow(mdInline(b.text), 11, M, MAXW); y -= 6; }
+    else if (b.t === 'li') { const ind = M + 16 + b.depth * 16, pre = b.ord ? b.n + '.' : '•'; flow(mdInline(b.text), 11, ind, MAXW - (ind - M), { prefix: pre, prefixW: pdfWidth(pre, 'F1', 11) + 5 }); y -= 2.5; }
+    else if (b.t === 'quote') { const y0 = y; ops.push('0.35 0.35 0.4 rg'); flow(mdInline(b.text), 11, M + 16, MAXW - 16, { base: 'i' }); ops.push('0 0 0 rg', `0.55 0.36 1 RG 2.5 w ${M + 5} ${(y0 - 3).toFixed(2)} m ${M + 5} ${(y - 4).toFixed(2)} l S 0 0 0 RG`); y -= 8; }
+    else if (b.t === 'code') { for (const l of b.text.split('\n')) flow([{ text: l || ' ', code: true }], 9.5, M + 10, MAXW - 10, { lh: 1.3 }); y -= 8; }
+    else if (b.t === 'hr') { need(14); y -= 7; ops.push(`0.75 0.75 0.8 RG 0.8 w ${M} ${y.toFixed(2)} m ${PW - M} ${y.toFixed(2)} l S 0 0 0 RG`); y -= 7; }
+    else if (b.t === 'table') {
+      const cols = Math.max(...b.rows.map(r => r.length)), cw = MAXW / cols, size = cols > 4 ? 9 : 10, lh = size * 1.3;
+      for (const [k, r] of b.rows.entries()) {
+        // altezza della riga: la cella con più righe
+        const lines = r.map(c => { let n = 1, w = 0; for (const word of mdPlain(c).split(/\s+/)) { const ww = pdfWidth(word + ' ', k ? 'F1' : 'F2', size); if (w + ww > cw - 8 && w) { n++; w = 0; } w += ww; } return n; });
+        const rh = Math.max(...lines) * lh + 6;
+        need(rh); const top = y;
+        if (!k) ops.push(`0.94 0.93 0.99 rg ${M} ${(top - rh).toFixed(2)} ${MAXW.toFixed(2)} ${rh.toFixed(2)} re f 0 0 0 rg`);
+        for (let j = 0; j < cols; j++) { y = top - 2; flow(mdInline(r[j] || ''), size, M + j * cw + 4, cw - 8, { base: k ? '' : 'b', lh: 1.3 }); }
+        ops.push(`0.7 0.7 0.75 RG 0.6 w ${M} ${(top - rh).toFixed(2)} ${MAXW.toFixed(2)} ${rh.toFixed(2)} re S`);
+        for (let j = 1; j < cols; j++) ops.push(`${(M + j * cw).toFixed(2)} ${(top - rh).toFixed(2)} m ${(M + j * cw).toFixed(2)} ${top.toFixed(2)} l S`);
+        ops.push('0 0 0 RG'); y = top - rh;
+      }
+      y -= 8;
+    }
+  }
+  // oggetti: catalogo, pagine, 5 font, poi pagina + contenuto per ogni pagina
+  const objs = [], fonts = ['Helvetica', 'Helvetica-Bold', 'Helvetica-Oblique', 'Helvetica-BoldOblique', 'Courier'];
+  const nPages = pages.length, first = 3 + fonts.length;
+  objs.push('<< /Type /Catalog /Pages 2 0 R >>');
+  objs.push(`<< /Type /Pages /Kids [${pages.map((_, k) => `${first + 2 * k} 0 R`).join(' ')}] /Count ${nPages} >>`);
+  for (const f of fonts) objs.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
+  const res = `<< /Font << ${fonts.map((_, k) => `/F${k + 1} ${3 + k} 0 R`).join(' ')} >> >>`;
+  pages.forEach((p, k) => {
+    const foot = `BT /F1 8.5 Tf ${(PW / 2 - 12).toFixed(2)} 30 Td 0.5 0.5 0.55 rg ${pdfStr(`${k + 1} / ${nPages}`)} Tj ET`;
+    const stream = p.join('\n') + '\n' + foot;
+    objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources ${res} /Contents ${first + 2 * k + 1} 0 R >>`);
+    objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
+  });
+  objs.push(`<< /Title ${pdfStr(title || '')} /Producer (Kairos) /CreationDate (D:${new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)}) >>`);
+  let out = '%PDF-1.4\n%\xE2\xE3\xCF\xD3\n'; const xref = [];
+  objs.forEach((o, k) => { xref.push(out.length); out += `${k + 1} 0 obj\n${o}\nendobj\n`; });
+  const xs = out.length;
+  out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + xref.map(o => String(o).padStart(10, '0') + ' 00000 n \n').join('');
+  out += `trailer\n<< /Size ${objs.length + 1} /Root 1 0 R /Info ${objs.length} 0 R >>\nstartxref\n${xs}\n%%EOF\n`;
+  const bytes = new Uint8Array(out.length); for (let k = 0; k < out.length; k++) bytes[k] = out.charCodeAt(k) & 255;
+  return new Blob([bytes], { type: 'application/pdf' });
+}
+
+/* --- ZIP senza compressione (serve al .docx) --- */
+const CRC_T = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+const crc32 = (b) => { let c = 0xFFFFFFFF; for (let k = 0; k < b.length; k++) c = CRC_T[(c ^ b[k]) & 255] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; };
+function zipStore(files) {
+  const enc = new TextEncoder(), parts = [], central = []; let off = 0;
+  const d = new Date(), time = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), date = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+  for (const [name, text] of files) {
+    const nb = enc.encode(name), data = typeof text === 'string' ? enc.encode(text) : text, crc = crc32(data);
+    const h = new DataView(new ArrayBuffer(30));
+    h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(8, 0, true); h.setUint16(10, time, true); h.setUint16(12, date, true);
+    h.setUint32(14, crc, true); h.setUint32(18, data.length, true); h.setUint32(22, data.length, true); h.setUint16(26, nb.length, true); h.setUint16(28, 0, true);
+    parts.push(new Uint8Array(h.buffer), nb, data);
+    const c = new DataView(new ArrayBuffer(46));
+    c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(10, 0, true); c.setUint16(12, time, true); c.setUint16(14, date, true);
+    c.setUint32(16, crc, true); c.setUint32(20, data.length, true); c.setUint32(24, data.length, true); c.setUint16(28, nb.length, true); c.setUint32(42, off, true);
+    central.push(new Uint8Array(c.buffer), nb);
+    off += 30 + nb.length + data.length;
+  }
+  const size = central.reduce((s, p) => s + p.length, 0), e = new DataView(new ArrayBuffer(22));
+  e.setUint32(0, 0x06054b50, true); e.setUint16(8, files.length, true); e.setUint16(10, files.length, true); e.setUint32(12, size, true); e.setUint32(16, off, true);
+  return [...parts, ...central, new Uint8Array(e.buffer)];
+}
+/* --- Word .docx --- */
+function mdToDocx(md, title) {
+  const run = (r, extra = '') => `<w:r><w:rPr>${extra}${r.b ? '<w:b/>' : ''}${r.i ? '<w:i/>' : ''}${r.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:shd w:val="clear" w:fill="F2F2F6"/>' : ''}${r.link ? '<w:color w:val="5B3FD9"/><w:u w:val="single"/>' : ''}</w:rPr><w:t xml:space="preserve">${escX(r.text)}</w:t></w:r>`;
+  const runs = (t, extra) => mdInline(t).map(r => run(r, extra)).join('');
+  const para = (inner, ppr = '') => `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${inner}</w:p>`;
+  let body = title ? para(runs(title), '<w:pStyle w:val="Title"/>') : '';
+  const blocks = mdBlocks(md);
+  if (title && blocks[0]?.t === 'h' && mdPlain(blocks[0].text).trim().toLowerCase() === title.trim().toLowerCase()) blocks.shift();
+  for (const b of blocks) {
+    if (b.t === 'h') body += para(runs(b.text), `<w:pStyle w:val="Heading${Math.min(3, b.level)}"/>`);
+    else if (b.t === 'p') body += para(runs(b.text));
+    else if (b.t === 'li') body += para(run({ text: (b.ord ? b.n + '.' : '•') + '\t' }) + runs(b.text), `<w:tabs><w:tab w:val="left" w:pos="${720 + b.depth * 360}"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="${720 + b.depth * 360}" w:hanging="360"/>`);
+    else if (b.t === 'quote') body += para(runs(b.text, '<w:i/><w:color w:val="555555"/>'), '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="8B5CFF"/></w:pBdr><w:ind w:left="360"/>');
+    else if (b.t === 'code') body += b.text.split('\n').map(l => para(run({ text: l, code: true }), '<w:spacing w:after="0"/>')).join('') + para('');
+    else if (b.t === 'hr') body += para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="BBBBC8"/></w:pBdr>');
+    else if (b.t === 'table') {
+      const cols = Math.max(...b.rows.map(r => r.length)), w = Math.floor(9000 / cols);
+      body += `<w:tbl><w:tblPr><w:tblW w:w="${w * cols}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="4" w:color="AAAAB8"/>`).join('')}</w:tblBorders></w:tblPr>` +
+        `<w:tblGrid>${`<w:gridCol w:w="${w}"/>`.repeat(cols)}</w:tblGrid>` +
+        b.rows.map((r, k) => `<w:tr>${Array.from({ length: cols }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${k ? '' : '<w:shd w:val="clear" w:fill="EFEDFC"/>'}</w:tcPr>${para(runs(r[j] || '', k ? '' : '<w:b/>'), '<w:spacing w:after="0"/>')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>' + para('');
+    }
+  }
+  const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+  const doc = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:document ${W}><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1300" w:right="1300" w:bottom="1300" w:left="1300" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  const st = (id, name, rpr, ppr = '') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
+  const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:lang w:val="it-IT"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
+    '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
+    st('Title', 'Title', '<w:b/><w:sz w:val="48"/><w:color w:val="2B2154"/>', '<w:spacing w:after="240"/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="8B5CFF"/></w:pBdr>') +
+    st('Heading1', 'heading 1', '<w:b/><w:sz w:val="34"/><w:color w:val="2B2154"/>', '<w:keepNext/><w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/>') +
+    st('Heading2', 'heading 2', '<w:b/><w:sz w:val="28"/><w:color w:val="3D2F80"/>', '<w:keepNext/><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="1"/>') +
+    st('Heading3', 'heading 3', '<w:b/><w:sz w:val="24"/><w:color w:val="4F3DA8"/>', '<w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="2"/>') + '</w:styles>';
+  const files = [
+    ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>'],
+    ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>'],
+    ['docProps/core.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>${escX(title || '')}</dc:title><dc:creator>${escX(S.name || 'Kairos')}</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">${new Date().toISOString().slice(0, 19)}Z</dcterms:created></cp:coreProperties>`],
+    ['word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+    ['word/document.xml', doc], ['word/styles.xml', styles]
+  ];
+  return new Blob(zipStore(files), { type: FILE_MIME.docx });
+}
+// contenuto (Markdown o grezzo) → file del formato chiesto
+function buildFile(name, content) {
+  const ext = fileExt(name), title = (/^#\s+(.+)$/m.exec(content)?.[1] || name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ')).replace(/[*_`#]/g, '').trim();
+  if (ext === 'pdf') return mdToPdf(content, title);
+  if (ext === 'docx') return mdToDocx(content, title);
+  if (ext === 'html' || ext === 'htm') return new Blob([/^\s*<!doctype|^\s*<html/i.test(content) ? content : mdToHtml(content, title)], { type: 'text/html' });
+  if (ext === 'txt') return new Blob([mdToTxt(content)], { type: 'text/plain;charset=utf-8' });
+  return new Blob([content.endsWith('\n') ? content : content + '\n'], { type: (FILE_MIME[ext] || 'text/plain') + ';charset=utf-8' });
+}
+
+/* --- cartella autorizzata (File System Access), ricordata tra una visita e l'altra --- */
+const fsx = { dir: undefined };
+const fsDb = () => new Promise((ok, ko) => { const r = indexedDB.open('kairos-fs', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); });
+async function fsStore(v) { const db = await fsDb(); return new Promise((ok, ko) => { const tx = db.transaction('h', 'readwrite'); v ? tx.objectStore('h').put(v, 'dir') : tx.objectStore('h').delete('dir'); tx.oncomplete = () => ok(); tx.onerror = () => ko(tx.error); }); }
+async function fsLoad() {
+  if (fsx.dir !== undefined) return fsx.dir;
+  try { const db = await fsDb(); fsx.dir = await new Promise(ok => { const r = db.transaction('h').objectStore('h').get('dir'); r.onsuccess = () => ok(r.result || null); r.onerror = () => ok(null); }); }
+  catch { fsx.dir = null; }
+  return fsx.dir;
+}
+const fsCan = () => typeof window.showDirectoryPicker === 'function';
+async function fsPerm(d, ask) {
+  const o = { mode: 'readwrite' };
+  try { if (await d.queryPermission(o) === 'granted') return true; if (ask) return await d.requestPermission(o) === 'granted'; } catch (e) { warn('file', 'permesso non verificabile', e.message); }
+  return false;
+}
+// sceglie (o richiede) la cartella: va chiamata da un tocco dell'utente
+async function fsPick() {
+  const d = await window.showDirectoryPicker({ id: 'kairos-files', mode: 'readwrite', startIn: 'documents' });
+  if (!await fsPerm(d, true)) throw new Error('permesso di scrittura negato');
+  fsx.dir = d; await fsStore(d).catch(e => warn('file', 'cartella non ricordata', e.message));
+  dbg('file', 'cartella autorizzata', d.name); fsStatus();
+  return d;
+}
+async function fsWrite(d, name, blob) {
+  // non sovrascrive: "nota.md", poi "nota (2).md"…
+  const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+  let final = name;
+  for (let k = 2; k < 100; k++) { try { await d.getFileHandle(final); final = `${stem} (${k})${ext}`; } catch { break; } }
+  const fh = await d.getFileHandle(final, { create: true }), w = await fh.createWritable();
+  await w.write(blob); await w.close();
+  return final;
+}
+function fsDownload(name, blob) {
+  const url = URL.createObjectURL(blob), a = document.createElement('a');
+  a.href = url; a.download = name; a.rel = 'noopener'; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+/* salva il file: cartella già autorizzata → subito; altrimenti, se c'è un tocco recente, chiede il permesso;
+   se no lancia 'tap' e il chiamante mostra un pulsante. Senza cartelle (iPhone, Android): download */
+async function saveFile(name, blob, gesture = false) {
+  if (fsCan()) {
+    const d = await fsLoad();
+    if (d && await fsPerm(d, gesture)) return { name: await fsWrite(d, name, blob), where: `nella cartella «${d.name}»` };
+    if (gesture) { const nd = d && await fsPerm(d, true) ? d : await fsPick(); return { name: await fsWrite(nd, name, blob), where: `nella cartella «${nd.name}»` }; }
+    const e = new Error('serve un tocco per autorizzare la cartella'); e.code = 'tap'; throw e;
+  }
+  if (gesture && navigator.canShare?.({ files: [new File([blob], name, { type: blob.type })] }) && /iP(hone|ad|od)/.test(navigator.userAgent)) {
+    await navigator.share({ files: [new File([blob], name, { type: blob.type })], title: name });
+    return { name, where: 'con la condivisione (scegli «Salva su File»)' };
+  }
+  fsDownload(name, blob);
+  return { name, where: 'nei download' };
+}
+function fsStatus() {
+  const out = $('fsOut'); if (!out) return;
+  if (!fsCan()) { out.textContent = 'Questo browser non permette di scegliere una cartella: i file vengono scaricati (cartella Download) o condivisi.'; return; }
+  fsLoad().then(async d => { out.textContent = d ? `Cartella: «${d.name}» — ${await fsPerm(d, false) ? 'permesso di scrittura attivo' : 'il permesso verrà richiesto al prossimo salvataggio'}.` : 'Nessuna cartella scelta: te la chiederò al primo file.'; });
+}
+$('btnFsPick')?.addEventListener('click', () => fsPick().then(d => toast(`📁 Salverò i file in «${d.name}»`)).catch(e => { if (e.name !== 'AbortError') toast('Cartella non autorizzata: ' + e.message); }));
+$('btnFsForget')?.addEventListener('click', async () => { fsx.dir = null; await fsStore(null).catch(() => {}); fsStatus(); toast('Cartella dimenticata'); });
+fsStatus();
+
+// il modello scrive il contenuto del file (un giro a parte, senza voce, con molto più spazio)
+async function fileContent(req, userText) {
+  const ext = fileExt(req.name), doc = FILE_DOCS.has(ext);
+  const sys = `Sei ${S.name}, un assistente che scrive file per l'utente. ` + (doc
+    ? `Scrivi il contenuto COMPLETO del documento «${req.name}» in Markdown: un titolo con #, sezioni con ## e ###, paragrafi chiari, elenchi puntati o numerati, **grassetto** per i punti chiave, tabelle Markdown quando servono. ` +
+      'Scrivi in italiano (salvo richiesta diversa), in modo curato e utile, con tutti i dettagli che servono. '
+    : `Scrivi il contenuto COMPLETO e valido del file «${req.name}» (formato ${ext.toUpperCase()}), pronto da salvare così com'è. `) +
+    'Rispondi SOLO con il contenuto del file: niente frasi prima o dopo, niente tag tra parentesi quadre, niente ``` attorno a tutto il testo. ' +
+    'Se l\'utente chiede un riassunto o un resoconto della conversazione, basati sulla conversazione qui sopra.';
+  const hist = history.slice(-20).map(m => ({ role: m.role, content: String(m.content || '').replace(/\[[^\]]*\]/g, '').replace(/\s+\n/g, '\n').trim() })).filter(m => m.content);
+  while (hist.length && hist[0].role !== 'user') hist.shift();
+  const ask = `Scrivi ora il file «${req.name}».` + (req.about ? ` Contenuto richiesto: ${req.about}.` : '') + (userText ? ` La mia richiesta era: «${userText}».` : '');
+  if (hist.length && hist[hist.length - 1].role === 'user') hist[hist.length - 1] = { role: 'user', content: hist[hist.length - 1].content + '\n\n' + ask };
+  else hist.push({ role: 'user', content: ask });
+  let txt = await callLLM(hist, { system: sys, maxTokens: 6000 });
+  txt = String(txt || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  const fence = /^```[\w-]*\n([\s\S]*?)\n```\s*$/.exec(txt); if (fence) txt = fence[1];
+  if (!txt) throw new Error('il modello non ha scritto niente');
+  return txt;
+}
+const fileJobs = [];
+async function writeFileReq(req, userText) {
+  const job = { req, t0: Date.now() }; fileJobs.push(job);
+  toast(`📝 Scrivo «${req.name}»…`); dbg('file', 'scrivo', req);
+  try {
+    const content = await fileContent(req, userText);
+    const blob = buildFile(req.name, content);
+    dbg('file', 'pronto', { nome: req.name, byte: blob.size, ms: Date.now() - job.t0 });
+    const done = (r) => {
+      toast(`💾 Salvato «${r.name}» ${r.where}`);
+      const url = URL.createObjectURL(blob);
+      launchCard({ title: `📄 ${r.name} — salvato ${r.where}`, extra: [{ label: 'Apri', primary: true, fn: () => { const w = window.open(url, '_blank'); if (w) w.opener = null; } }] });
+      if (S.tts && !busy && !talking && !listening) speakSegments([{ emo: 'orgoglioso', i: .6, text: `Fatto! Ho salvato ${r.name.replace(/\.(\w+)$/, ' in formato $1')} ${r.where.replace(/«|»/g, '')}.` }], { raw: true });
+    };
+    try { done(await saveFile(req.name, blob, navigator.userActivation?.isActive)); }
+    catch (e) {
+      // il browser vuole un tocco per dare il permesso alla cartella, oppure la scelta è stata annullata: pulsante
+      if (e.code !== 'tap') dbg('file', 'salvataggio non riuscito: chiedo un tocco', e.name + ': ' + e.message);
+      launchCard({ title: `📄 «${req.name}» è pronto`, keep: true, extra: [
+        { label: 'Salva nella cartella', primary: true, fn: () => saveFile(req.name, blob, true).then(done).catch(err => { if (err.name !== 'AbortError') { toast('Non salvato: ' + err.message); fsDownload(req.name, blob); } }) },
+        { label: 'Scarica', fn: () => { fsDownload(req.name, blob); toast(`⬇️ «${req.name}» nei download`); } }] });
+      if (S.tts && !busy && !talking) speakSegments([{ emo: 'sereno', i: .6, text: 'Il file è pronto: tocca Salva e scegli la cartella, così ti do il permesso una volta sola.' }], { raw: true });
+    }
+  } catch (e) {
+    warn('file', 'file non scritto', e.message);
+    toast(`Non sono riuscito a scrivere «${req.name}»: ${e.message}`);
+  } finally { fileJobs.splice(fileJobs.indexOf(job), 1); }
+}
+const FILE_RULE = () => `FILE: puoi scrivere e salvare file sul dispositivo dell'utente (Markdown, PDF, Word, HTML, testo, CSV, JSON, codice…). ` +
+  `Se l'utente ti chiede di scrivere, creare, salvare o esportare un file o un documento, scrivi il tag [file:NOME.ESTENSIONE|cosa deve contenere] ` +
+  `(es. [file:lista-spesa.md|lista della spesa per la settimana], [file:lettera-affitto.docx|lettera formale al proprietario per la disdetta], [file:riassunto.pdf|riassunto della nostra conversazione]) ` +
+  `e di' solo una frase brevissima (es. "Te lo scrivo subito!"): il contenuto lo scrivi dopo, in un passaggio a parte, e l'app lo salva da sola. ` +
+  `Estensioni: .md (predefinita), .pdf, .docx (Word), .html, .txt, .csv (anche per Excel), .json o quella del linguaggio per il codice. Non dire mai che non puoi creare file.\n`;
 
 /* ---------- assistente del telefono: sveglie, timer, promemoria, calendario, chiamate, messaggi, navigazione, torcia ----------
    Il modello usa dei tag ([timer:300|pasta], [sveglia:2026-12-06T07:30|lavoro], [evento:Dentista|2026-12-06T15:00|60|Via Roma 1],
@@ -5191,7 +5871,8 @@ async function send(text, opts = {}) {
   // timer, sveglie, torcia…: riconosciuti anche senza il modello (vincono su "apri l'orologio")
   const wantPhone = wantMusic || wantCam || wantTl || opts.internal ? null : detectPhone(text);
   const wantOpen = wantMusic || wantCam || wantTl || wantPhone || opts.internal ? null : detectPlay(text) || detectOpen(text);
-  const phoneReqs = [], spReqs = [], geoReqs = [];
+  const phoneReqs = [], spReqs = [], geoReqs = [], fileReqs = [];
+  const wantFile = opts.internal ? null : detectFile(text);   // "scrivi un pdf con…": se il modello si dimentica il tag, il file lo scriviamo lo stesso
   // "dove sono?", "quanto ci metto ad arrivare a…", "com'è il traffico?"
   const wantGeo = !opts.internal && !wantMusic && !wantCam && !wantTl ? detectGeo(text) : null;
   let modelOpen = null, wantSys = false, sysDone = false, wantSearch = null;
@@ -5347,7 +6028,7 @@ async function send(text, opts = {}) {
     }
     const nudge = NUDGE[kind] || '', boost = kind === 'length';
     const ctrl = llmAbort = new AbortController(), meta = llmMeta = {}, think = makeThinkFilter();
-    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : s.spotify ? spReqs.push(s.spotify) : s.geo ? geoReqs.push(s.geo) : spk.push(s));
+    seg = makeSegmenter(s => s.image ? askImage(s.image) : s.look ? (wantLook = s.look) : s.open ? (modelOpen = modelOpen || s.open) : s.sys ? (wantSys = true) : s.search ? (wantSearch = wantSearch || s.search) : s.phone ? phoneReqs.push(s.phone) : s.spotify ? spReqs.push(s.spotify) : s.geo ? geoReqs.push(s.geo) : s.file ? fileReqs.push(s.file) : spk.push(s));
     let stalled = false, stallTimer = 0, first = 0; raw = ''; kind = '';
     // se il modello non dà segni di vita (25 s per iniziare, 15 s di pausa a metà) chiudiamo la richiesta.
     // Anche il "ragionamento" conta come segno di vita, così i modelli che pensano a lungo non vengono tagliati
@@ -5481,6 +6162,8 @@ async function send(text, opts = {}) {
   if (wantPhone && !phoneAll.some(p => p.type === wantPhone.type)) phoneAll.unshift(wantPhone);
   for (const p of phoneAll) { dbg('telefono', 'eseguo', p); try { await runPhone(p); } catch (err) { warn('telefono', 'comando non riuscito', err.message); } }
   const agendaReq = phoneReqs.find(p => p.type === 'agenda');
+  // file e documenti: il contenuto si scrive in un giro a parte, intanto la conversazione continua
+  for (const fr of (fileReqs.length ? fileReqs : wantFile ? [wantFile] : []).slice(0, 3)) writeFileReq(fr, opts.internal ? lastUserQuestion() : text);
   if (geoDone) geoCard();   // pulsante per avviare la navigazione
   dbg('turno', `fine turno (${ms()} ms)`);
   if (photo || tlPics) hideThumb(5000);
