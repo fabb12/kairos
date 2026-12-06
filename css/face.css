@@ -51,6 +51,4 @@ body.low-fx #hands{filter:none}
 .glove-body{fill:url(#gloveGrad);stroke:#0d1330;stroke-linejoin:round}
 .glove-f{fill:none;stroke-linecap:round;stroke-linejoin:round}
 .glove-o{stroke:#0d1330}
-.glove-b{stroke:#dfe4ee}
-.glove-hi{stroke:#ffffff;opacity:.9}
-.glove-l{fill:none;stroke:#2a3150;stroke-linecap:round}
+.glove-b{stroke:#fbfcff}
