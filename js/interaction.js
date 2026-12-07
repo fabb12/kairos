@@ -66,7 +66,7 @@ const nudge = { next: 0, last: 0 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const nudgeGap = () => Math.max(1, +S.nudgeMin || 10) * 60000 * (0.75 + Math.random() * 0.5);
 function nudgeBlocked() {
-  if (dlg.on || dlg.calling) return true;
+  if (dlg.on || dlg.calling || dlg.pairing) return true;
   if (busy || talking || listening || reacting || act.kind || offMode || sleepCmd) return true;
   if (document.querySelector('.drawer.open')) return true;
   try { if (clock.beep) return true; } catch {}

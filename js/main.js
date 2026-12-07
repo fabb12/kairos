@@ -6,7 +6,7 @@
 renderLog();
 handsInit();
 $('dlgChip')?.addEventListener('click', () => dlgEnd('utente'));
-$('btnDialog')?.addEventListener('click', () => { if (dlg.on || dlg.calling) dlgEnd('utente'); else { closeDrawers(); dlgCall(); } });
+$('btnDialog')?.addEventListener('click', () => { if (dlg.on || dlg.calling || dlg.pairing) dlgEnd('utente'); else { closeDrawers(); dlgCall(); } });
 requestAnimationFrame(render);
 const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); });
 setTimeout(async () => {
