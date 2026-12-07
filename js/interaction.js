@@ -6,6 +6,7 @@
 let lastReplyEnd = 0;
 function activity() {
   lastActivity = Date.now(); sleepCmd = false;
+  if (typeof pastimeWake === 'function') pastimeWake();   // molla il passatempo e ti guarda (props.js)
   if (sleeping) {
     sleeping = false; setMood('sorpreso', { temp: 1400 });
     if (offMode) { offMode = false; document.body.classList.remove('off'); dbg('azione', 'mi riaccendo'); }
@@ -19,6 +20,7 @@ setInterval(() => {
   if (listening && !heard.trim() && nowMs - mic.lastSpeech > 300000) { abortListening(); sleeping = true; setMood('assonnato', { temp: 1e9 }); return; }
   if (busy || talking || listening || reacting) { lastActivity = nowMs; return; }
   const idle = nowMs - lastActivity;
+  if (pastime.on) return;   // è occupato con un passatempo: il sonno lo decide lui (vedi props.js)
   if (!sleeping && idle > 150000) { sleeping = true; setMood('assonnato', { temp: 1e9 }); }
   else if (!sleeping && idle > 70000 && mood !== 'assonnato') setMood('assonnato', { temp: 80000 });
   // finita la risposta, dopo un po' torna all'espressione tipica della sua personalità
@@ -246,7 +248,8 @@ el.wrap.addEventListener('contextmenu', e => e.preventDefault());
    - riflesso vestibolo-oculare: se giri il telefono, gli occhi restano puntati su di te e poi si riallineano
    - reazioni: colpetto → sorpreso, scuotimento o giravolte → stordito (occhi a spirale), caduta → paura,
      inclinato oltre ~55° / capovolto / schermo verso il basso → perplesso, piega la testa e te lo dice,
-     a faccia in giù chiude gli occhi. Le frasi cambiano con la personalità. */
+     a faccia in giù chiude gli occhi. Le frasi cambiano con la personalità.
+   - scossone, capovolto o caduta: gli cadono degli oggetti dalle tasche (dropItems, in props.js). */
 const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const mot = {
   on: false, has: false, asked: false, last: 0,
@@ -338,6 +341,7 @@ function detectGestures(now, dt, raw) {
         mot.lastReact = mot.lastShake = now; mot.dizzy = 1;
         haptic([20, 40, 20]);
         react('stordito', pickLine('shake'), 4000);
+        dropItems('shake');   // dallo scossone gli cade qualcosa dalle tasche
       }
     } else if (canReact(now, 1800) && !busy && !talking) {
       mot.lastReact = now; setMood('sorpreso', { temp: 900 });
@@ -349,6 +353,7 @@ function detectGestures(now, dt, raw) {
   if (mot.fallT > .12 && canReact(now, 1200)) {
     mot.lastReact = now; mot.fallT = -1;
     spawnFx('exclaim'); react('spaventato', pickLine('fall'), 2400);
+    dropItems('fall');
   }
 
   // a faccia in giù chiude gli occhi
@@ -372,6 +377,7 @@ function detectGestures(now, dt, raw) {
     mot.tiltDone = true; mot.lastTilt = mot.lastReact = now;
     const kind = side ? (Math.abs(mot.roll) > 135 ? 'upside' : 'tilt') : 'back';
     react('confuso', pickLine(kind), 3500);
+    if (kind === 'upside') dropItems('upside');   // a testa in giù gli cade tutto dalle tasche
   }
 }
 
