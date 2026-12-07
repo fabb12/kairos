@@ -242,7 +242,8 @@ el.wrap.addEventListener('contextmenu', e => e.preventDefault());
 
 /* ---------- movimento del telefono: accelerometro e giroscopio ----------
    Coordinate dello schermo: x a destra, y in alto, z verso chi guarda.
-   - inerzia: il volto resta indietro quando muovi il telefono e oscilla come su una molla
+   - come in un liquido: il volto resta indietro quando muovi il telefono, galleggia, deriva verso il lato basso
+     e torna al centro con un'onda lenta e morbida; le mani lo seguono con un ritardo in più
    - gravità: il volto tende a restare dritto quando ruoti il telefono, e i tratti "scivolano" verso il basso
    - parallasse: inclinando il telefono, occhi, sopracciglia e bocca si spostano a profondità diverse (effetto 3D)
    - riflesso vestibolo-oculare: se giri il telefono, gli occhi restano puntati su di te e poi si riallineano
@@ -255,7 +256,7 @@ const mot = {
   on: false, has: false, asked: false, last: 0,
   g: [0, 9.8, 0], lin: [0, 0, 0], rate: [0, 0, 0],
   roll: 0, pitch: 0, baseRoll: 0, basePitch: null, tx: 0, ty: 0,
-  px: 0, py: 0, bx: 0, by: 0, vx: 0, vy: 0, rot: 0, vrot: 0, sq: 0, vsq: 0, zoom: 0,
+  px: 0, py: 0, bx: 0, by: 0, vx: 0, vy: 0, hx: 0, hy: 0, rot: 0, vrot: 0, sq: 0, vsq: 0, zoom: 0,
   vorX: 0, vorY: 0, dizzy: 0, spin: 0, htilt: 0, tiltDir: 0,
   above: false, pk: [0, 0, 0], peaks: [], fallT: 0, downT: 0, faceDown: false,
   tiltT: 0, tiltDone: false, lastTilt: 0,
@@ -386,26 +387,42 @@ function motionStep(dt, t) {
   mot.dizzy = Math.max(0, mot.dizzy - dt / 3.5);
   if (!mot.on || !mot.has) return;
   if (performance.now() - mot.last > 600) { mot.lin = [0, 0, 0]; mot.rate = [0, 0, 0]; }  // sensori fermi
-  const kp = 1 - Math.exp(-dt / .09);
+  // parallasse più lenta: i tratti del volto "galleggiano" a profondità diverse
+  const kp = 1 - Math.exp(-dt / .22);
   mot.px += (mot.tx - mot.px) * kp; mot.py += (mot.ty - mot.py) * kp;
   const [ax, ay, az] = mot.lin;
-  // molla poco smorzata: il volto rimane indietro e poi oscilla
-  const K = 95, C = 7.5, G = 210;
-  mot.vx += (-K * mot.bx - C * mot.vx - ax * G) * dt;
-  mot.vy += (-K * mot.by - C * mot.vy + ay * G) * dt;
-  mot.bx = clamp(mot.bx + mot.vx * dt, -30, 30); mot.by = clamp(mot.by + mot.vy * dt, -30, 30);
-  // resta dritto rispetto alla gravità (in parte), con inerzia sulle rotazioni rapide;
-  // se il telefono è molto inclinato piega la testa per cercare di vederti dritto
-  const upright = Math.abs(mot.pitch) < 70 ? 1 : 0;
-  mot.htilt = lerp(mot.htilt, mot.tiltT > .4 ? -mot.tiltDir * 12 : 0, 1 - Math.exp(-dt / .35));
-  const target = -clamp(mot.roll, -40, 40) * .35 * upright + mot.htilt;
-  mot.vrot += (-60 * (mot.rot - target) - 6.5 * mot.vrot + mot.rate[2] * 1.4) * dt;
-  mot.rot = clamp(mot.rot + mot.vrot * dt, -32, 32);
-  // schiacciamento e allungamento su accelerazioni verticali
-  const sqT = clamp(ay * .016, -.14, .14);
-  mot.vsq += (-140 * (mot.sq - sqT) - 9 * mot.vsq) * dt;
-  mot.sq = clamp(mot.sq + mot.vsq * dt, -.2, .2);
-  mot.zoom = lerp(mot.zoom, clamp(-az * .012, -.1, .1), 1 - Math.exp(-dt / .08));
+  /* COME IMMERSO IN UN LIQUIDO: il volto non è attaccato allo schermo ma galleggia in un fluido denso.
+     - richiamo debole e attrito viscoso: quando muovi il telefono resta indietro di molto, poi torna piano
+       al centro con un'onda lunga e morbida (niente scatti da molla rigida);
+     - deriva con l'inclinazione: inclinando il telefono scivola lentamente verso il lato più basso, come un
+       oggetto che affonda piano;
+     - trascinamento: mentre si sposta si inclina nel verso del moto, come trascinato dalla corrente;
+     - rotazione: il liquido non gira subito con il contenitore, quindi il volto resta dritto più a lungo;
+     - le mani seguono con un ritardo in più (mot.hx, mot.hy): si muovono come nell'acqua.
+     Passi piccoli fissi, così il comportamento non dipende dalla frequenza dei fotogrammi. */
+  const n = Math.max(1, Math.ceil(dt / (1 / 120))), h = dt / n;
+  const up = Math.abs(mot.pitch) < 70 ? 1 : 0;
+  const driftX = clamp(-mot.g[0] / 9.8, -1, 1) * 26 * up;                 // verso il lato basso dello schermo
+  const driftY = clamp(mot.ty, -1, 1) * 10;
+  mot.htilt = lerp(mot.htilt, mot.tiltT > .4 ? -mot.tiltDir * 12 : 0, 1 - Math.exp(-dt / .5));
+  const target = -clamp(mot.roll, -40, 40) * .45 * up + mot.htilt;
+  const soft = (v, m) => m * Math.tanh(v / m);                            // limite morbido, senza urti contro un bordo
+  for (let i = 0; i < n; i++) {
+    const K = 16, C = 4.2, G = 150;                                        // molla debole e attrito viscoso
+    mot.vx += (-K * (mot.bx - driftX) - C * mot.vx - ax * G) * h;
+    mot.vy += (-K * (mot.by - driftY) - C * mot.vy + ay * G) * h;
+    mot.bx += mot.vx * h; mot.by += mot.vy * h;
+    mot.vrot += (-14 * (mot.rot - target) - 3.4 * mot.vrot + mot.rate[2] * 2 - mot.vx * .35) * h;
+    mot.rot += mot.vrot * h;
+    const sqT = clamp(ay * .012 + mot.vy * .0015, -.12, .12);              // si allunga e si schiaccia come una goccia
+    mot.vsq += (-45 * (mot.sq - sqT) - 4.5 * mot.vsq) * h;
+    mot.sq += mot.vsq * h;
+  }
+  mot.bx = soft(mot.bx, 48); mot.by = soft(mot.by, 40); mot.rot = soft(mot.rot, 38); mot.sq = soft(mot.sq, .18);
+  // le mani restano un po' indietro rispetto al volto, come in acqua
+  const kh = 1 - Math.exp(-dt / .3);
+  mot.hx += (mot.bx - mot.hx) * kh; mot.hy += (mot.by - mot.hy) * kh;
+  mot.zoom = lerp(mot.zoom, clamp(-az * .01, -.09, .09), 1 - Math.exp(-dt / .25));
 }
 
 async function startMotion(gesture) {
