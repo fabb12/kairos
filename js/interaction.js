@@ -390,8 +390,14 @@ function motionStep(dt, t) {
   // parallasse più lenta: i tratti del volto "galleggiano" a profondità diverse
   const kp = 1 - Math.exp(-dt / .22);
   mot.px += (mot.tx - mot.px) * kp; mot.py += (mot.ty - mot.py) * kp;
-  const [ax, ay, az] = mot.lin;
-  /* COME IMMERSO IN UN LIQUIDO: il volto non è attaccato allo schermo ma galleggia in un fluido denso.
+  // piccola zona morta: il rumore e lo scarto a riposo dei sensori non devono farlo tremolare
+  const dz = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - .3);
+  const ax = dz(mot.lin[0]), ay = dz(mot.lin[1]), az = mot.lin[2];
+  /* COME IMMERSO IN UN LIQUIDO: il volto non è attaccato allo schermo ma galleggia in un fluido.
+     - scala reale: lo schermo è largo circa 7 cm, quindi un metro vale migliaia di unità del disegno. Il volto
+       resta quasi fermo "nel mondo" e il telefono gli si muove attorno: scuotendo il telefono su e giù il volto
+       va su e giù nello schermo di molto, in controfase, trascinato solo in parte dal liquido;
+     - dopo lo scossone dondola (galleggia) e si ferma piano: poco smorzato, onda di circa 0,8 al secondo;
      - richiamo debole e attrito viscoso: quando muovi il telefono resta indietro di molto, poi torna piano
        al centro con un'onda lunga e morbida (niente scatti da molla rigida);
      - deriva con l'inclinazione: inclinando il telefono scivola lentamente verso il lato più basso, come un
@@ -408,17 +414,19 @@ function motionStep(dt, t) {
   const target = -clamp(mot.roll, -40, 40) * .45 * up + mot.htilt;
   const soft = (v, m) => m * Math.tanh(v / m);                            // limite morbido, senza urti contro un bordo
   for (let i = 0; i < n; i++) {
-    const K = 16, C = 4.2, G = 150;                                        // molla debole e attrito viscoso
-    mot.vx += (-K * (mot.bx - driftX) - C * mot.vx - ax * G) * h;
-    mot.vy += (-K * (mot.by - driftY) - C * mot.vy + ay * G) * h;
+    // K: richiamo verso il centro (galleggiamento), C: attrito del liquido, G: unità del disegno per m/s² (scala
+    // reale ridotta, perché il liquido lo trascina in parte); in verticale un po' più libero
+    const K = 24, C = 2.8, GX = 1000, GY = 1250;
+    mot.vx += (-K * (mot.bx - driftX) - C * mot.vx - ax * GX) * h;
+    mot.vy += (-K * (mot.by - driftY) - C * mot.vy + ay * GY) * h;
     mot.bx += mot.vx * h; mot.by += mot.vy * h;
-    mot.vrot += (-14 * (mot.rot - target) - 3.4 * mot.vrot + mot.rate[2] * 2 - mot.vx * .35) * h;
+    mot.vrot += (-14 * (mot.rot - target) - 3.4 * mot.vrot + mot.rate[2] * 2 - mot.vx * .12) * h;
     mot.rot += mot.vrot * h;
-    const sqT = clamp(ay * .012 + mot.vy * .0015, -.12, .12);              // si allunga e si schiaccia come una goccia
+    const sqT = clamp(ay * .008 + mot.vy * .0006, -.12, .12);              // si allunga e si schiaccia come una goccia
     mot.vsq += (-45 * (mot.sq - sqT) - 4.5 * mot.vsq) * h;
     mot.sq += mot.vsq * h;
   }
-  mot.bx = soft(mot.bx, 48); mot.by = soft(mot.by, 40); mot.rot = soft(mot.rot, 38); mot.sq = soft(mot.sq, .18);
+  mot.bx = soft(mot.bx, 62); mot.by = soft(mot.by, 72); mot.rot = soft(mot.rot, 38); mot.sq = soft(mot.sq, .18);
   // le mani restano un po' indietro rispetto al volto, come in acqua
   const kh = 1 - Math.exp(-dt / .3);
   mot.hx += (mot.bx - mot.hx) * kh; mot.hy += (mot.by - mot.hy) * kh;

@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '60', APP_DATE = '7 dicembre 2026', APP_NEWS = 'mani disegnate come quelle di Kairos (più piccole, con il dorso cucito) e, muovendo il telefono, il volto galleggia come immerso in un liquido';
+const APP_VERSION = '61', APP_DATE = '7 dicembre 2026', APP_NEWS = 'scuotendo il telefono il volto va su e giù nello schermo come immerso in un liquido, poi dondola e si ferma piano';
 
 /* ---------- storage ---------- */
 const store = {
