@@ -327,6 +327,14 @@ function drawHand(k, p) {
     }
   }
 }
+// un punto della mano k (0 sinistra, 1 destra), in coordinate locali della mano, sullo schermo: serve agli oggetti tenuti in mano
+// (x verso il pollice, y lungo le dita, z dal palmo verso chi guarda). Restituisce [x, y, scala prospettica] o null se la mano è nascosta
+function handPoint(k, lx = 0, ly = 20, lz = 0) {
+  const p = hand[k]?.cur; if (!p || !(p.op > .3)) return null;
+  const R = rotM(p.yaw, p.pitch, p.roll), sc = p.s * HS, th = k ? -1 : 1, v = R(lx * th, ly, lz);
+  const X = p.x + v[0] * sc, Y = p.y + v[1] * sc, Z = p.z + v[2] * sc, q = H_CAM.f / (H_CAM.f - Z);
+  return [H_CAM.x + (X - H_CAM.x) * q, H_CAM.y + (Y - H_CAM.y) * q, q];
+}
 // rigidità delle molle per ogni grandezza: il polso guida, la rotazione segue, le dita si chiudono a cascata (pollice e indice prima, mignolo per ultimo)
 const H_SPRING = { x: .2, y: .2, z: .17, yaw: .13, pitch: .13, roll: .14, s: .22, sp: .16, c0: .2, c1: .22, c2: .18, c3: .15, c4: .12, op: .25 };
 function handsTick(now, t, dt, s60) {
@@ -361,6 +369,7 @@ function handsTick(now, t, dt, s60) {
     for (let st = 0; st < steps; st++) for (const key of HK) { const sk = H_SPRING[key]; h.vel[key] = h.vel[key] * damp + (tgt[k][key] - h.cur[key]) * sk * hh; h.cur[key] += h.vel[key] * hh; }
     drawHand(k, h.cur);
   }
+  if (typeof pastimeFrame === 'function') pastimeFrame(now, t);   // gli oggetti dei passatempi seguono le mani
 }
 // schiocco dell'applauso: un soffio di rumore filtrato, corto (niente file audio)
 function clapFx(y) {
