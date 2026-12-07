@@ -118,7 +118,8 @@ const RUBIK_COLS = ['#ffffff', '#ffd400', '#ff3b30', '#ff8a00', '#2f7bff', '#2ec
 const HOLD = { c0: .25, c1: .45, c2: .45, c3: .5 };   // dita piegate attorno a un oggetto
 /* pose delle mani dei passatempi (la mano destra; la sinistra è specchiata). g.ph: fase della mano (0 destra, 1 sinistra) */
 Object.assign(HG, {
-  pt_libro:  { n: 2, dur: 1e9, f: (p, t) => HP({ x: 266, y: 342, z: 40, yaw: -62, pitch: 28, roll: -14 + Math.sin(t * .9) * 3, sp: .25, ...HOLD }) },
+  // libro tenuto dritto per i bordi, con le pagine verso di lui: i palmi si guardano, le dita girano sulla copertina (verso di te)
+  pt_libro:  { n: 2, dur: 1e9, f: (p, t) => HP({ x: 282, y: 412 + Math.sin(t * .7) * 2, z: 30, yaw: -84, pitch: 6, roll: -10 + Math.sin(t * .9) * 2, sp: .05, c0: .15, c1: .35, c2: .4, c3: .45 }) },
   pt_cubo:   { n: 1, dur: 1e9, f: (p, t, g) => HP({ x: 252, y: 338, z: 60, yaw: -78 + (g.ph ? 0 : Math.sin(t * 5) * 22), pitch: 22, roll: -12 + (g.ph ? Math.sin(t * 2) * 6 : 0), sp: .2, c0: .35, c1: .6, c2: .6, c3: .65 }) },
   pt_giochi: { n: 1, dur: 1e9, f: (p, t, g) => { const k = Math.sin(t * 6.3 + g.ph * Math.PI); return HP({ x: 262, y: 340 - Math.max(0, k) * 16, z: 50, yaw: -20, pitch: 74, roll: 0, sp: .4, c0: .15, c1: .25, c2: .25, c3: .3 }); } },
   pt_yoyo:   { n: 1, dur: 1e9, f: (p, t) => HP({ x: 268, y: 300 + Math.sin(t * 5.2) * 7, z: 40, yaw: -10, pitch: -60, roll: 4, sp: .1, ...FIST, c1: .8 }) },
@@ -131,20 +132,51 @@ Object.assign(HG, {
 });
 // per ogni passatempo: espressione, sguardo, gesti delle mani, come costruire l'oggetto e come muoverlo a ogni fotogramma
 const PASTIMES = {
-  leggere: { emo: 'concentrato', gaze: [0, .6], hands: [['pt_libro', 2]],
+  /* leggere: il libro è aperto ma girato verso di LUI, tenuto dritto davanti al petto. Tu vedi l'esterno: la copertina
+     (a destra, con titolo e robottino), il dorso al centro e il retro a sinistra, con il taglio delle pagine ai bordi.
+     Gli occhi scorrono le righe da sinistra a destra e tornano a capo; a fine pagina la gira (si vede il foglio
+     che passa sopra il bordo) e ricomincia dall'alto. Il libro sta DIETRO le mani (under): le dita stanno sulla copertina. */
+  leggere: { emo: 'concentrato', gaze: [0, .55], hands: [['pt_libro', 2]], under: true,
     lines: ['Intanto leggo un po\'…', 'Mmh, che bel capitolo.', 'Ancora una pagina e poi basta. Forse.', 'Questo libro parla di un robot. Spoiler: è bellissimo.'],
     build(g) {
-      SVGP('path', { d: 'M-40 -24 L0 -20 L40 -24 L40 24 L0 28 L-40 24 Z', fill: '#7a3cff', stroke: '#1a0b3a', 'stroke-width': 2 }, g);
-      SVGP('path', { d: 'M-37 -21 Q-18 -24 0 -18 L0 25 Q-18 20 -37 23 Z', fill: '#fffaf0', stroke: '#bbb', 'stroke-width': 1 }, g);
-      SVGP('path', { d: 'M37 -21 Q18 -24 0 -18 L0 25 Q18 20 37 23 Z', fill: '#fffaf0', stroke: '#bbb', 'stroke-width': 1 }, g);
-      for (let i = 0; i < 6; i++) for (const sx of [-1, 1]) SVGP('line', { x1: sx * 6, y1: -12 + i * 6, x2: sx * 31, y2: -13 + i * 6, stroke: '#9aa', 'stroke-width': 1.4 }, g);
-      return { flip: SVGP('path', { d: 'M0 -18 Q18 -24 37 -21 L37 23 Q18 20 0 25 Z', fill: '#f3ecdc', stroke: '#aaa', 'stroke-width': 1, opacity: 0 }, g) };
+      const flip = SVGP('path', { fill: '#fffaf0', stroke: '#b9b09a', 'stroke-width': 1, opacity: 0 }, g);   // la pagina che si gira (spunta sopra)
+      SVGP('path', { d: 'M-37 -38 L-3 -42 L-3 42 L-37 38 Z', fill: '#f4ecd8', stroke: '#b9b09a', 'stroke-width': 1 }, g);   // taglio delle pagine
+      SVGP('path', { d: 'M37 -38 L3 -42 L3 42 L37 38 Z', fill: '#f4ecd8', stroke: '#b9b09a', 'stroke-width': 1 }, g);
+      SVGP('path', { d: 'M-34 -39 L-3 -44 L-3 44 L-34 39 Z', fill: '#4b1fa8', stroke: '#1a0b3a', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);   // retro
+      SVGP('path', { d: 'M34 -39 L3 -44 L3 44 L34 39 Z', fill: '#7a3cff', stroke: '#1a0b3a', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);     // copertina
+      SVGP('rect', { x: -4, y: -45, width: 8, height: 90, rx: 3, fill: '#2a0f66', stroke: '#1a0b3a', 'stroke-width': 1.5 }, g);   // dorso
+      for (const y of [-34, 34]) SVGP('line', { x1: -3, y1: y, x2: 3, y2: y, stroke: '#ffd400', 'stroke-width': 1.5 }, g);
+      // copertina: cornice, robottino e titolo
+      SVGP('path', { d: 'M9 -34 L29 -31 L29 31 L9 34 Z', fill: 'none', stroke: '#ffd400', 'stroke-width': 1.2, opacity: .8 }, g);
+      SVGP('rect', { x: 12, y: -26, width: 15, height: 12, rx: 3, fill: '#00e5ff', stroke: '#1a0b3a', 'stroke-width': 1.2 }, g);
+      for (const x of [16.5, 22.5]) SVGP('circle', { cx: x, cy: -20.5, r: 1.6, fill: '#1a0b3a' }, g);
+      SVGP('line', { x1: 19.5, y1: -26, x2: 19.5, y2: -30, stroke: '#00e5ff', 'stroke-width': 1.3 }, g);
+      SVGP('circle', { cx: 19.5, cy: -31, r: 1.4, fill: '#ff2d8a' }, g);
+      const tt = SVGP('text', { x: 19, y: -6, 'font-size': 6.2, 'font-weight': 700, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'system-ui, sans-serif' }, g); tt.textContent = 'ROBOT';
+      const t2 = SVGP('text', { x: 19, y: 0, 'font-size': 4.2, 'text-anchor': 'middle', fill: '#ffd400', 'font-family': 'system-ui, sans-serif' }, g); t2.textContent = 'e altre storie';
+      for (let i = 0; i < 4; i++) SVGP('line', { x1: -28 + i * 2.2, y1: -30, x2: -28 + i * 2.2, y2: -22, stroke: '#fff', 'stroke-width': i % 2 ? .7 : 1.3, opacity: .6 }, g);   // codice a barre sul retro
+      return { flip, line: 0, lineT: 0, flipT: -1 };
     },
     frame(o, t) {
-      const a = handPoint(0, 0, 22, 6), b = handPoint(1, 0, 22, 6); if (!a || !b) return null;
-      const ph = (t % 4) / 4;   // ogni 4 s gira una pagina
-      if (ph > .8) { const k = (ph - .8) / .2; o.flip.setAttribute('opacity', 1); o.flip.setAttribute('transform', `scale(${Math.cos(k * Math.PI).toFixed(3)} 1)`); } else o.flip.setAttribute('opacity', 0);
-      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 22, (a[2] + b[2]) / 2 * 1.45, Math.atan2(b[1] - a[1], b[0] - a[0]) * 57.3];
+      const a = handPoint(0, 0, 18, 0), b = handPoint(1, 0, 18, 0); if (!a || !b) return null;
+      // il foglio che si gira: dal suo lato destro (la tua sinistra) passa sopra il bordo verso la copertina
+      if (o.flipT >= 0) {
+        const k = Math.min(1, (t - o.flipT) / .9), x = lerp(-34, 34, k), h = Math.sin(k * Math.PI) * 14;   // il foglio si alza sopra il bordo mentre passa
+        o.flip.setAttribute('d', `M0 -44 Q${(x * .55).toFixed(1)} ${(-50 - h).toFixed(1)} ${x.toFixed(1)} ${(-42 - h).toFixed(1)} L${x.toFixed(1)} 20 L0 20 Z`);
+        o.flip.setAttribute('opacity', 1);
+        if (k >= 1) { o.flipT = -1; o.flip.setAttribute('opacity', 0); }
+      }
+      const w = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      const sc = Math.max(.6, Math.min(2.4, w / 76));
+      return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 16 * sc, sc, Math.atan2(b[1] - a[1], b[0] - a[0]) * 57.3];
+    },
+    // sguardo che legge: ogni riga da sinistra a destra (circa 1,3 s), ritorno a capo veloce; dopo 9 righe gira pagina
+    eyes(o, t) {
+      if (o.lineT === 0) o.lineT = t;
+      let p = (t - o.lineT) / 1.3;
+      if (p >= 1.12) { o.line++; o.lineT = t; p = 0; if (o.line >= 9) { o.line = 0; o.flipT = t; startBlink(performance.now()); } }
+      const turning = o.flipT >= 0, sweep = p < 1 ? p : 1 - (p - 1) / .12;   // a capo: torna indietro in fretta
+      return [turning ? -.15 : -.28 + sweep * .56, turning ? .25 : .42 + o.line * .035];
     } },
   rubik: { emo: 'concentrato', gaze: [0, .55], hands: [['pt_cubo', 1, { ph: 0 }], ['pt_cubo', 0, { ph: 1 }]],
     lines: ['Proviamo questo cubo di Rubik…', 'Bianco sopra, rosso davanti… no, aspetta.', 'Ci sono quasi!', 'Chi l\'ha inventato questo cubo? Un genio cattivo.'],
@@ -261,6 +293,7 @@ function pastimeStart(kind) {
   pastimeStop(true);
   const P = PASTIMES[kind], layer = $('ptProps'); if (!P || !layer) return;
   const g = SVGP('g', { class: 'pt-obj', opacity: 0 }, layer);
+  if (P.under) $('hands')?.before(g);   // dietro le mani: le dita stanno sopra l'oggetto
   Object.assign(pastime, { on: kind, g, t0: Date.now(), next: Date.now() + 45000 + Math.random() * 30000, said: Date.now(), sip: 0,
     solveAt: kind === 'rubik' ? Date.now() + 22000 + Math.random() * 20000 : 0 });
   pastime.o = P.build(g);
@@ -292,6 +325,7 @@ function pastimeFrame(now, t) {
   const P = PASTIMES[pastime.on], r = P.frame(pastime.o, t, Date.now());
   if (!r) { pastime.g.setAttribute('opacity', 0); return; }
   const [x, y, q, rot, fixed] = r;
+  if (P.eyes) { const [gx, gy] = P.eyes(pastime.o, t); gaze.tx = gx; gaze.ty = gy; lastPointer = performance.now(); }   // gli occhi seguono quello che fa
   pastime.g.setAttribute('opacity', 1);
   // oggetti tenuti in mano: posizione e rotazione dal palmo; gli altri (giocoleria, yo-yo, cuffie, disegno) si piazzano da soli
   if (x || y) pastime.g.setAttribute('transform', fixed ? `translate(0 ${y.toFixed(1)})` : `translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${rot.toFixed(1)}) scale(${q.toFixed(3)})`);
@@ -312,7 +346,7 @@ setInterval(() => {
   const P = PASTIMES[pastime.on];
   if (pastimeHands().length < P.hands.length) pastimeGrab();   // un gesto (un'emozione) gli ha fatto mollare la presa
   // lo sguardo va su quello che sta facendo
-  gaze.tx = P.gaze[0] + (Math.random() - .5) * .08; gaze.ty = P.gaze[1] + (Math.random() - .5) * .06; lastPointer = performance.now();
+  if (!P.eyes) gaze.tx = P.gaze[0] + (Math.random() - .5) * .08, gaze.ty = P.gaze[1] + (Math.random() - .5) * .06, lastPointer = performance.now();
   if (P.fx && Math.random() < .35) spawnFx(P.fx);
   if (pastime.on === 'rubik' && pastime.solveAt > 0 && now > pastime.solveAt) {   // risolto!
     pastime.solveAt = -1; const c = pick(RUBIK_COLS);

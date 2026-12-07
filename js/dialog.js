@@ -5,11 +5,15 @@
 /* ---------- dialogo tra due Kairos ----------
    Due Kairos su due dispositivi vicini (anche due smartphone) si parlano davvero, con altoparlante e microfono,
    e si sincronizzano con un FISCHIO codificato (vedi sotto). Il fischio serve a tre cose:
-   1) AGGANCIO ALL'INIZIO. Su uno dei due si dice "parla con l'altro Kairos" (o si tocca il pulsante in
-      Impostazioni → Carattere). Lui dice a voce «Ciao collega robot, mi senti?»: l'altro, in ascolto (schermo intero
-      o mani libere), riconosce la parola d'ordine e si mette ad ascoltare i fischi. Il primo fischia «chiamata» con
-      un CODICE DI COPPIA casuale e il tema; l'altro risponde col fischio «risposta» e lo stesso codice. Da qui sono
-      una coppia: ognuno ascolta SOLO i fischi con quel codice.
+   1) AGGANCIO ALL'INIZIO, SIMMETRICO E SEMPLICE: si tocca lo stesso pulsante (Impostazioni → Carattere → "Avvia un
+      dialogo con un altro Kairos", o si dice "parla con l'altro Kairos") su TUTTI E DUE i dispositivi, in qualunque
+      ordine, entro un minuto. Ognuno fischia «chiamata» con un CODICE DI COPPIA casuale e tra un fischio e l'altro
+      (pause casuali di 1-3 s) ascolta. Chi sente per primo la chiamata dell'altro (con codice più alto del suo: così
+      non diventano entrambi "chi risponde") adotta quel codice, risponde col fischio «risposta» e aspetta; chi riceve
+      la risposta apre il dialogo. Da qui sono una coppia: ognuno ascolta SOLO i fischi con quel codice.
+      Resta anche il vecchio modo: se l'altro è solo in ascolto a mani libere e sente «collega robot», si mette ad
+      ascoltare i fischi da solo. (Prima era l'unico modo: se la frase non veniva capita, l'altro non ascoltava mai
+      i fischi; e toccare il pulsante sblocca anche l'audio, che i browser tengono sospeso senza un tocco.)
    2) TURNI. Chi sta per parlare fischia «parlo» (codice + tema) e attende un attimo; l'altro, sentito il fischio
       della sua coppia, accende il riconoscimento vocale e trascrive. Tra un turno e l'altro il microfono ascolta solo
       i fischi: voci di persone, TV o altri Kairos non vengono prese per battute del collega.
@@ -65,7 +69,7 @@ function dlgUi() {
   c.hidden = !dlg.on && !dlg.calling && !dlg.pairing;
   const t = dlg.topic >= 0 ? ` · ${dlgTopicName(dlg.topic)}` : '';
   const pair = dlg.code >= 0 && dlgWhistle() ? ` · 🔗 coppia ${dlg.code}` : dlg.voiceOnly ? ' · solo voce' : '';
-  c.textContent = dlg.calling ? '📡 Cerco un altro Kairos… (tocca per annullare)'
+  c.textContent = dlg.calling ? '📡 Cerco un altro Kairos… tocca lo stesso pulsante anche sull\'altro (qui per annullare)'
     : dlg.pairing ? '🎵 Mi aggancio all\'altro Kairos… (tocca per annullare)'
     : `🤖💬🤖 Battuta ${dlg.turns}${t}${pair} · tocca per fermare`;
   document.body.classList.toggle('dialog', dlg.on);
@@ -101,19 +105,21 @@ async function dlgCall() {
   const still = () => g === dlg.gen && dlg.calling && !dlg.on;
   if (!still()) return;
   if (dlgWhistle()) {
-    // l'altro ha bisogno di un attimo per passare dalla voce ai fischi; poi fischio la chiamata qualche volta
-    await dlgSleep(1500);
-    for (let k = 0; k < 4 && still(); k++) {
+    // per un minuto: fischio la chiamata e tra un fischio e l'altro ascolto (pause casuali, così due Kairos che
+    // cercano insieme non fischiano sempre nello stesso momento)
+    const until = Date.now() + 60000;
+    await dlgSleep(800);
+    while (still() && Date.now() < until) {
       await fisSend('chiamata', dlg.topic, dlg.code);
-      const pause = 25 + Math.floor(Math.random() * 15);   // ritmo un po' casuale: meno scontri con il fischio di risposta
+      const pause = 12 + Math.floor(Math.random() * 20);
       for (let w = 0; w < pause && still(); w++) await dlgSleep(100);
     }
     if (!still()) return;
-    if (fis.broken) dlg.voiceOnly = true;
-    if (dlg.tries < 2) { dlgCall(); return; }
-    // nessuna risposta ai fischi: forse l'altro non può ascoltarli, provo solo a voce
-    dbg('dialogo', 'nessuna risposta ai fischi: riprovo solo a voce');
-    dlg.voiceOnly = true; dlg.tries = 1; dlgCall(); return;
+    if (fis.broken) { dbg('dialogo', 'fischi non disponibili: riprovo solo a voce'); dlg.voiceOnly = true; dlg.tries = 1; dlgCall(); return; }
+    dlg.calling = false; dlg.code = -1; dlgUi();
+    mic.want = dlg.prevWant;
+    await dlgSay('deluso', 'Non sento nessun altro Kairos. Tocca "Avvia un dialogo con un altro Kairos" anche sull\'altro telefono, alza il volume a tutti e due e riprova.', 'boh');
+    return;
   }
   // solo voce: ascolta la risposta «Ti sento, collega robot»
   dlgListen();
@@ -156,7 +162,7 @@ async function dlgStart(opener) {
   setMood('entusiasta', { temp: 2500, i: .8 });
   if (opener) { setTimeout(() => dlg.on && dlgTurn(null, 'apri'), 500); return; }
   const t = dlg.topic >= 0 ? ` Il tema è ${dlgTopicName(dlg.topic)}.` : '';
-  await dlgSay('entusiasta', `Ti sento, collega robot! Sono ${S.name}, che bello trovarti.${t} Comincia tu.`, 'alto');
+  await dlgSay('entusiasta', `Ti sento, collega robot! Sono ${S.name}.${t} Comincia tu.`, 'alto');
   if (!dlg.on) return;
   if (dlgWhistle()) await fisSend('risposta', dlg.topic, dlg.code);
   else dlgListen();
@@ -300,14 +306,14 @@ function dlgRoute(text, opts) {
 }
 
 /* ---------- il fischio ----------
-   Circa 0,8 s, tipo uccellino/robot: un tono di aggancio acuto (3700 Hz, 200 ms) e poi 6 note da 100 ms scelte
+   Circa 1 s, tipo uccellino/robot: un tono di aggancio acuto (3700 Hz, 260 ms) e poi 6 note da 130 ms scelte
    tra 8 frequenze (1900…3300 Hz, una ogni 200 Hz). Le note sono il messaggio:
      [tipo] [coppia, cifra alta] [coppia, cifra bassa] [tema, cifra alta] [tema, cifra bassa] [controllo]
    tipo: 1 chiamata · 2 risposta · 3 parlo ("ascoltami, ora parlo io") · 4 fine. Coppia e tema vanno da 0 a 63.
    Il controllo è una somma pesata (pesi dispari): una nota capita male fa scartare il fischio.
    Il microfono resta sui fischi mentre si aspetta il collega (e NON durante il riconoscimento vocale o mentre
    Kairos parla): sui telefoni non si può ascoltare in due modi insieme, quindi si alternano. */
-const FIS = { sync: 3700, f0: 1900, step: 200, syncMs: 200, symMs: 100, n: 6, vol: .25,
+const FIS = { sync: 3700, f0: 1900, step: 200, syncMs: 260, symMs: 130, n: 6, vol: .6,
   kinds: { chiamata: 1, risposta: 2, parlo: 3, fine: 4 } };
 const FIS_NAMES = Object.fromEntries(Object.entries(FIS.kinds).map(([k, v]) => [v, k]));
 const fis = { stream: null, src: null, an: null, buf: null, timer: 0, gen: 0, live: false, broken: false, opening: false, tx: 0,
@@ -394,7 +400,7 @@ function fisNote() {
   let m = 0, n = 0; for (let i = Math.round(1500 / hz); i <= Math.round(4200 / hz); i++) { m += b[i]; n++; }
   m /= n;
   const [best, top] = cand[0];
-  return top > -85 && top - cand[1][1] >= 9 && top - m >= 16 ? best : null;
+  return top > -92 && top - cand[1][1] >= 6 && top - m >= 12 ? best : null;   // soglie larghe: il controllo scarta gli errori
 }
 function fisTick() {
   if (!fis.an) return;
@@ -409,7 +415,7 @@ function fisTick() {
     else { if (now - fis.syncLast > 60) fis.syncN = 0; return; }
   }
   const rel = now - fis.start, k = Math.floor(rel / FIS.symMs), inSlot = rel - k * FIS.symMs;
-  if (k < FIS.n && inSlot >= 30 && note !== null && note >= 0) fis.votes[k].push(note);
+  if (k < FIS.n && inSlot >= FIS.symMs * .3 && note !== null && note >= 0) fis.votes[k].push(note);
   if (rel < FIS.n * FIS.symMs + 20) return;
   const syms = fis.votes.map(v => { const c = {}; v.forEach(x => c[x] = (c[x] || 0) + 1); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e && e[1] >= 2 && e[1] * 2 > v.length ? +e[0] : -1; });
   fis.votes = null; fis.syncN = 0;
@@ -424,6 +430,15 @@ function fisHeard(kind, code, topic) {
   const mine = code === dlg.code;
   dbg('fischio', 'sentito', { tipo: kind, coppia: code, mia: mine, tema: dlgTopicName(topic) });
   if (kind === 'chiamata') {
+    if (dlg.calling && !dlg.on) {
+      // stiamo cercando tutti e due: risponde solo chi ha il codice più basso, l'altro continua a chiamare
+      if (code === dlg.code) { dlg.code = (dlg.code + 1 + Math.floor(Math.random() * 62)) % 64; dbg('dialogo', 'stesso codice dell\'altro: lo cambio', dlg.code); return; }
+      if (code < dlg.code) { dbg('dialogo', 'sento l\'altro che chiama: aspetto che risponda lui', { suo: code, mio: dlg.code }); return; }
+      dlg.code = code; dlg.topic = -1; dlgSetTopic(topic, 'fischio');
+      youSaid.textContent = '🤖 🎵 (fischio di chiamata)';
+      dlgStart(false);
+      return;
+    }
     if (dlg.pairing) {   // aggancio: adotto il codice di chi mi chiama
       clearTimeout(dlg.pairT); dlg.pairing = false; dlg.code = code; dlg.topic = -1; dlgSetTopic(topic, 'fischio');
       youSaid.textContent = '🤖 🎵 (fischio di chiamata)';
