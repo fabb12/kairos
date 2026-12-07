@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '57', APP_DATE = '7 dicembre 2026', APP_NEWS = 'i passatempi si fanno con le mani: libro, cubo di Rubik, giocoleria, yo-yo, cuffie, disegno, tè e controller tenuti dai guanti';
+const APP_VERSION = '58', APP_DATE = '7 dicembre 2026', APP_NEWS = 'quando legge tiene il libro dritto con le pagine verso di sé: tu vedi la copertina, gli occhi scorrono le righe e a fine pagina la gira';
 
 /* ---------- storage ---------- */
 const store = {
