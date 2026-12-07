@@ -16,7 +16,7 @@ let rec = null, listening = false, heard = '', heardConf = 0, reacting = false;
 const mic = { want: false, gen: 0, silence: 0, wd: 0, cap: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now(),
   sess: null, endAt: 0, dead: 0, unclear: 0, quietN: 0, saidAt: 0 };   // salute del microfono: vedi micHealth e micWatch
 const micBtn = $('btnMic'), input = $('input');
-const convMode = () => !!SR && (S.hands || isFs() || dlg.on || dlg.calling);
+const convMode = () => !!SR && (S.hands || isFs() || dlg.on || dlg.calling || dlg.pairing);
 function cleanupRec() {
   clearTimeout(mic.silence); clearTimeout(mic.wd); clearTimeout(mic.cap);
   vadClose();
@@ -33,6 +33,7 @@ function abortListening() {
 function startListening() {
   if (!SR) { toast('Il riconoscimento vocale non è disponibile in questo browser (prova Chrome o Safari).'); return false; }
   if (listening || busy || reacting || document.hidden) return false;
+  if (fisHolds()) return false;   // dialogo tra Kairos: ora il microfono ascolta i fischi del collega
   clearTimeout(mic.restart);
   bargeDisarm('inizio ascolto');
   stopSpeech();
@@ -95,6 +96,7 @@ function startListening() {
     mic.lastErr = e.error;
     if (e.error !== 'no-speech' && e.error !== 'aborted') warn('mic', 'errore del riconoscimento vocale', e.error);
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { mic.want = false; toast('Permesso microfono negato: abilitalo nelle impostazioni del browser.'); }
+    if (e.error === 'audio-capture' && fis.stream) { fis.broken = true; fisClose(); warn('fischio', 'il microfono non regge due ascolti insieme: ascolto dei fischi disattivato'); }
     if (e.error === 'audio-capture' && vad.used) { vad.broken = true; vadClose(); warn('vad', 'il microfono non regge due ascolti insieme: rilevatore di voce disattivato'); }
     else if (e.error === 'network' || e.error === 'audio-capture') { mic.errs++; if (mic.errs === 1 || mic.errs % 5 === 0) toast(e.error === 'network' ? 'Il riconoscimento vocale non raggiunge la rete: riprovo.' : 'Il microfono è occupato: riprovo.'); }
   };
@@ -236,7 +238,7 @@ const MIC_FORMAL = {
   dead: [['serio', 'Il microfono non sembra funzionare: provo a riavviarlo.']], off: [['serio', 'Non riesco a sentirla, il microfono non risponde. Tocchi il microfono per riprovare.']]
 };
 function micSay(kind) {
-  if (dlg.on || dlg.calling) return;   // in dialogo l'altro Kairos lo sentirebbe
+  if (dlg.on || dlg.calling || dlg.pairing) return;   // in dialogo l'altro Kairos lo sentirebbe
   const [emo, line] = pick((S.personality === 'professionale' ? MIC_FORMAL : MIC_LINES)[kind]);
   mic.saidAt = Date.now();
   dbg('mic', 'avviso: ' + kind, line);
@@ -278,7 +280,7 @@ function micHealth(txt, ok, err) {
 }
 // controllo periodico (ogni 3 s): ascolto bloccato, ascolto che non riparte, silenzio lungo
 function micWatch(now) {
-  if (!mic.want || !convMode() || sleeping || document.hidden) return;
+  if (!mic.want || !convMode() || sleeping || document.hidden || fisHolds()) return;
   if (listening && mic.sess && now - mic.sess.t0 > 45000) {
     warn('mic', 'ascolto aperto da troppo senza risultato: lo riavvio');
     abortListening(); scheduleRelisten('aborted'); return;
@@ -336,7 +338,7 @@ const BARGE_SENS = { alta: { abs: .012, mul: 2.2, ms: 170 }, media: { abs: .02, 
 const barge = { stream: null, src: null, an: null, timer: 0, floor: 0, t0: 0, above: 0, last: 0, lastTalk: 0, gen: 0, opening: false, buf: null };
 let bargeWait = false;   // sta aprendo il microfono del barge-in, la voce parte subito dopo
 const speakingNow = () => talking || bargeWait || (phase === 'speaking' && (busy || reacting));
-const bargeOn = () => !dlg.on && !dlg.calling && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
+const bargeOn = () => !dlg.on && !dlg.calling && !dlg.pairing && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
 function bargeArm() {
   if (!bargeOn() || barge.stream) return Promise.resolve();
   if (barge.opening) return barge.p;
