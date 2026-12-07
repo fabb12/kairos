@@ -367,7 +367,7 @@ function handsTick(now, t, dt, s60) {
     if (g.kind === 'idea' && p > .2 && !hfx.idea) { hfx.idea = true; for (let i2 = 0; i2 < 3; i2++) setTimeout(() => mk('path', { d: starPath(300 + rnd(-22, 22), 140 + rnd(-16, 10), rnd(6, 11)), fill: '#fff4a8' }, 'fx-pulse'), i2 * 90); }
   }
   // nel liquido le mani restano indietro rispetto al volto quando muovi il telefono (vedi motionStep)
-  if (typeof mot !== 'undefined') { const lx = (mot.hx - mot.bx) * .9, ly = (mot.hy - mot.by) * .9;
+  if (typeof mot !== 'undefined') { const lx = clamp((mot.hx - mot.bx) * .7, -22, 22), ly = clamp((mot.hy - mot.by) * .7, -22, 22);
     for (const k of [0, 1]) { tgt[k].x += lx; tgt[k].y += ly; tgt[k].roll += lx * (k ? .4 : -.4); } }
   // molle: rapide come le mani vere, con un piccolo rimbalzo; gli angoli un po' più morbidi
   const steps = Math.max(1, Math.ceil(s60 / 1.25)), hh = s60 / steps, damp = Math.pow(.66, hh);
