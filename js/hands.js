@@ -18,8 +18,8 @@
      secondo Impostazioni → Carattere (S.gestures): "misurate" (predefinito) solo per enfatizzare emozioni forti e
      poche parole chiave, "italiana" più spesso, "spente" mai. */
 const HK = ['x', 'y', 'z', 'yaw', 'pitch', 'roll', 's', 'sp', 'c0', 'c1', 'c2', 'c3', 'c4', 'op'];   // c0 pollice … c4 mignolo (piega 0-1)
-const HS = 1.5;            // grandezza delle mani rispetto al volto
-const H_CAM = { x: 200, y: 222, f: 560 };   // punto di vista: centro del volto, a 560 unità davanti allo schermo
+const HS = 1.2;            // grandezza delle mani rispetto al volto (più piccole: sono le mani del robot, non quelle di chi guarda)
+const H_CAM = { x: 200, y: 222, f: 720 };   // punto di vista di chi guarda: davanti al centro del volto (prospettiva moderata, niente effetto "prima persona")
 const FIST = { c0: .8, c1: 1, c2: 1, c3: 1, c4: 1 };
 // posa di una mano (quella a destra dello schermo; la sinistra è specchiata). x, y: polso sullo schermo; z: verso di te;
 // yaw: gira la mano (0 palmo verso di te, ±180 dorso); pitch: + dita verso di te, − dita lontano da te; roll: inclinazione
@@ -33,16 +33,16 @@ const gestK = () => (S.gestures === 'spente' ? 0 : S.gestures === 'italiana' ? 1
 const sw2 = (t, f) => Math.sin(t * f);
 /* ogni gesto: quante mani (1 o 2), durata tipica, emozioni con cui sta bene (per i gesti spontanei) e posa nel tempo */
 const HG = {
-  spiega:    { n: 1, dur: 1300, f: (p, t) => HP({ x: 284, y: 312 + sw2(p * Math.PI, 2) * 6, z: 40, yaw: -28, pitch: 38, roll: 14, sp: .6, c0: .1, c1: .05, c2: .08, c3: .15 }) },
+  spiega:    { n: 1, dur: 1300, f: (p, t) => HP({ x: 284, y: 300 + sw2(p * Math.PI, 2) * 6, z: 40, yaw: -28, pitch: 38, roll: 14, sp: .6, c0: .1, c1: .05, c2: .08, c3: .15 }) },
   apre:      { n: 2, dur: 1500, f: (p) => HP({ x: 298, y: 300 - Math.sin(p * Math.PI) * 8, z: 35, yaw: -30, pitch: 42, roll: 28, sp: .8 }) },
   borsa:     { n: 1, dur: 1600, m: /sarcastico|perplesso|scettico|arrabbiato|furioso|infastidito|stupito|sorpreso|confuso|sospettoso/,
-               f: (p, t, g) => HP({ x: 282, y: 316 + sw2(t, g.fast ? 17 : 12) * 6, z: 55, yaw: -12, pitch: -8 + sw2(t, g.fast ? 17 : 12) * 16, roll: -4, sp: -1, c0: .15, c1: .28, c2: .22, c3: .3 }) },
+               f: (p, t, g) => HP({ x: 284, y: 302 + sw2(t, g.fast ? 17 : 12) * 6, z: 40, yaw: -12, pitch: -8 + sw2(t, g.fast ? 17 : 12) * 16, roll: -4, sp: -1, c0: .15, c1: .28, c2: .22, c3: .3 }) },
   // indica TE: l'indice va dritto verso chi guarda (in prospettiva si accorcia e la punta si ingrandisce), con una spinta in avanti
-  punta:     { n: 1, dur: 1500, f: (p) => { const j = Math.min(1, p * 4), z = 110 + 80 * Math.sin(j * Math.PI / 2) - (p > .25 && p < .6 ? 14 * Math.sin((p - .25) / .35 * Math.PI) : 0);
-               return HP({ x: 240, y: 282, z, yaw: -18, pitch: 65, roll: 4, sp: 0, ...FIST, c0: .55, c1: 0 }); } },
+  punta:     { n: 1, dur: 1500, f: (p) => { const j = Math.min(1, p * 4), z = 50 + 45 * Math.sin(j * Math.PI / 2) - (p > .25 && p < .6 ? 12 * Math.sin((p - .25) / .35 * Math.PI) : 0);
+               return HP({ x: 262, y: 276, z, yaw: -18, pitch: 65, roll: 4, sp: 0, ...FIST, c0: .55, c1: 0 }); } },
   ditino:    { n: 1, dur: 1400, m: /scettico|serio|sarcastico|malizioso|infastidito|determinato/, f: (p, t) => HP({ x: 274, y: 258, z: 45, yaw: -15, pitch: -5, roll: sw2(t, 15) * 20, sp: 0, ...FIST, c1: 0 }) },
   pollice:   { n: 1, dur: 1400, m: /felice|entusiasta|orgoglioso|compiaciuto|divertito|euforico/, f: (p) => HP({ x: 270, y: 296 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 45, yaw: -25, pitch: 0, roll: 75, ...FIST, c0: 0 }) },
-  chef:      { n: 1, dur: 1800, m: /felice|innamorato|entusiasta|compiaciuto|euforico/, f: (p) => p < .45 ? HP({ x: 222, y: 276, z: 85, yaw: -20, pitch: -25, roll: -10, sp: -1, c0: .15, c1: .3, c2: .25, c3: .3 })
+  chef:      { n: 1, dur: 1800, m: /felice|innamorato|entusiasta|compiaciuto|euforico/, f: (p) => p < .45 ? HP({ x: 226, y: 278, z: 65, yaw: -20, pitch: -25, roll: -10, sp: -1, c0: .15, c1: .3, c2: .25, c3: .3 })
                                                  : HP({ x: 298, y: 236, z: 40, yaw: -15, pitch: 30, roll: 25, sp: 1 }) },
   applauso:  { n: 2, dur: 2600, m: /felice|entusiasta|euforico|orgoglioso|divertito|sarcastico/,
                f: (p, t, g) => { const o = Math.abs(Math.sin(t * Math.PI * (g.slow ? 1.4 : 3.4))); g.open = o; return HP({ x: 222 + o * 34, y: 306, z: 50, yaw: -78 + o * 18, pitch: 12, roll: -12, sp: .05 }); } },
@@ -50,11 +50,11 @@ const HG = {
   boh:       { n: 2, dur: 1600, m: /perplesso|confuso|deluso|annoiato|scettico|imbarazzato/, f: (p) => HP({ x: 306, y: 296 - Math.sin(p * Math.PI) * 10, z: 35, yaw: -35, pitch: 60, roll: 38, sp: .6 }) },
   grande:    { n: 2, dur: 1600, m: /entusiasta|stupito|euforico|sorpreso|sognante/, f: (p) => HP({ x: 300 + p * 8, y: 246, z: 25, yaw: -45, pitch: 15, roll: 32, sp: 1 }) },
   poco:      { n: 1, dur: 1400, f: (p, t) => HP({ x: 262, y: 290, z: 70, yaw: -55, pitch: 0, roll: -5, sp: -.2, c0: .2 + sw2(t, 9) * .1, c1: .35, c2: 1, c3: 1 }) },
-  mento:     { n: 1, dur: 2300, m: /pensieroso|curioso|scettico|concentrato|annoiato/, f: (p, t) => HP({ x: 250, y: 318, z: 80, yaw: -45, pitch: 35, roll: -28, c0: .5, c1: .25 + Math.max(0, sw2(t, 7)) * .3, c2: .9, c3: .95 }) },
-  facepalm:  { n: 1, dur: 2100, m: /imbarazzato|deluso|colpevole|infastidito|annoiato/, f: (p) => HP({ x: 212, y: 268, z: 95, yaw: 172, pitch: -12, roll: -10, s: 1.08, sp: .25 }) },
-  occhi:     { n: 2, dur: 2300, m: /spaventato|imbarazzato|preoccupato|triste/, f: (p) => HP({ x: 252, y: 276, z: 95, yaw: 168, pitch: -6, roll: -5, sp: p > .4 && p < .7 ? .9 : .05 }) },
+  mento:     { n: 1, dur: 2300, m: /pensieroso|curioso|scettico|concentrato|annoiato/, f: (p, t) => HP({ x: 252, y: 306, z: 55, yaw: -45, pitch: 35, roll: -28, c0: .5, c1: .25 + Math.max(0, sw2(t, 7)) * .3, c2: .9, c3: .95 }) },
+  facepalm:  { n: 1, dur: 2100, m: /imbarazzato|deluso|colpevole|infastidito|annoiato/, f: (p) => HP({ x: 216, y: 266, z: 70, yaw: 172, pitch: -12, roll: -10, s: 1.08, sp: .25 }) },
+  occhi:     { n: 2, dur: 2300, m: /spaventato|imbarazzato|preoccupato|triste/, f: (p) => HP({ x: 250, y: 274, z: 70, yaw: 168, pitch: -6, roll: -5, sp: p > .4 && p < .7 ? .9 : .05 }) },
   guance:    { n: 2, dur: 1900, m: /sorpreso|stupito|innamorato|spaventato|commosso/, f: (p) => HP({ x: 290, y: 306, z: 55, yaw: -160, pitch: 5, roll: -24, sp: .2 }) },
-  preghiera: { n: 2, dur: 1700, m: /triste|preoccupato|disperato|infastidito|arrabbiato|perplesso|empatico/, f: (p, t) => HP({ x: 213, y: 318 + sw2(t, 11) * 6, z: 60, yaw: -84, pitch: 10 + sw2(t, 11) * 8, roll: -4, sp: -.1 }) },
+  preghiera: { n: 2, dur: 1700, m: /triste|preoccupato|disperato|infastidito|arrabbiato|perplesso|empatico/, f: (p, t) => HP({ x: 213, y: 304 + sw2(t, 11) * 6, z: 60, yaw: -84, pitch: 10 + sw2(t, 11) * 8, roll: -4, sp: -.1 }) },
   stop:      { n: 1, dur: 1300, f: (p) => HP({ x: 284, y: 268, z: 70 + 25 * Math.sin(Math.min(1, p * 3) * Math.PI), yaw: -5, pitch: -5, roll: -4, sp: .35 }) },
   conta:     { n: 1, dur: 1100, f: (p, t, g) => { const k = g.n || 1; return HP({ x: 290, y: 266, z: 40, yaw: -15, pitch: 0, roll: 8, c0: k >= 1 ? 0 : 1, c1: k >= 2 ? 0 : 1, c2: k >= 3 ? 0 : 1, c3: k >= 4 ? 0 : 1, c4: k >= 5 ? 0 : 1, sp: .5 }); } },
   pugno:     { n: 1, dur: 1500, m: /entusiasta|euforico|determinato|orgoglioso/, f: (p, t) => HP({ x: 300, y: 222 + sw2(t, 12) * 10, z: 35, yaw: -70, pitch: 0, roll: 6, ...FIST }) },
@@ -63,10 +63,10 @@ const HG = {
   cosicosi:  { n: 1, dur: 1500, m: /scettico|perplesso|pensieroso|annoiato/, f: (p, t) => HP({ x: 280, y: 302, z: 55, yaw: 0, pitch: 72, roll: sw2(t, 9) * 24, sp: .1 }) },
   idea:      { n: 1, dur: 1400, f: (p) => HP({ x: 298, y: 218 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 30, yaw: -25, pitch: 0, roll: -4, ...FIST, c1: 0 }) },
   gratta:    { n: 1, dur: 2100, m: /perplesso|confuso|imbarazzato/, f: (p, t) => HP({ x: 300, y: 168, z: -5, yaw: -150, pitch: 10, roll: -40, sp: .2, c0: .3, c1: .45 + sw2(t, 14) * .3, c2: .45 + Math.sin(t * 14 + 1) * .3, c3: .5 + Math.sin(t * 14 + 2) * .3 }) },
-  io:        { n: 1, dur: 1300, m: /orgoglioso|commosso|determinato/, f: () => HP({ x: 232, y: 352, z: 40, yaw: -155, pitch: 10, roll: -48, sp: .1, c0: .2 }) },
+  io:        { n: 1, dur: 1300, m: /orgoglioso|commosso|determinato/, f: () => HP({ x: 236, y: 312, z: 30, yaw: -155, pitch: 10, roll: -48, sp: .1, c0: .2 }) },
   ok:        { n: 1, dur: 1500, m: /felice|compiaciuto|soddisfatto|entusiasta|divertito/, f: (p) => HP({ x: 284, y: 262 - Math.sin(Math.min(1, p * 3) * Math.PI) * 6, z: 45, yaw: -30, pitch: 0, roll: 10, sp: .8, c0: .35, c1: .55, c2: 0, c3: 0, c4: 0 }) },
   vittoria:  { n: 1, dur: 1600, m: /felice|entusiasta|euforico|orgoglioso|divertito/, f: (p) => HP({ x: 286, y: 250 - Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 40, yaw: -10, pitch: 0, roll: 8, sp: 1, c0: .9, c1: 0, c2: 0, c3: 1, c4: 1 }) },
-  giu:       { n: 1, dur: 1500, m: /deluso|annoiato|scettico|infastidito|triste|sarcastico/, f: (p) => HP({ x: 268, y: 290 + Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 45, yaw: -25, pitch: 0, roll: -105, ...FIST, c0: 0 }) },
+  giu:       { n: 1, dur: 1500, m: /deluso|annoiato|scettico|infastidito|triste|sarcastico/, f: (p) => HP({ x: 272, y: 262 + Math.sin(Math.min(1, p * 3) * Math.PI) * 8, z: 45, yaw: -25, pitch: 0, roll: -105, ...FIST, c0: 0 }) },
   mostra:    { n: 2, dur: 2800, f: (p) => HP({ x: 298, y: 252, z: 40, yaw: -10 + Math.sin(p * Math.PI) * 175, pitch: 5, roll: 10, sp: .6 }) }
 };
 const HAND_ALIAS = { applaudi: 'applauso', applausi: 'applauso', battimani: 'applauso', clap: 'applauso', saluta: 'ciao', saluto: 'ciao', wave: 'ciao',
@@ -274,7 +274,11 @@ function drawHand(k, p) {
   for (let i = 0; i < 18; i++) { const a = i / 18 * Math.PI * 2, x = 21 * Math.cos(a), y = 20 + 20 * Math.sin(a) * (Math.sin(a) > 0 ? 1 : .9); pp.push(W(x, y, 6), W(x, y, -6)); }
   const pc = W(0, 20, 0), ph = hull(pp);
   // una piccola piega alla base del pollice, solo sul palmo (come nei guanti dei cartoni)
-  const crease = facing ? (() => { const a = W(th * 6, 6, 6.3), b = W(th * 4, 14, 6.3), c = W(th * 9, 21, 6.3); return `M${P2(a[0])} ${P2(a[1])} Q${P2(b[0])} ${P2(b[1])} ${P2(c[0])} ${P2(c[1])}`; })() : '';
+  // sul dorso, invece, le tre cuciture dei guanti dei cartoni: così chi guarda distingue subito il dorso dal palmo
+  // (senza, una mano girata verso il robot sembra un palmo premuto contro il vetro: le mani di chi guarda, non le sue)
+  const qd = (a, b, c) => `M${P2(a[0])} ${P2(a[1])} Q${P2(b[0])} ${P2(b[1])} ${P2(c[0])} ${P2(c[1])}`;
+  const crease = facing ? qd(W(th * 6, 6, 6.3), W(th * 4, 14, 6.3), W(th * 9, 21, 6.3))
+    : [-8, 0, 8].map(x => qd(W(x * .8, 17, -6.4), W(x * .95, 25, -6.6), W(x, 33, -6.2))).join(' ');
   items.push({ name: 'palm', z: pc[2], d: smoothClosed(ph), hi: litShape(ph), line: crease });
   // polsino: un rotolo morbido attorno al polso, più largo del polso
   const cp = [];
@@ -362,6 +366,9 @@ function handsTick(now, t, dt, s60) {
     if (g.kind === 'chef' && p > .45 && !hfx.chef) { hfx.chef = true; mk('path', { d: heartPath(312, 200, 9), fill: '#ff5fa2' }, 'fx-float'); smack(); }
     if (g.kind === 'idea' && p > .2 && !hfx.idea) { hfx.idea = true; for (let i2 = 0; i2 < 3; i2++) setTimeout(() => mk('path', { d: starPath(300 + rnd(-22, 22), 140 + rnd(-16, 10), rnd(6, 11)), fill: '#fff4a8' }, 'fx-pulse'), i2 * 90); }
   }
+  // nel liquido le mani restano indietro rispetto al volto quando muovi il telefono (vedi motionStep)
+  if (typeof mot !== 'undefined') { const lx = (mot.hx - mot.bx) * .9, ly = (mot.hy - mot.by) * .9;
+    for (const k of [0, 1]) { tgt[k].x += lx; tgt[k].y += ly; tgt[k].roll += lx * (k ? .4 : -.4); } }
   // molle: rapide come le mani vere, con un piccolo rimbalzo; gli angoli un po' più morbidi
   const steps = Math.max(1, Math.ceil(s60 / 1.25)), hh = s60 / steps, damp = Math.pow(.66, hh);
   for (const k of [0, 1]) {
