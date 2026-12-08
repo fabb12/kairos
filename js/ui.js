@@ -43,7 +43,7 @@ let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), gestures: $('sGestures'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'), link: $('sLink'), linkRoom: $('sLinkRoom'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap'),
   gmKey: $('sGmKey'), gmVoice: $('sGmVoice'), gmModel: $('sGmModel'), gmExpr: $('sGmExpr'), gmCache: $('sGmCache'), gmCap: $('sGmCap') };
@@ -73,7 +73,7 @@ function fillForm() {
   const po = $('proxyOut');
   if (!proxyBase()) { po.className = 'hint'; po.textContent = 'Nessun server: ognuno usa le chiavi che inserisce qui.'; }
   else if (proxy.err) { po.className = 'hint bad'; po.textContent = 'Server non raggiungibile: ' + proxy.err; }
-  else if (proxy.base) { po.className = 'hint ok'; po.textContent = proxy.services.size ? 'Chiavi dal server: ' + [...proxy.services].join(', ') + '. Una chiave scritta qui ha la precedenza.' : 'Il server risponde ma non ha nessuna chiave.'; }
+  else if (proxy.base) { po.className = 'hint ok'; po.textContent = proxy.services.size ? 'Chiavi dal server: ' + [...proxy.services].join(', ') + '. Una chiave scritta qui ha la precedenza.' : 'Il server risponde ma non ha nessuna chiave.'; po.textContent += proxy.link ? ' Canale tra Kairos (dialogo in rete): attivo.' : ' Canale tra Kairos (dialogo in rete): non attivo.'; }
   else { po.className = 'hint'; po.textContent = 'Controllo il server…'; }
   $('bargeBox').hidden = !S.bargeIn;
   if ($('nudgeBox')) $('nudgeBox').hidden = !S.nudge;

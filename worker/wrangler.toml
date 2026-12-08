@@ -2,15 +2,33 @@
 # Se usi il pannello di Cloudflare non ti serve: vedi README.md.
 name = "kairos-keys"
 main = "kairos-keys.js"
-compatibility_date = "2026-11-01"
+compatibility_date = "2026-12-04"
+# tiene le variabili (Text) scritte nel pannello di Cloudflare: senza, "wrangler deploy" le cancellerebbe
+keep_vars = true
 
-[vars]
+# registri del Worker (come nel pannello: Observability → Logs)
+[observability]
+enabled = true
+
+# il canale tra Kairos (dialogo e riunione in rete): una "stanza" per gruppo di Kairos.
+# Gratis anche sul piano Free (Durable Objects con archivio SQLite). Il blocco [[migrations]] crea la classe
+# la prima volta: non va cambiato né tolto.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "KairosRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["KairosRoom"]
+
+# Le variabili qui sotto valgono solo se le togli dal commento: altrimenti restano quelle del pannello (keep_vars).
+# [vars]
 # siti che possono usare il server, separati da virgole (l'indirizzo di GitHub Pages, senza percorso)
-ALLOWED_ORIGINS = "https://fabb12.github.io"
+# ALLOWED_ORIGINS = "https://fabb12.github.io"
 # richieste al minuto per indirizzo IP e per servizio
-RATE_PER_MINUTE = "120"
+# RATE_PER_MINUTE = "120"
 # impostazioni predefinite per chi apre l'app la prima volta (facoltative)
-DEFAULT_ENGINE = "cartesia"
+# DEFAULT_ENGINE = "cartesia"
 # DEFAULT_PRESET = "openai"
 # DEFAULT_MODEL = "gpt-4o-mini"
 # DEFAULT_CARTESIA_VOICE = ""
@@ -18,6 +36,8 @@ DEFAULT_ENGINE = "cartesia"
 # DAILY_LIMIT_OPENAI / DAILY_LIMIT_CARTESIA / … per uno solo
 # DAILY_LIMIT = "2000"
 
+# ATTENZIONE: se nel pannello hai collegato il KV "USAGE", scrivi qui il suo id (lo trovi in Storage & Databases → KV)
+# e togli il commento: "wrangler deploy" toglie i collegamenti che non sono in questo file.
 # [[kv_namespaces]]
 # binding = "USAGE"
 # id = "<id del namespace KV creato con: npx wrangler kv namespace create USAGE>"

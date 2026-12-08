@@ -43,6 +43,42 @@ In Kairos apri **Impostazioni → App → Server delle chiavi** e incolla l'indi
 "Chiavi dal server: openai, cartesia, audd". Per renderlo automatico per tutti, scrivi l'indirizzo anche in `KEY_SERVER`
 all'inizio di `js/core.js`.
 
+## 4. Canale tra Kairos (dialogo e riunione in rete) — facoltativo
+Con il canale, i Kairos che dialogano si passano via internet le **parole esatte** di ogni battuta e i **turni**:
+niente più trascrizioni sbagliate dal microfono, e chi ascolta risponde appena l'altro ha finito. **La voce resta**:
+parlano ad alta voce come prima.
+
+Il canale usa i **Durable Objects** di Cloudflare (gratis anche sul piano Free). La prima volta va pubblicato con
+la riga di comando, perché la "stanza" (la classe `KairosRoom`) si crea solo così. Si fa **una volta sola**:
+
+1. Installa **Node.js** (versione LTS) da <https://nodejs.org>.
+2. Scarica il progetto (su GitHub: **Code → Download ZIP**, poi estrai) oppure `git clone https://github.com/fabb12/kairos`.
+3. Apri il terminale nella cartella `worker` del progetto:
+   ```bash
+   cd kairos/worker
+   ```
+4. Collega il terminale al tuo account Cloudflare (si apre il browser: premi **Allow**):
+   ```bash
+   npx wrangler login
+   ```
+5. **Solo se** nel pannello hai collegato il KV `USAGE` (limite giornaliero): apri `wrangler.toml`, togli il commento
+   al blocco `[[kv_namespaces]]` e scrivi l'id del namespace (pannello → **Storage & Databases → KV**).
+   Altrimenti la pubblicazione toglie quel collegamento.
+6. Pubblica:
+   ```bash
+   npx wrangler deploy
+   ```
+   Il nome `kairos-keys` in `wrangler.toml` deve essere quello del tuo Worker. Le chiavi (Secret) e le variabili
+   scritte nel pannello **restano** (`keep_vars = true`).
+7. Controlla in Kairos: **Impostazioni → App → Server delle chiavi** deve dire «Canale tra Kairos (dialogo in rete): attivo».
+
+Dopo, per aggiornare il codice del server puoi tornare a usare il pannello (**Edit code** → incolla → **Deploy**)
+oppure ripetere `npx wrangler deploy`.
+
+**Come si stanza:** i Kairos sulla **stessa rete** (stesso Wi-Fi) si trovano da soli. Se sono su reti diverse (uno in Wi-Fi
+e uno con i dati) o lontani, scrivi lo **stesso codice stanza** su tutti (Impostazioni → Carattere → Dialogo e riunione
+tra Kairos). La stanza non salva niente: inoltra i messaggi a chi è collegato in quel momento.
+
 ## Sicurezza: cosa sapere
 - Il server accetta solo le richieste che servono a Kairos (chat, elenco modelli, sintesi vocale, voci, riconoscimento
   musicale): con le tue chiavi non si possono gestire account, file o fatture.
@@ -50,6 +86,8 @@ all'inizio di `js/core.js`.
   dall'esterno. **Imposta sempre un tetto di spesa nei pannelli dei fornitori** (OpenAI: Settings → Limits; Cartesia e
   AudD: il piano scelto) e, se vuoi più protezione, il limite giornaliero o la password.
 - Una chiave scritta a mano nelle impostazioni dell'app ha la precedenza su quella del server.
+- Il canale tra Kairos accetta solo il sito in `ALLOWED_ORIGINS` (e la password, se impostata), al massimo 12 Kairos
+  per stanza e messaggi piccoli. Chi conosce il codice stanza può entrare nella stanza: scegline uno non banale.
 
 ## Con la riga di comando (alternativa)
 ```bash

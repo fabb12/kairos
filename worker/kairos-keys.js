@@ -7,6 +7,10 @@
                 GET  /search?q=…&n=6          → ricerca web per l'agente di Kairos (Brave o Tavily se hanno la chiave,
                                                 altrimenti DuckDuckGo, gratis e senza chiave)
                 GET  /read?url=…              → testo leggibile di una pagina web (per leggere i risultati)
+                WS   /link?room=…             → canale in tempo reale tra Kairos (dialogo e riunione): una "stanza"
+                                                (Durable Object ROOMS, classe KairosRoom) inoltra i messaggi di
+                                                ognuno a tutti gli altri. Senza room: stanza della stessa rete
+                                                (stesso indirizzo IPv4, o stesso prefisso /64 in IPv6)
 
    Protezioni:  - solo i siti in ALLOWED_ORIGINS (es. https://tuonome.github.io)
                 - solo i percorsi che servono a Kairos (niente gestione account, file, cancellazioni…)
@@ -109,6 +113,39 @@ async function readPage(raw) {
   return { title, url: u.href, text };
 }
 
+// la "rete" di un indirizzo: IPv4 intero (dietro lo stesso router è lo stesso), IPv6 i primi 64 bit (la rete di casa)
+function netOf(ip) {
+  if (!ip.includes(':')) return ip;
+  const [a, b = ''] = ip.split('::'), head = a ? a.split(':') : [], tail = b ? b.split(':') : [];
+  const full = [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail];
+  return full.slice(0, 4).map(h => (parseInt(h, 16) || 0).toString(16)).join(':') + '::/64';
+}
+
+/* La stanza: tiene le connessioni dei Kairos e inoltra ogni messaggio a tutti gli altri. Non salva niente.
+   Usa le WebSocket "in letargo" (hibernation): tra un messaggio e l'altro non consuma tempo di calcolo. */
+export class KairosRoom {
+  constructor(state) { this.state = state; }
+  async fetch(request) {
+    if (this.state.getWebSockets().length >= 12) return new Response('stanza piena', { status: 429 });
+    const pair = new WebSocketPair(), [client, server] = Object.values(pair);
+    this.state.acceptWebSocket(server);
+    this.peers();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  // quanti Kairos ci sono nella stanza (lo mando a tutti quando qualcuno entra o esce)
+  peers(gone) {
+    const all = this.state.getWebSockets().filter(w => w !== gone), msg = JSON.stringify({ sys: 'peers', n: all.length });
+    for (const w of all) try { w.send(msg); } catch {}
+  }
+  webSocketMessage(ws, msg) {
+    if (typeof msg !== 'string' || msg.length > 8000) return;
+    if (msg === 'ping') { try { ws.send('pong'); } catch {} return; }
+    for (const w of this.state.getWebSockets()) if (w !== ws) try { w.send(msg); } catch {}
+  }
+  webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code, 'ciao'); } catch {} this.peers(ws); }
+  webSocketError(ws) { this.peers(ws); }
+}
+
 const hits = new Map();   // limite al minuto per IP (per istanza del Worker: un freno, non una garanzia)
 
 function cors(origin) {
@@ -148,12 +185,25 @@ export default {
     const okOrigin = !allowed.length || allowed.includes('*') || allowed.includes(origin);
     if (request.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: okOrigin ? cors(origin) : {} });
     if (!okOrigin) return json({ error: 'sito non autorizzato' }, 403, '');
-    if (env.ACCESS_PASSWORD && !sameText(request.headers.get('x-kairos-pass'), env.ACCESS_PASSWORD)) return json({ error: 'password del server mancante o sbagliata' }, 401, origin);
+    // le WebSocket del browser non possono avere intestazioni: per /link la password arriva nell'indirizzo
+    const pass = request.headers.get('x-kairos-pass') || (url.pathname === '/link' ? url.searchParams.get('p') : '');
+    if (env.ACCESS_PASSWORD && !sameText(pass, env.ACCESS_PASSWORD)) return json({ error: 'password del server mancante o sbagliata' }, 401, origin);
 
     if (url.pathname === '/' || url.pathname === '/config') {
       const defaults = {};
       for (const [envName, setting] of Object.entries(DEFAULTS)) if (env[envName]) defaults[setting] = env[envName];
-      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'DuckDuckGo' }, 200, origin);
+      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'DuckDuckGo', link: !!env.ROOMS }, 200, origin);
+    }
+
+    // canale tra Kairos: la connessione passa alla stanza (un Durable Object per stanza)
+    if (url.pathname === '/link') {
+      if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return json({ error: 'qui serve una WebSocket' }, 426, origin);
+      if (!env.ROOMS) return json({ error: 'canale tra Kairos non attivo: manca il Durable Object ROOMS (vedi worker/README.md)' }, 501, origin);
+      const ip = request.headers.get('cf-connecting-ip') || 'x';
+      if (!rateOk(ip + ':link', 30)) return json({ error: 'troppe richieste, riprova tra un minuto' }, 429, origin);
+      const code = (url.searchParams.get('room') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
+      const room = code ? 'codice:' + code : 'rete:' + netOf(ip);
+      return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request);
     }
 
     // agente di ricerca (non usa le chiavi dei servizi a pagamento, salvo Brave/Tavily se impostate)

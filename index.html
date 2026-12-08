@@ -226,6 +226,12 @@
           in qualunque ordine, entro un minuto: si cercano con un fischio e si agganciano (con tre o più è una riunione: ognuno ha un colore e un suo modo di discutere).
           Poi uno di loro ti chiede di cosa parlare: di' un tema oppure "scegliete voi". Discutono come persone vere, anche litigando e parlandosi sopra.
           Per fermarli di' "basta" o tocca il fumetto in alto; quello che scrivi nella casella diventa un suggerimento per loro.</p>
+        <label class="check"><input id="sLink" type="checkbox"> Collegali anche in rete (più preciso: si passano le parole esatte e i turni via internet; la voce si sente come prima)</label>
+        <label>Codice stanza (facoltativo)
+          <input type="text" id="sLinkRoom" placeholder="vuoto = Kairos sulla stessa rete Wi-Fi" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40">
+        </label>
+        <p class="hint">Scrivi lo <b>stesso</b> codice (lettere, numeri e trattini, es. <i>casa-rossi</i>) su tutti i Kairos se sono su reti diverse
+          (uno in Wi-Fi e uno con i dati) o lontani. Serve il server delle chiavi con il canale attivo (vedi worker/README.md).</p>
         <button type="button" class="ghost" id="btnDialog">🤖💬🤖 Avvia un dialogo o una riunione tra Kairos</button>
       </section>
       <section>
