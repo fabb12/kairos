@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '64', APP_DATE = '8 dicembre 2026', APP_NEWS = 'nuova voce realistica Google Gemini, con il piano gratuito (Impostazioni → Voce → Motore): segue le emozioni, unisce le frasi per risparmiare quota e, se la quota finisce, usa per un po\' la voce del dispositivo e poi riprova da sola';
+const APP_VERSION = '65', APP_DATE = '8 dicembre 2026', APP_NEWS = 'dialogo tra Kairos più umano: interventi molto più lunghi (fino a ~40 secondi) e sempre diversi, con racconti, esperimenti mentali, ragionamenti, obiezioni, citazioni e confessioni, al posto del botta e risposta; chi ascolta fa qualche cenno («Mh mh», «Già…»). Aggiorna tutti i Kairos: la durata nei segnali è cambiata';
 
 /* ---------- storage ---------- */
 const store = {

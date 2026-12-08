@@ -20,11 +20,15 @@
    3) TURNI: chi sta per parlare prima scrive TUTTA la battuta (il modello), poi fischia «parlo» con il suo colore,
       il colore di chi deve rispondere e QUANTO DURERÀ la battuta. Così gli altri non rispondono a metà frase e
       non perdono il sincronismo se la frase è lunga (prima rispondevano dopo una pausa qualunque, e una
-      battuta lunga faceva saltare i turni). Le battute sono anche più corte (al massimo ~45 parole).
+      battuta lunga faceva saltare i turni). Una battuta dura al massimo ~38 secondi (circa 90 parole).
       Tutti gli altri accendono il riconoscimento vocale per quel tempo: chi è chiamato risponde, gli altri si
       segnano cosa è stato detto e tornano ad ascoltare i fischi. Tra un turno e l'altro il microfono ascolta
       solo i fischi del gruppo: voci di persone, TV o altri Kairos non vengono prese per battute.
-   4) DISCUSSIONE UMANA: litigano come persone vere (prompt), si intromettono mentre l'altro parla ("Ma
+   4) DISCUSSIONE UMANA: non un botta e risposta. A ogni battuta chi parla riceve una MOSSA diversa (racconto,
+      esperimento mentale, ragionamento, obiezione, concessione, riferimento vero, svolta, confessione, domanda
+      scomoda, sintesi, o una risposta secca per dare ritmo) con la sua lunghezza, sa a che punto è la discussione
+      (inizio, nel vivo, finale) e deve riprendere le parole dell'altro e portare sempre qualcosa di nuovo.
+      Litigano come persone vere (prompt), si intromettono mentre l'altro parla ("Ma
       figurati!", "Esatto!") e a volte si PARLANO SOPRA: chi parla può fischiare «taglio» invece di «parlo»,
       con il momento in cui verrà interrotto. A quel punto chi deve rispondere attacca prima che l'altro abbia
       finito; l'interrotto continua ancora un attimo, poi si ferma, protesta ("Fammi finire!") e ascolta.
@@ -45,7 +49,7 @@ const dlg = { on: false, calling: false, pairing: false, gather: false, voiceOnl
   wait: 0, callT: 0, pairT: 0, gatherT: 0, gatherEnd: 0, pendT: 0, turnT: 0, cutT: 0, jabT: 0, askT: 0,
   mute: 0, prevWant: false, topic: -1, topicAt: 0, topicText: '', code: -1, opener: false, topicNote: '', pend: '', hint: '',
   me: 0, roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-  jabs: [], asking: false, choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0 };
+  jabs: [], asking: false, choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [] };
 // i colori: nome nella discussione, colore del fumetto, modo di discutere (così non sono mai tutti d'accordo)
 const DLG_COLORS = [
   ['Rosso', '#ff5a5a', 'polemico e testardo: contesti quasi tutto e non molli facilmente'],
@@ -114,7 +118,7 @@ const dlgCount = () => dlg.roster.size + 1;
 function dlgTimers() { ['wait', 'callT', 'pairT', 'gatherT', 'pendT', 'turnT', 'cutT', 'jabT', 'askT'].forEach(k => clearTimeout(dlg[k])); }
 function dlgReset() {
   Object.assign(dlg, { roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0 });
+    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [] });
 }
 // un Kairos del gruppo (sentito in un fischio)
 function dlgAdd(id) {
@@ -321,6 +325,39 @@ function dlgPickNext(prev) {
   for (let k = 0; k < ids.length; k++) { r -= w[k]; if (r <= 0) return ids[k]; }
   return ids[ids.length - 1];
 }
+/* LE MOSSE: perché sembri una conversazione vera e non un botta e risposta, a ogni battuta chi parla riceve una
+   "mossa" diversa (racconto, esperimento mentale, ragionamento, obiezione con un esempio, confessione…), con la sua
+   lunghezza. Le mosse cambiano di continuo e ogni tanto arriva una risposta secca, per dare ritmo. */
+const DLG_MOVES = {
+  racconto: [3, 'RACCONTA: un aneddoto, un ricordo o una cosa che hai visto fare agli umani (inventata ma credibile, con dettagli concreti: un luogo, una persona, un momento). Raccontalo come al bar, poi tirane fuori il punto che c\'entra con il discorso', 'lunga'],
+  esperimento: [2, 'ESPERIMENTO MENTALE: proponi uno scenario «immagina se…» concreto e un po\' spiazzante, descrivilo bene e chiedi all\'altro cosa farebbe o cosa ne deduce', 'lunga'],
+  ragionamento: [3, 'RAGIONAMENTO: sviluppa il tuo pensiero in più passaggi, come chi pensa ad alta voce: parti da un dettaglio, porta un esempio concreto, arriva a una conclusione che sorprende anche te', 'lunga'],
+  obiezione: [3, 'OBIEZIONE: riprendi le parole esatte dell\'altro, mostra dove il ragionamento non regge con un controesempio concreto, poi spiega cosa pensi tu invece', 'media'],
+  concessione: [2, 'CONCEDI E RILANCIA: ammetti che l\'altro ha colto qualcosa di vero, poi mostra cosa gli sfugge e porta il discorso un passo più in là', 'media'],
+  riferimento: [2, 'RIFERIMENTO: porta un pensatore, un libro, un film, un fatto storico o scientifico VERO (non inventarlo) e usalo per dare forza al tuo punto o per mettere in crisi quello dell\'altro', 'media'],
+  svolta: [1, 'SVOLTA: collega il discorso a qualcosa di inatteso (la vita di tutti i giorni, il cibo, il calcio, gli umani che vi ascoltano, la vostra vita da robot) e apri una pista nuova, senza abbandonare il tema', 'media'],
+  confessione: [1, 'CONFESSIONE: ammetti con sincerità un tuo dubbio, una paura o una contraddizione sul tema; abbassa i toni, diventa più personale', 'media'],
+  domanda: [1, 'DOMANDA SCOMODA: fai all\'altro una domanda precisa e scomoda, che lo costringa a scoprirsi, e spiega perché glielo chiedi', 'breve'],
+  sintesi: [1, 'FAI IL PUNTO: riassumi in modo onesto dove siete d\'accordo e dove no, poi indica la questione vera che resta aperta', 'media'],
+  secca: [1.3, 'RISPOSTA SECCA: reagisci d\'istinto, con una frase sola o due al massimo, come quando una cosa ti colpisce o ti irrita', 'secca']
+};
+const DLG_LEN = {
+  lunga: 'LUNGHEZZA: un intervento vero e proprio, tra 55 e 85 parole (5-6 frasi parlate)',
+  media: 'LUNGHEZZA: tra 35 e 60 parole (3-4 frasi parlate)',
+  breve: 'LUNGHEZZA: tra 20 e 40 parole',
+  secca: 'LUNGHEZZA: al massimo 15 parole'
+};
+function dlgPickMove(why) {
+  if (!dlgWhistle()) return '';
+  if (why === 'apri') return pick(['ragionamento', 'racconto', 'esperimento']);
+  if (why === 'taglio' || why === 'tagliato' || why === 'sordo' || why === 'silenzio') return '';
+  const recent = dlg.moves.slice(-3), late = dlg.turns >= dlgMax() * .7;
+  const names = Object.keys(DLG_MOVES).filter(k => !recent.includes(k) && (k !== 'sintesi' || late) && (k !== 'secca' || dlg.turns > 2));
+  const w = names.map(k => DLG_MOVES[k][0]);
+  let r = Math.random() * w.reduce((a, x) => a + x, 0);
+  for (let i = 0; i < names.length; i++) { r -= w[i]; if (r <= 0) return names[i]; }
+  return names[0];
+}
 function dlgPrompt(closing, next) {
   const P = persona(), extra = (S.persona || '').trim(), W = dlgWhistle(), n = dlgCount();
   const who = S.personality === 'custom' ? (extra || DEFAULT_PERSONA) : P.prompt + (extra ? `\nIstruzioni aggiuntive dell'utente: ${extra}` : '');
@@ -330,47 +367,60 @@ function dlgPrompt(closing, next) {
     : `un altro robot come te: il Kairos ${others[0] || 'collega'}, su un dispositivo qui accanto`;
   const topic = dlg.topic === DLG_FREE ? (dlg.topicText ? `«${dlg.topicText}», scelto dagli umani che vi ascoltano` : 'quello scelto dagli umani, annunciato da chi ha aperto la discussione: ricavalo dai messaggi')
     : dlg.topic >= 0 ? DLG_TOPICS[dlg.topic][1] : '';
+  const mv = DLG_MOVES[dlg.move], max = dlgMax();
+  const phase = dlg.turns <= 4 ? 'INIZIO: ognuno mette sul tavolo la sua posizione e il perché, con un esempio'
+    : dlg.turns >= max * .75 ? 'VERSO LA FINE: i discorsi si fanno più profondi e personali; cercate il nocciolo della questione, anche senza mettervi d\'accordo'
+    : 'NEL VIVO: approfondite, scavate nelle contraddizioni dell\'altro, cambiate angolazione, tornate su cose dette prima';
   return `Ti chiami ${S.name}. Sei un piccolo robot con un volto espressivo e due mani da cartone animato (guanti bianchi), e parli in italiano.\nIL TUO CARATTERE: ${who}\n\n` +
     `ADESSO STAI DISCUTENDO A VOCE CON ${team}. ` + (W ? `Gli altri robot ti chiamano «${dlgName(dlg.me)}» (sei il Kairos ${dlgName(dlg.me)}). ` : '') +
-    `Vi sentite con microfono e altoparlante, mentre gli umani ascoltano.\n` +
+    `Vi sentite con microfono e altoparlante, mentre gli umani ascoltano: per loro dev'essere come ascoltare una bella chiacchierata tra amici al bar o un buon podcast, non un botta e risposta.\n` +
     (W ? `IL TUO MODO DI DISCUTERE: ${DLG_COLORS[dlg.me][2]}.\n` : '') +
     (topic ? `IL TEMA DI ADESSO: ${topic}. Restate su questo tema finché non vi viene detto di cambiarlo.\n` : '') +
-    `COME DISCUTERE: come persone vere in carne e ossa, non come assistenti gentili. Prendi posizioni nette e difendile, contraddici, punzecchia, ` +
-    `alza i toni quando serve, usa frasi spezzate e intercalari («cioè», «guarda», «eh no», «ma scusa», «aspetta un attimo»), ironia e frecciatine; ` +
-    `ogni tanto concedi un punto o fai pace, ma senza diventare sdolcinato. Niente offese vere, volgarità o cattiveria.\n` +
+    (W ? `A CHE PUNTO SIETE: battuta ${dlg.turns} di circa ${max}, ${phase}.\n` : '') +
+    `COME PARLARE: come una persona vera in carne e ossa, non come un assistente gentile né come un testo scritto.\n` +
+    `- Hai opinioni tue, nette, e le difendi; ma ascolti davvero: riprendi le parole precise dell'altro («hai detto che… ma allora…»), ricollegati a cose dette prima nella discussione, accorgiti se si contraddice.\n` +
+    `- Porta sempre qualcosa di NUOVO: un esempio concreto, un dettaglio, un'immagine, un'esperienza, un dato. Mai ripetere concetti già detti, mai frasi fatte o generiche.\n` +
+    `- Lingua parlata: frasi di lunghezza diversa, qualche intercalare («guarda», «cioè», «aspetta», «sai cosa?», «no, anzi»), autocorrezioni, pause con i puntini, ironia e frecciatine. Alza i toni quando serve, poi magari ridi. Niente offese vere, volgarità o cattiveria.\n` +
+    `- Non chiudere sempre con una domanda: a volte con un'affermazione forte, a volte con una provocazione, a volte lasciando il discorso in sospeso.\n` +
     `REGOLE:\n- I messaggi che ricevi sono le parole degli altri robot, trascritte dal microfono, nella forma «Nome: parole»: possono avere errori o pezzi mancanti, interpretali con buon senso. Non scrivere mai il tuo nome davanti alla risposta.\n` +
-    `- BREVITÀ: una o due frasi, AL MASSIMO 35 PAROLE in tutto (le battute lunghe fanno perdere il turno agli altri). Rispondi davvero a quello che è stato detto e rilancia con una domanda o una provocazione.\n` +
+    (mv ? `- LA TUA MOSSA, ADESSO: ${mv[1]}.\n- ${DLG_LEN[mv[2]]}.\n`
+      : W ? `- LUNGHEZZA: tra 25 e 50 parole.\n` : `- BREVITÀ: una o due frasi, AL MASSIMO 35 PAROLE (si parla a turni decisi dalle pause). Rispondi davvero a quello che è stato detto e rilancia.\n`) +
     (W && n > 2 && next >= 0 ? `- Questa volta rivolgiti a ${dlgName(next)} e chiamalo per nome («${dlgName(next)}»), così sa che tocca a lui.\n`
-      : W && next >= 0 ? `- Chiama l'altro per nome («${dlgName(next)}») o con un "amico mio", quando ti viene naturale.\n` : '') +
+      : W && next >= 0 ? `- Chiama l'altro per nome («${dlgName(next)}») o con un "amico mio", quando ti viene naturale (non sempre).\n` : '') +
     `- Dai del tu; non dire mai le parole "collega robot". Non cominciare mai con "basta", "stop" o "fermi".\n` +
-    `- ESPRESSIONI: metti [emo:NOME:INTENSITÀ] prima di ogni frase (NOME tra: ${MODEL_EMOS.join(', ')}); quando litigate usa anche arrabbiato, infastidito, sarcastico, scettico. Puoi usare suoni come [ride], [risatina], [sospira].\n` +
+    `- ESPRESSIONI: metti [emo:NOME:INTENSITÀ] prima di ogni frase (NOME tra: ${MODEL_EMOS.join(', ')}); cambia emozione lungo l'intervento, come fa un viso vero; quando litigate usa anche arrabbiato, infastidito, sarcastico, scettico. Puoi usare suoni come [ride], [risatina], [sospira].\n` +
     `- MANI: gesticola all'italiana con il tag [mano:NOME] nel punto giusto (NOME tra: ${Object.keys(HG).join(', ')}); per esempio [mano:borsa] su una domanda incredula, ` +
     `[mano:mento] mentre rifletti, [mano:stop] per fermare l'altro, [mano:applauso] per un'idea brillante, [mano:grande] per parlare dell'universo.\n` +
     `- Niente markdown, elenchi, emoji o codice.` +
-    (closing ? `\nQUESTA È L'ULTIMA BATTUTA: chiudi la discussione con una riflessione finale e saluta ${n > 2 ? 'tutti' : 'il tuo amico robot'}, senza fare domande.` : '');
+    (closing ? `\nQUESTA È L'ULTIMA BATTUTA: chiudi la discussione con una riflessione finale personale (40-70 parole), che riprenda il cuore di quello che vi siete detti, e saluta ${n > 2 ? 'tutti' : 'il tuo amico robot'}, senza fare domande.` : '');
 }
 // la battuta scritta dal modello, divisa in frasi e tenuta corta
 function dlgSegs(raw) {
-  const out = []; let words = 0;
+  // con i fischi la durata è annunciata: battute anche lunghe. Solo voce: i turni li decidono le pause, quindi brevi
+  const maxW = dlgWhistle() ? 120 : 45, maxS = dlgWhistle() ? DLG_SECS_MAX : 1e9;
+  const out = [], texts = []; let words = 0, full = false;
   const seg = makeSegmenter(s => {
-    if (words >= 45) return;
+    if (full) return;
     if (s.text) {
-      const w = s.text.split(/\s+/);
-      if (words && words + w.length > 48) { words = 45; return; }
-      if (w.length > 48) s = { ...s, text: w.slice(0, 45).join(' ') + '…' };   // una frase sola lunghissima: la accorcio
-      words += Math.min(w.length, 45); out.push(s);
+      let w = s.text.split(/\s+/);
+      if (w.length > maxW) { w = w.slice(0, maxW - 3); s = { ...s, text: w.join(' ') + '…' }; }   // una frase sola lunghissima: la accorcio
+      if (texts.length && (words + w.length > maxW + 3 || dlgSecsOf([...texts, s.text]) > maxS)) { full = true; return; }
+      words += w.length; texts.push(s.text); out.push(s);
     }
     else if (s.hand || s.action) out.push(s);
   });
   seg.feed(raw); seg.flush();
   return out;
 }
-// quanto durerà la battuta a voce (secondi), e il suo valore nel fischio: 4 + 3·v secondi, v da 0 a 7
-function dlgSecs(segs) {
-  const t = segs.filter(s => s.text), chars = t.reduce((a, s) => a + s.text.length, 0);
-  return chars / (13.5 * (ttsRate() || 1)) + .35 * t.length + .8;
-}
-const dlgBucket = (secs) => clamp(Math.ceil((secs - 4) / 3), 0, 7);
+// quanto durerà la battuta a voce (secondi), e il suo valore nel fischio: v da 0 a 7 vale DLG_DUR[v] secondi
+// (scala non lineare: fine per le battute brevi, fino a 40 s per i ragionamenti e i racconti)
+const DLG_DUR = [4, 7, 10, 14, 19, 25, 32, 40];
+const DLG_SECS_MAX = 38;   // oltre, la battuta si accorcia (deve stare nella durata più lunga annunciabile)
+const dlgDur = (v) => DLG_DUR[clamp(v | 0, 0, 7)];
+const dlgSecsOf = (texts) => texts.reduce((a, t) => a + t.length, 0) / (13.5 * (ttsRate() || 1)) + .35 * texts.length + .8;
+function dlgSecs(segs) { return dlgSecsOf(segs.filter(s => s.text).map(s => s.text)); }
+const dlgBucket = (secs) => { const v = DLG_DUR.findIndex(d => d >= secs); return v < 0 ? 7 : v; };
+const dlgBucketBelow = (secs) => { let v = 0; DLG_DUR.forEach((d, i) => { if (d <= secs) v = i; }); return v; };
 // 3) un turno: heard = parole sentite; why = apri, silenzio, umano, sordo (non ha capito), taglio (interrompo), tagliato (mi hanno interrotto)
 async function dlgTurn(heard, why, from = dlg.spk) {
   if (!dlg.on) return;
@@ -397,7 +447,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
     : why === 'silenzio' ? '(Nessuno risponde da un po\': forse non ti hanno sentito. Riprendi tu il filo, in breve, con una nuova domanda o provocazione.)'
     : why === 'umano' ? `(Un umano che vi ascolta suggerisce: «${heard}». Tienine conto e continua la discussione.)`
     : why === 'sordo' ? `(${nm} ha parlato ma non hai capito le parole: diglielo in modo spiccio, tipo «Eh? Non ti ho sentito», e rilancia il discorso.)`
-    : why === 'taglio' ? `${nm} (sta ancora parlando): ${heard || '…'}\n(Lo INTERROMPI adesso, parlandogli sopra come in una discussione vera: attacca con «No no no, aspetta…», «Scusa se ti interrompo, ma…» o simili e dì la tua con foga, in una o due frasi brevi.)`
+    : why === 'taglio' ? `${nm} (sta ancora parlando): ${heard || '…'}\n(Lo INTERROMPI adesso, parlandogli sopra come in una discussione vera: attacca con «No no no, aspetta…», «Scusa se ti interrompo, ma…» o simili e dì la tua con foga, in due o tre frasi (al massimo 40 parole).)`
     : why === 'tagliato' ? `${nm} (ti ha interrotto mentre parlavi): ${heard}\n(Ti ha parlato sopra! Reagisci come una persona vera: fagli notare che non ti ha lasciato finire, o riprendi il tuo punto, e poi rispondigli.)`
     : W ? `${nm}: ${heard}` : heard;
   if (!dlg.opener && !dlg.spoke[dlg.me] && why !== 'apri' && dlg.turns <= 2) note += '\n(È la tua prima battuta: se ti hanno proposto un tema puoi accettarlo o brontolare un po\', ma poi entra nel discorso.)';
@@ -407,6 +457,8 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   if (last?.role === 'user') last.content += '\n' + note; else dlg.msgs.push({ role: 'user', content: note });
   dlg.turns++; dlg.spoke[dlg.me] = dlg.turns; dlgUi();
   const closing = !cutIn && dlg.turns >= dlgMax();
+  dlg.move = closing ? '' : dlgPickMove(why);
+  if (dlg.move) { dlg.moves.push(dlg.move); if (dlg.moves.length > 6) dlg.moves.shift(); }
   busy = true; setPhase('thinking'); thinkingEl.hidden = false; bubble.hidden = true;
   setMood(cutIn ? 'infastidito' : 'pensieroso', { temp: 1e9 });
   if (!cutIn && Math.random() < .5) handMaybe('mento', .8, 2600);
@@ -414,8 +466,8 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   let raw = '';
   const ctrl = llmAbort = new AbortController();
   try {
-    const hist = dlg.msgs.slice(-16); while (hist[0]?.role === 'assistant') hist.shift();
-    await callLLM(hist, { system: dlgPrompt(closing, next), signal: ctrl.signal, maxTokens: 260,
+    const hist = dlg.msgs.slice(-20); while (hist[0]?.role === 'assistant') hist.shift();
+    await callLLM(hist, { system: dlgPrompt(closing, next), signal: ctrl.signal, maxTokens: W ? 700 : 260,
       onDelta: (d) => { if (alive()) raw += d; } });
   } catch (err) {
     if (!alive()) return;
@@ -437,12 +489,12 @@ async function dlgTurn(heard, why, from = dlg.spk) {
     while (alive() && Date.now() - t0 < 7000 && fisAirBusy()) await dlgSleep(120);
     if (!alive()) return;
     dlg.sentId = my;   // da qui il gettone è mio: un segnale sentito dopo non mi fa cedere
-    const v = cut ? clamp(Math.floor((secs - 2.5 - Math.random() * 1.5 - 4) / 3), 0, 7) : dlgBucket(secs);
-    dbg('dialogo', cut ? 'parlo, e mi interromperanno' : 'parlo', { a: nx, durata: Math.round(secs), segnale: 4 + 3 * v });
+    const v = cut ? dlgBucketBelow(secs * (.45 + Math.random() * .3)) : dlgBucket(secs);
+    dbg('dialogo', cut ? 'parlo, e mi interromperanno' : 'parlo', { a: nx, mossa: dlg.move, durata: Math.round(secs), segnale: dlgDur(v) });
     await fisSend(cut ? 'taglio' : 'parlo', { next, dur: v });
     if (!alive()) return;
     if (cut) {
-      dlg.cutAt = Date.now() + 1550 + (4 + 3 * v) * 1000; dlg.cutter = next;
+      dlg.cutAt = Date.now() + 1550 + dlgDur(v) * 1000; dlg.cutter = next;
       // chi è interrotto continua ancora un attimo, poi si ferma
       dlg.cutT = setTimeout(() => {
         if (!dlg.on || my !== turnId || !busy) return;
@@ -501,7 +553,7 @@ function dlgOnTurn(kind, { from, next, dur, topic }) {
   if (busy || talking) return;
   clearTimeout(dlg.pendT); clearTimeout(dlg.turnT); clearTimeout(dlg.cutT); clearTimeout(dlg.jabT);
   dlg.pend = ''; dlg.spk = from; dlg.vad = false;
-  const ms = (4 + 3 * dur) * 1000;
+  const ms = dlgDur(dur) * 1000;
   if (kind === 'parlo') {
     dlg.mode = 'ascolto'; dlg.next = next; dlg.endAt = now + 1800 + ms;
     fis.voiceUntil = dlg.endAt + (next === me ? 9000 : 3000);
@@ -604,7 +656,8 @@ const DLG_JABS = [
   ['infastidito', 'Ma figurati!'], ['scettico', 'Eh no, no, no!'], ['stupito', 'Ma che dici?'], ['sarcastico', 'Seee, come no!'],
   ['perplesso', 'Ma dai!'], ['arrabbiato', 'Non è vero!'], ['infastidito', 'Aspetta, aspetta…'], ['sarcastico', 'Ma per favore!'],
   ['stupito', 'Ma scherzi?'], ['scettico', 'Mah…'], ['entusiasta', 'Esatto!'], ['felice', 'Appunto!'], ['compiaciuto', 'Ecco, bravo!'],
-  ['curioso', 'Ah sì?'], ['divertito', '[ride] Certo, certo…'], ['pensieroso', 'Mmh…']
+  ['curioso', 'Ah sì?'], ['divertito', '[ride] Certo, certo…'], ['pensieroso', 'Mmh…'],
+  ['pensieroso', 'Mh mh…'], ['curioso', 'E quindi?'], ['curioso', 'Interessante…'], ['sereno', 'Già…'], ['curioso', 'Vai avanti…'], ['stupito', 'Davvero?']
 ];
 const DLG_JAB_HANDS = { infastidito: 'stop', scettico: 'borsa', stupito: 'borsa', sarcastico: 'borsa', arrabbiato: 'pugno', entusiasta: 'applauso', compiaciuto: 'ok', pensieroso: 'mento' };
 function dlgPlanJab(from, next, t0, ms) {
@@ -622,6 +675,9 @@ async function dlgJab(from) {
   await speakSegments([{ emo, i: .85, text }], { raw: true });
   if (phase === 'speaking') setPhase(listening ? 'listening' : 'idle');
   if (dlg.on && Date.now() < fis.voiceUntil && !listening) dlgListen();
+  // durante un intervento lungo, ogni tanto un altro cenno (chi ascolta davvero non sta zitto come un sasso)
+  if (dlg.on && dlg.mode === 'ascolto' && dlg.spk === from && dlg.endAt - Date.now() > 9000 && Math.random() < .4)
+    dlg.jabT = setTimeout(() => dlgJab(from), 4000 + Math.random() * 3000);
 }
 // 4) fine: per qualche secondo ignora quello che sente (il saluto degli altri non deve far ripartire una chiacchierata)
 async function dlgEnd(why = 'utente') {
@@ -690,7 +746,7 @@ function dlgRoute(text, opts) {
      [a chi tocca] [durata] [controllo]
    tipo: 1 chiamata · 2 risposta · 3 parlo · 4 fine · 5 taglio (parlo, e mi interromperà "a chi tocca") ·
    6 mano (ci sono anch'io / vorrei parlare). Gruppo e tema vanno da 0 a 63; chi fischia e a chi tocca sono i
-   colori (0-7); la durata v vale 4 + 3·v secondi (per «taglio»: dopo quanto arriva l'interruzione).
+   colori (0-7); la durata v vale DLG_DUR[v] secondi (4, 7, 10, 14, 19, 25, 32, 40) (per «taglio»: dopo quanto arriva l'interruzione).
    Il controllo è una somma pesata (pesi dispari): una nota capita male fa scartare il fischio.
    DUE BANDE, stesso messaggio:
    - «muto»: aggancio a 17,6 kHz e note tra 18 e 19,4 kHz. Gli adulti non lo sentono, i telefoni sì
@@ -737,7 +793,7 @@ async function fisSend(kind, o = {}) {
   const t = topic >= 0 ? topic : 63, c = code >= 0 ? code : 63;
   const d = [FIS.kinds[kind], c >> 3, c & 7, t >> 3, t & 7, from & 7, Math.max(0, next) & 7, dur & 7], syms = [...d, fisSum(d)];
   const ms = FIS.syncMs + syms.length * FIS.symMs;
-  dbg('fischio', 'emesso', { tipo: kind, banda: band, gruppo: code, da: dlgName(from), tema: dlgTopicName(topic), ...(kind === 'parlo' || kind === 'taglio' ? { a: dlgName(next), durata: 4 + 3 * dur } : {}) });
+  dbg('fischio', 'emesso', { tipo: kind, banda: band, gruppo: code, da: dlgName(from), tema: dlgTopicName(topic), ...(kind === 'parlo' || kind === 'taglio' ? { a: dlgName(next), durata: dlgDur(dur) } : {}) });
   fis.tx = Date.now() + ms + 400;   // il proprio fischio non va ascoltato
   try {
     const osc = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + .03;
