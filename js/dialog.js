@@ -49,7 +49,10 @@ const dlg = { on: false, calling: false, pairing: false, gather: false, voiceOnl
   wait: 0, callT: 0, pairT: 0, gatherT: 0, gatherEnd: 0, pendT: 0, turnT: 0, cutT: 0, jabT: 0, askT: 0,
   mute: 0, prevWant: false, topic: -1, topicAt: 0, topicText: '', code: -1, opener: false, topicNote: '', pend: '', hint: '',
   me: 0, roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-  jabs: [], asking: false, choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [] };
+  jabs: [], asking: false, choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [], viaNet: false, netText: '' };
+// il canale in rete (vedi in fondo, «il canale in rete»)
+const lnk = { ws: null, ok: false, want: false, opened: false, fails: 0, n: 0, seq: 0, peers: new Set(), retryT: 0, pingT: 0,
+  id: Math.random().toString(36).slice(2, 10) };
 // i colori: nome nella discussione, colore del fumetto, modo di discutere (così non sono mai tutti d'accordo)
 const DLG_COLORS = [
   ['Rosso', '#ff5a5a', 'polemico e testardo: contesti quasi tutto e non molli facilmente'],
@@ -118,7 +121,8 @@ const dlgCount = () => dlg.roster.size + 1;
 function dlgTimers() { ['wait', 'callT', 'pairT', 'gatherT', 'pendT', 'turnT', 'cutT', 'jabT', 'askT'].forEach(k => clearTimeout(dlg[k])); }
 function dlgReset() {
   Object.assign(dlg, { roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [] });
+    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [], viaNet: false, netText: '' });
+  lnk.peers = new Set();
 }
 // un Kairos del gruppo (sentito in un fischio)
 function dlgAdd(id) {
@@ -131,7 +135,7 @@ function dlgUi() {
   c.hidden = !dlg.on && !dlg.calling && !dlg.pairing;
   const n = dlgCount(), W = dlgWhistle();
   const t = dlg.topic >= 0 ? ` · ${dlgTopicName(dlg.topic)}` : '';
-  const who = dlg.code >= 0 && W ? ` · ${n > 2 ? `👥 riunione a ${n}` : '🔗 coppia ' + dlg.code} · io ${dlgName(dlg.me)} · ${fis.loud || !fisMutoOk() ? '🎵 fischio' : '🔇 segnali muti'}` : dlg.voiceOnly ? ' · solo voce' : '';
+  const who = dlg.code >= 0 && W ? ` · ${n > 2 ? `👥 riunione a ${n}` : '🔗 coppia ' + dlg.code} · io ${dlgName(dlg.me)} · ${lnkCovers() ? '🌐 in rete' : fis.loud || !fisMutoOk() ? '🎵 fischio' : '🔇 segnali muti'}` : dlg.voiceOnly ? ' · solo voce' : '';
   c.textContent = dlg.gather ? `👥 Raduno: ${n} Kairos agganciati, aspetto gli altri… (tocca per annullare)`
     : dlg.calling ? '📡 Cerco altri Kairos… tocca lo stesso pulsante anche sugli altri (qui per annullare)'
     : dlg.pairing ? '🎵 Mi aggancio all\'altro Kairos… (tocca per annullare)'
@@ -163,6 +167,7 @@ async function dlgCall() {
     dlgReset();
     dlg.topic = -1; dlg.code = Math.floor(Math.random() * 64); dlg.me = Math.floor(Math.random() * 8);
   }
+  lnkOpen();
   const g = ++dlg.gen;
   dlg.calling = true; dlg.gather = false; dlg.tries++; dlgUi();
   dbg('dialogo', 'chiamo gli altri Kairos', { tentativo: dlg.tries, gruppo: dlg.code, colore: dlgName(dlg.me), fischi: dlgWhistle() });
@@ -178,13 +183,13 @@ async function dlgCall() {
     let calls = 0;
     await dlgSleep(800);
     while (still() && Date.now() < until) {
-      await fisSend('chiamata', { band: calls++ % 4 === 3 ? 'forte' : '' });
+      await dlgSignal('chiamata', { band: calls++ % 4 === 3 ? 'forte' : '' });
       const pause = 12 + Math.floor(Math.random() * 20);
       for (let w = 0; w < pause && still(); w++) await dlgSleep(100);
     }
     if (!still()) return;
     if (fis.broken) { dbg('dialogo', 'fischi non disponibili: riprovo solo a voce'); dlg.voiceOnly = true; dlg.tries = 1; dlgCall(); return; }
-    dlg.calling = false; dlg.code = -1; dlgUi();
+    dlg.calling = false; dlg.code = -1; lnkClose(); dlgUi();
     mic.want = dlg.prevWant;
     await dlgSay('deluso', 'Non sento nessun altro Kairos. Tocca "Avvia un dialogo o una riunione tra Kairos" anche sugli altri telefoni, alza il volume e riprova.', 'boh');
     return;
@@ -206,6 +211,7 @@ async function dlgCall() {
 function dlgPair(n) {
   dlg.prevWant = mic.want; dlgReset(); dlg.code = -1; dlg.topic = -1; dlg.topicNote = ''; dlg.me = Math.floor(Math.random() * 8); fis.loud = false;
   dlgSetTopic(dlgTopicIn(n), 'voce');
+  lnkOpen();
   if (!fisOk()) { dlg.voiceOnly = true; dlgStart(false); return; }
   dlg.voiceOnly = false; dlg.pairing = true; dlgUi();
   dbg('dialogo', 'parola d\'ordine sentita: aspetto il fischio di chiamata');
@@ -252,7 +258,7 @@ async function dlgStart(opener) {
   await dlgSay('entusiasta', W ? `Ti sento, collega! Sono ${S.name}, il Kairos ${dlgName(dlg.me)}.` : `Ti sento, collega robot! Sono ${S.name}. Comincia tu.`, 'alto');
   if (!dlg.on) return;
   // la risposta parte dopo una pausa casuale: se rispondono in tanti, non fischiano tutti insieme
-  if (W) { await dlgSleep(200 + Math.random() * 1800); if (dlg.on && dlg.turns === 0 && !busy) await fisSend('risposta'); }
+  if (W) { await dlgSleep(200 + Math.random() * 1800); if (dlg.on && dlg.turns === 0 && !busy) await dlgSignal('risposta'); }
   else dlgListen();
   if (dlg.on) dlgWait();
 }
@@ -425,7 +431,7 @@ const dlgBucketBelow = (secs) => { let v = 0; DLG_DUR.forEach((d, i) => { if (d 
 async function dlgTurn(heard, why, from = dlg.spk) {
   if (!dlg.on) return;
   clearTimeout(dlg.wait); clearTimeout(dlg.pendT); clearTimeout(dlg.turnT); clearTimeout(dlg.cutT); clearTimeout(dlg.jabT);
-  dlg.pend = ''; dlg.mode = ''; dlg.vad = false; dlg.why = why;
+  dlg.pend = ''; dlg.mode = ''; dlg.vad = false; dlg.why = why; dlg.viaNet = false; dlg.netText = '';
   fis.voiceUntil = 0;
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
@@ -477,7 +483,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   const segs = dlgSegs(raw);
   if (!segs.some(s => s.text)) segs.push({ emo: 'perplesso', i: .7, text: 'Scusate, mi si è inceppato un pensiero. Dove eravamo rimasti?' });
   if (raw.trim()) dlg.msgs.push({ role: 'assistant', content: raw.trim() });
-  const secs = dlgSecs(segs);
+  const secs = dlgSecs(segs), said = segs.filter(s => s.text).map(s => s.text).join(' ');
   // a volte (non all'inizio, non in chiusura) chi parla verrà interrotto: lo decide lui e lo dice nel fischio
   const cut = W && !cutIn && !closing && why !== 'apri' && dlg.turns > 2 && secs >= 8 && Math.random() < (n > 2 ? .25 : .3);
   if (W && !cutIn) {
@@ -491,7 +497,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
     dlg.sentId = my;   // da qui il gettone è mio: un segnale sentito dopo non mi fa cedere
     const v = cut ? dlgBucketBelow(secs * (.45 + Math.random() * .3)) : dlgBucket(secs);
     dbg('dialogo', cut ? 'parlo, e mi interromperanno' : 'parlo', { a: nx, mossa: dlg.move, durata: Math.round(secs), segnale: dlgDur(v) });
-    await fisSend(cut ? 'taglio' : 'parlo', { next, dur: v });
+    await dlgSignal(cut ? 'taglio' : 'parlo', { next, dur: v, text: said });
     if (!alive()) return;
     if (cut) {
       dlg.cutAt = Date.now() + 1550 + dlgDur(v) * 1000; dlg.cutter = next;
@@ -502,7 +508,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
         interrupt({ quiet: true }); dlgYield(true);
       }, dlg.cutAt + 2000 + Math.random() * 1500 - Date.now());
     }
-    await dlgSleep(900);
+    if (!lnkCovers()) await dlgSleep(900);   // dopo un fischio: lascio agli altri il tempo di passare alla voce
   } else if (cutIn) {
     while (alive() && Date.now() < dlg.cutAt) await dlgSleep(100);
   }
@@ -513,6 +519,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   await spk.done;
   if (!alive()) return;
   clearTimeout(dlg.cutT);
+  if (W) lnkSend('detto', { text: said });   // in rete: ho finito, ed ecco le parole esatte
   busy = false; thinkingEl.hidden = true; setPhase('idle'); settleToRest(1500);
   if (closing) { dlgEnd('fine'); return; }
   if (cut) { dlgYield(false); return; }   // ho finito prima del taglio: ascolto comunque chi mi parla sopra
@@ -534,10 +541,12 @@ async function dlgYield(stopped) {
     if (!dlg.on || dlg.mode !== 'taglio') return;
   }
   dlg.turnT = setTimeout(dlgNoWords, Math.max(dlg.cutAt, Date.now()) + 20000 - Date.now());
-  dlgListen();
+  dlg.viaNet = lnkCovers(); dlg.netText = '';
+  if (!dlg.viaNet) dlgListen();
 }
 // sento un turno annunciato da un fischio del mio gruppo (parlo o taglio)
-function dlgOnTurn(kind, { from, next, dur, topic }) {
+function dlgOnTurn(kind, m) {
+  let { from, next, dur, topic } = m;
   const now = Date.now(), me = dlg.me;
   // in due tocca sempre a me (anche se l'altro non conosce ancora il mio colore)
   if (next !== me && !dlg.roster.has(next) && dlg.roster.size <= 1) next = me;
@@ -553,11 +562,13 @@ function dlgOnTurn(kind, { from, next, dur, topic }) {
   if (busy || talking) return;
   clearTimeout(dlg.pendT); clearTimeout(dlg.turnT); clearTimeout(dlg.cutT); clearTimeout(dlg.jabT);
   dlg.pend = ''; dlg.spk = from; dlg.vad = false;
-  const ms = dlgDur(dur) * 1000;
+  // arrivato in rete con le parole: niente riconoscimento vocale, la fine la dice il messaggio «detto»
+  dlg.viaNet = m.band === 'rete' && !!m.text; dlg.netText = dlg.viaNet ? m.text : '';
+  const ms = dlgDur(dur) * 1000, safe = dlg.viaNet ? 12000 : 3500;
   if (kind === 'parlo') {
     dlg.mode = 'ascolto'; dlg.next = next; dlg.endAt = now + 1800 + ms;
     fis.voiceUntil = dlg.endAt + (next === me ? 9000 : 3000);
-    dlg.turnT = setTimeout(dlgNoWords, dlg.endAt + 3500 - now);
+    dlg.turnT = setTimeout(dlgNoWords, dlg.endAt + safe - now);
     dlgPlanJab(from, next, now + 1800, ms);
   } else {   // taglio: chi parla verrà interrotto da next dopo ms
     dlg.cutAt = now + 1800 + ms; dlg.cutter = next; dlg.after = from;
@@ -567,7 +578,8 @@ function dlgOnTurn(kind, { from, next, dur, topic }) {
       // preparo la risposta un po' prima, con quello che ho sentito fin lì, e attacco al momento giusto
       dlg.cutT = setTimeout(() => {
         if (!dlg.on || dlg.mode !== 'taglia') return;
-        const txt = dlgClean((dlg.pend + ' ' + (listening ? heard : '')).trim());
+        const w = dlg.netText.split(/\s+/);   // in rete: le parole dette fin qui (circa i primi due terzi)
+        const txt = dlg.viaNet ? w.slice(0, Math.ceil(w.length * .65)).join(' ') + '…' : dlgClean((dlg.pend + ' ' + (listening ? heard : '')).trim());
         dlgTurn(txt || null, 'taglio', from);
       }, Math.max(300, dlg.cutAt - 2800 - now));
     } else {
@@ -578,7 +590,7 @@ function dlgOnTurn(kind, { from, next, dur, topic }) {
     }
   }
   fisClose(); dlgWait();
-  setTimeout(() => { if (dlg.on && Date.now() < fis.voiceUntil) dlgListen(); }, 120);
+  if (!dlg.viaNet) setTimeout(() => { if (dlg.on && Date.now() < fis.voiceUntil) dlgListen(); }, 120);
 }
 // toglie dalla trascrizione le mie intromissioni (il mio microfono le sente sopra la voce dell'altro)
 function dlgClean(text) {
@@ -601,10 +613,13 @@ function dlgFlushIn() {
 }
 // chi parlava ha finito: se tocca a me rispondo, se no me lo segno e torno ad ascoltare i fischi
 function dlgFlush() {
-  if (!dlg.on || !dlg.pend || (dlg.mode !== 'ascolto' && dlg.mode !== 'taglio')) return;
-  if (listening && heard.trim()) { dlg.pendT = setTimeout(dlgFlush, 600); return; }   // sta ancora parlando
-  const text = dlgClean(dlg.pend), cut = dlg.mode === 'taglio', who = cut ? dlg.cutter : dlg.spk;
-  dlg.pend = ''; clearTimeout(dlg.turnT); clearTimeout(dlg.jabT);
+  if (!dlg.on || (dlg.mode !== 'ascolto' && dlg.mode !== 'taglio')) return;
+  if (!dlg.viaNet) {
+    if (!dlg.pend) return;
+    if (listening && heard.trim()) { dlg.pendT = setTimeout(dlgFlush, 600); return; }   // sta ancora parlando
+  }
+  const text = dlg.viaNet ? dlg.netText : dlgClean(dlg.pend), cut = dlg.mode === 'taglio', who = cut ? dlg.cutter : dlg.spk;
+  dlg.pend = ''; dlg.netText = ''; dlg.viaNet = false; clearTimeout(dlg.turnT); clearTimeout(dlg.jabT); clearTimeout(dlg.pendT);
   if (cut) dlg.turns++;   // la battuta di chi ha interrotto
   const mine = cut ? dlg.after === dlg.me : dlg.next === dlg.me;
   if (mine) { dlgTurn(text || null, text ? (cut ? 'tagliato' : '') : 'sordo', who); return; }
@@ -617,9 +632,9 @@ function dlgFlush() {
 // chi doveva parlare non si è sentito (o non ho capito niente)
 function dlgNoWords() {
   if (!dlg.on || (dlg.mode !== 'ascolto' && dlg.mode !== 'taglio')) return;
-  if (dlg.pend || (listening && heard.trim())) { clearTimeout(dlg.pendT); dlgFlush(); return; }
+  if (dlg.pend || (dlg.viaNet && dlg.netText) || (listening && heard.trim())) { clearTimeout(dlg.pendT); dlg.viaNet = dlg.viaNet && !!dlg.netText; dlgFlush(); return; }
   const cut = dlg.mode === 'taglio', mine = cut ? dlg.after === dlg.me : dlg.next === dlg.me, who = cut ? dlg.cutter : dlg.spk;
-  dlg.mode = ''; fis.voiceUntil = 0;
+  dlg.mode = ''; dlg.viaNet = false; fis.voiceUntil = 0;
   if (listening) abortListening();
   if (mine) dlgTurn(null, 'sordo', who); else dlgWait();
 }
@@ -648,7 +663,7 @@ function dlgHand() {
   dlg.late = false; dlg.handAt = dlg.turns;
   setTimeout(() => {
     if (!dlg.on || dlg.mode || busy || talking) return;
-    dbg('dialogo', 'alzo la mano'); handAdd('alto', undefined, 1); fisSend('mano');
+    dbg('dialogo', 'alzo la mano'); handAdd('alto', undefined, 1); dlgSignal('mano');
   }, 500);
 }
 // intromissioni: mentre un altro parla ogni tanto si interviene di getto, come fanno le persone
@@ -674,7 +689,7 @@ async function dlgJab(from) {
   if (DLG_JAB_HANDS[emo]) handAdd(DLG_JAB_HANDS[emo], undefined, 1);
   await speakSegments([{ emo, i: .85, text }], { raw: true });
   if (phase === 'speaking') setPhase(listening ? 'listening' : 'idle');
-  if (dlg.on && Date.now() < fis.voiceUntil && !listening) dlgListen();
+  if (dlg.on && Date.now() < fis.voiceUntil && !listening && !dlg.viaNet) dlgListen();
   // durante un intervento lungo, ogni tanto un altro cenno (chi ascolta davvero non sta zitto come un sasso)
   if (dlg.on && dlg.mode === 'ascolto' && dlg.spk === from && dlg.endAt - Date.now() > 9000 && Math.random() < .4)
     dlg.jabT = setTimeout(() => dlgJab(from), 4000 + Math.random() * 3000);
@@ -687,15 +702,16 @@ async function dlgEnd(why = 'utente') {
   dlg.gen++; dlg.mute = Date.now() + 9000;
   fis.voiceUntil = 0;
   dlgUi();
-  if (!was) return;
+  if (!was) { lnkClose(); return; }
   dbg('dialogo', 'fine', { motivo: why, battute: dlg.turns });
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
   mic.want = dlg.prevWant;
   if (wasOn && whistle && (why === 'utente' || why === 'fine')) {   // si fermano anche gli altri
-    await fisSend('fine', { code });
-    if (!fis.loud && fisMutoOk()) { await dlgSleep(300); await fisSend('fine', { code }); }   // muto: lo ripeto, per sicurezza
+    await dlgSignal('fine', { code });
+    if (!fis.loud && fisMutoOk() && !lnkCovers()) { await dlgSleep(300); await fisSend('fine', { code }); }   // muto: lo ripeto, per sicurezza
   }
+  lnkClose();
   dlg.code = -1; dlg.voiceOnly = false; dlg.roster = new Map(); dlgUi();
   if (why === 'silenzio') await dlgSay('deluso', n > 2 ? 'Non risponde più nessuno. Peccato, era una bella riunione.' : 'Il mio amico non risponde più. Peccato, era un bel discorso.', 'boh');
   else if (why === 'utente') await dlgSay('sereno', n > 2 ? 'Va bene, chiudiamo la riunione. Bella discussione!' : 'Va bene, ci fermiamo qui. È stato un bel dialogo!', 'ciao');
@@ -721,6 +737,7 @@ function dlgRoute(text, opts) {
     }
     if (!dlgWhistle()) { dlgTurn(text, ''); return true; }
     if (!dlg.mode) { dbg('dialogo', 'voce fuori turno: ignoro', text); return true; }
+    if (dlg.viaNet) return true;   // le parole esatte arrivano in rete: la trascrizione non serve
     // con i fischi: il riconoscimento si chiude a ogni pausa, quindi raccoglie i pezzi fino alla fine annunciata
     dlg.pend = (dlg.pend ? dlg.pend + ' ' : '') + text;
     youSaid.textContent = '🤖 “' + dlg.pend + '”';
@@ -921,7 +938,7 @@ function dlgRecolor() {
   const free = [0, 1, 2, 3, 4, 5, 6, 7].filter(i => i !== dlg.me && !dlg.roster.has(i));
   if (!free.length) return;
   dlg.me = pick(free); dbg('dialogo', 'colore già preso: ora sono', dlgName(dlg.me)); dlgUi();
-  setTimeout(() => { if ((dlg.on || dlg.gather) && !busy && !talking && !dlg.mode) fisSend('mano'); }, 300 + Math.random() * 1500);
+  setTimeout(() => { if ((dlg.on || dlg.gather) && !busy && !talking && !dlg.mode) dlgSignal('mano'); }, 300 + Math.random() * 1500);
 }
 // un fischio capito: conta solo se è del mio gruppo (tranne la chiamata, che il gruppo lo crea)
 function fisHeard(kind, m) {
@@ -944,7 +961,7 @@ function fisHeard(kind, m) {
         dlgAdd(from);
         if (from === dlg.me) dlgRecolor();
         if (loud || ++dlg.reReply >= 2) fisLoud('il fondatore non sente la mia risposta');
-        setTimeout(() => { if (dlg.on && dlg.turns === 0 && !busy && !talking) fisSend('risposta'); }, 200 + Math.random() * 1500);
+        setTimeout(() => { if (dlg.on && dlg.turns === 0 && !busy && !talking) dlgSignal('risposta'); }, 200 + Math.random() * 1500);
       }
       return;
     }
@@ -972,4 +989,109 @@ function fisHeard(kind, m) {
   if (kind === 'mano') { dlg.hands.add(from); dbg('dialogo', 'alza la mano', dlgName(from)); return; }
   if (kind === 'fine') { if (dlg.on) dlgEnd('collega'); return; }
   if ((kind === 'parlo' || kind === 'taglio') && dlg.on) dlgOnTurn(kind, m);
+}
+
+/* ---------- il canale in rete ----------
+   Oltre ai fischi, i Kairos si scambiano gli stessi segnali via internet, attraverso il server delle chiavi
+   (Cloudflare Worker, percorso /link: una "stanza" che inoltra i messaggi di ognuno a tutti gli altri).
+   La stanza è quella della stessa rete (stesso Wi-Fi), oppure quella del CODICE STANZA scritto nelle impostazioni
+   (uguale su tutti i Kairos: serve se sono su reti diverse o lontani).
+   In rete viaggiano anche le PAROLE ESATTE di ogni battuta («parlo» le porta, «detto» arriva quando chi parla ha
+   finito): chi ascolta non deve più trascriverle dal microfono e risponde appena l'altro ha finito.
+   La voce resta: ognuno parla ad alta voce come prima, è lo spettacolo per chi ascolta.
+   Quando tutti i Kairos del gruppo sono in rete i fischi dei turni non servono più (resta la chiamata, che
+   aggancia anche chi è vicino ma senza internet); se la rete cade si torna da soli ai fischi. */
+const lnkUrl = () => {
+  const base = proxyBase();
+  if (!S.link || !/^https?:\/\//.test(base)) return '';
+  const q = new URLSearchParams();
+  const room = String(S.linkRoom || '').trim().toLowerCase().replace(/[^a-z0-9-]/g, '');
+  if (room) q.set('room', room);
+  if (S.proxyPass) q.set('p', S.proxyPass);
+  return base.replace(/^http/, 'ws') + '/link' + (q.toString() ? '?' + q : '');
+};
+// tutti i Kairos del gruppo mi sentono in rete: i fischi dei turni non servono
+const lnkCovers = () => lnk.ok && dlg.roster.size > 0 && [...dlg.roster.keys()].every(i => lnk.peers.has(i));
+function lnkOpen() {
+  lnk.want = true;
+  if (lnk.ws || typeof WebSocket === 'undefined') return;
+  const url = lnkUrl(); if (!url) return;
+  let ws;
+  try { ws = new WebSocket(url); } catch (err) { warn('rete', 'canale tra Kairos non disponibile', err.message); return; }
+  lnk.ws = ws; lnk.opened = false;
+  ws.onopen = () => {
+    if (lnk.ws !== ws) return;
+    lnk.ok = true; lnk.opened = true; lnk.fails = 0; dbg('rete', 'canale tra Kairos aperto', S.linkRoom ? { stanza: S.linkRoom } : 'stanza della mia rete');
+    clearInterval(lnk.pingT); lnk.pingT = setInterval(() => { try { ws.send('ping'); } catch {} }, 25000);
+    dlgUi();
+  };
+  ws.onmessage = (e) => { if (lnk.ws === ws) lnkOnMsg(e.data); };
+  ws.onclose = (e) => {
+    if (lnk.ws !== ws) return;
+    clearInterval(lnk.pingT);
+    const was = lnk.ok; Object.assign(lnk, { ws: null, ok: false, n: 0 }); lnk.peers = new Set();
+    dlgUi();
+    if (!lnk.want) return;
+    lnk.fails++;
+    // mai aperto due volte di fila: il server non ha il canale (o è irraggiungibile). Si va avanti con i fischi
+    if (!lnk.opened && lnk.fails >= 2) { warn('rete', 'canale tra Kairos non raggiungibile: uso solo i fischi', e.code || ''); return; }
+    if (was) dbg('rete', 'canale caduto: riprovo (intanto i fischi)', e.code || '');
+    clearTimeout(lnk.retryT); lnk.retryT = setTimeout(() => lnk.want && lnkOpen(), Math.min(15000, 1500 * lnk.fails));
+  };
+}
+function lnkClose() {
+  lnk.want = false; lnk.fails = 0; clearTimeout(lnk.retryT); clearInterval(lnk.pingT);
+  const ws = lnk.ws; Object.assign(lnk, { ws: null, ok: false, n: 0 }); lnk.peers = new Set();
+  if (ws) { try { ws.close(1000, 'fine'); } catch {} dbg('rete', 'canale tra Kairos chiuso'); }
+}
+// manda un segnale (gli stessi campi del fischio, più le parole); true se è partito
+function lnkSend(kind, o = {}) {
+  if (!lnk.ok) return false;
+  const m = { k: 'kairos', id: lnk.id, n: ++lnk.seq, kind, code: o.code ?? dlg.code, topic: o.topic ?? dlg.topic, from: o.from ?? dlg.me,
+    next: Math.max(0, o.next ?? 0), dur: o.dur ?? 0 };
+  if (o.text) m.text = String(o.text).slice(0, 2000);
+  if (dlg.topic === DLG_FREE && dlg.topicText && (kind === 'parlo' || kind === 'chiamata' || kind === 'risposta')) m.topicText = dlg.topicText;
+  try { lnk.ws.send(JSON.stringify(m)); } catch { return false; }
+  dbg('rete', 'inviato', { tipo: kind, gruppo: m.code, da: dlgName(m.from), ...(o.text ? { parole: o.text.split(/\s+/).length } : {}) });
+  return true;
+}
+// lo stesso messaggio, scritto come le note di un fischio: serve a non contarlo due volte (rete + fischio)
+function fisKey(kind, m) {
+  const t = m.topic >= 0 ? m.topic : 63, c = m.code >= 0 ? m.code : 63;
+  const d = [FIS.kinds[kind], c >> 3, c & 7, t >> 3, t & 7, m.from & 7, Math.max(0, m.next) & 7, m.dur & 7];
+  return [...d, fisSum(d)].join('');
+}
+// un segnale del dialogo: in rete (se c'è) e con il fischio (se qualcuno del gruppo non è in rete, o per chiamare)
+async function dlgSignal(kind, o = {}) {
+  const net = lnkSend(kind, o);
+  if (net && kind !== 'chiamata' && lnkCovers()) return;
+  await fisSend(kind, o);
+}
+function lnkOnMsg(data) {
+  if (data === 'pong') return;
+  let m; try { m = JSON.parse(data); } catch { return; }
+  if (m.sys === 'peers') { lnk.n = m.n; dbg('rete', 'Kairos nella stanza', m.n); dlgUi(); return; }
+  if (m.k !== 'kairos' || m.id === lnk.id || !(dlg.on || dlg.calling || dlg.pairing || dlg.gather)) return;
+  const from = m.from & 7, msg = { code: m.code & 63, topic: m.topic >= 0 && (m.topic < DLG_TOPICS.length || m.topic === DLG_FREE) ? m.topic : -1,
+    from, next: m.next & 7, dur: m.dur & 7, band: 'rete', text: typeof m.text === 'string' ? m.text.slice(0, 2000) : '' };
+  if (m.kind === 'detto') { if (msg.code === dlg.code) { lnk.peers.add(from); dlgDetto(msg); } return; }
+  if (!FIS.kinds[m.kind]) return;
+  const key = fisKey(m.kind, msg);
+  if (key === fis.lastMsg && Date.now() - fis.lastAt < 2500) return;   // già sentito col fischio
+  fis.lastMsg = key; fis.lastAt = Date.now();
+  if (msg.topic === DLG_FREE && m.topicText && !dlg.topicText) dlg.topicText = String(m.topicText).slice(0, 80);
+  fisHeard(m.kind, msg);
+  if (msg.code === dlg.code) { lnk.peers.add(from); dlgUi(); }
+}
+// chi parlava ha finito (in rete, con le parole esatte): rispondo subito, senza aspettare le pause
+function dlgDetto(m) {
+  if (!dlg.on) return;
+  if (dlg.mode === 'ascolto' && m.from === dlg.spk) { dlg.viaNet = true; dlg.netText = m.text || dlg.netText; }
+  else if (dlg.mode === 'taglio' && m.from === dlg.cutter) {
+    dlg.viaNet = true;
+    dlg.netText = dlg.after === dlg.me || !dlg.netText ? m.text : dlg.netText + ' … ' + m.text;
+  } else return;   // non lo stavo ascoltando (o l'ho già chiuso io)
+  dbg('rete', 'ha finito di parlare', dlgName(m.from));
+  if (listening) abortListening();
+  dlgFlush();
 }

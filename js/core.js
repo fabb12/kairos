@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '65', APP_DATE = '8 dicembre 2026', APP_NEWS = 'dialogo tra Kairos più umano: interventi molto più lunghi (fino a ~40 secondi) e sempre diversi, con racconti, esperimenti mentali, ragionamenti, obiezioni, citazioni e confessioni, al posto del botta e risposta; chi ascolta fa qualche cenno («Mh mh», «Già…»). Aggiorna tutti i Kairos: la durata nei segnali è cambiata';
+const APP_VERSION = '66', APP_DATE = '8 dicembre 2026', APP_NEWS = 'dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
 
 /* ---------- storage ---------- */
 const store = {
@@ -53,7 +53,8 @@ const DEFAULTS = {
   gClientId: '',
   spClientId: '',
   ttKey: '', homeAddr: '', workAddr: '',  // chiave TomTom (traffico), indirizzi di casa e lavoro per i percorsi  // Client ID dell'app Spotify (developer.spotify.com): per comandare Spotify a voce   // Client ID OAuth di Google: con questo Kairos aggiunge e legge gli appuntamenti da solo
-  proxyUrl: KEY_SERVER, proxyPass: ''   // server delle chiavi e sua password (se impostata)
+  proxyUrl: KEY_SERVER, proxyPass: '',   // server delle chiavi e sua password (se impostata)
+  link: true, linkRoom: ''   // dialogo tra Kairos anche in rete (tramite il server delle chiavi) e codice della stanza (vuoto = stessa rete)
 };
 const S = Object.assign({}, DEFAULTS, store.get('kairos.settings', {}));
 if (!PRESETS[S.preset]) S.preset = 'openai';
@@ -80,7 +81,7 @@ const PROXY_SVC = { 'https://api.openai.com': 'openai', 'https://api.anthropic.c
   'https://openrouter.ai': 'openrouter', 'https://api.groq.com': 'groq', 'https://api.mistral.ai': 'mistral',
   'https://api.cartesia.ai': 'cartesia', 'https://api.elevenlabs.io': 'elevenlabs', 'https://api.audd.io': 'audd', 'https://api.tomtom.com': 'tomtom' };
 const AUTH_HEADERS = ['authorization', 'x-api-key', 'xi-api-key', 'x-goog-api-key'];
-const proxy = { base: '', services: new Set(), err: '' };
+const proxy = { base: '', services: new Set(), err: '', link: false };
 const proxyBase = () => String(S.proxyUrl || '').trim().replace(/\/+$/, '');
 const svcOf = (u) => { try { return PROXY_SVC[new URL(u).origin] || ''; } catch { return ''; } };
 // chiave Gemini per la voce: quella scritta per la voce, se no quella del "cervello" Gemini (anche se ora ne usi un altro)
@@ -102,13 +103,13 @@ function apiFetch(u, o = {}) {
 // chiede al server quali chiavi ha e le impostazioni predefinite (voce, motore…) per chi apre l'app la prima volta
 async function loadProxy() {
   const base = proxyBase();
-  proxy.base = ''; proxy.services = new Set(); proxy.err = '';
+  proxy.base = ''; proxy.services = new Set(); proxy.err = ''; proxy.link = false;
   if (!base) return;
   try {
     const r = await netFetch(base + '/config', { headers: S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {}, signal: AbortSignal.timeout?.(6000) });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'errore ' + r.status);
-    proxy.base = base; proxy.services = new Set(d.services || []);
+    proxy.base = base; proxy.services = new Set(d.services || []); proxy.link = !!d.link;
     // impostazioni predefinite del server: valgono solo per quello che l'utente non ha mai scelto
     const mine = store.get('kairos.settings', {}), def = d.defaults || {};
     const fresh = (k) => k in DEFAULTS && !(k in mine) && def[k] !== '' && def[k] != null;
