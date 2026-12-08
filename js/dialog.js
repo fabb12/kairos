@@ -35,12 +35,17 @@
    - si ferma toccando il fumetto in alto (fischia «fine»: si fermano tutti), scrivendo "basta", o dicendo
      "basta" mentre ascolta; quello che scrivi nella casella diventa un suggerimento per la prossima battuta;
    - se il microfono non si lascia aprire per i fischi si torna al dialogo solo a voce, solo tra due Kairos:
-     aggancio con le frasi «collega robot» e turni decisi dalle pause. */
+     aggancio con le frasi «collega robot» e turni decisi dalle pause.
+   6) SEGNALI MUTI E MICROFONO: i segnali viaggiano di norma su toni quasi ultrasonici (18-20 kHz), che le
+      persone non sentono; il fischio udibile resta come ripiego e scatta da solo (vedi «il fischio»). Il
+      microfono resta sui segnali anche mentre si pensa la battuta: prima di parlare si controlla che nessuno
+      stia già parlando o fischiando (il primo segnale è il "gettone": chi lo sente cede la parola), e se l'altro
+      parla senza che il segnale sia arrivato lo si ascolta lo stesso. */
 const dlg = { on: false, calling: false, pairing: false, gather: false, voiceOnly: false, gen: 0, tries: 0, turns: 0, misses: 0, msgs: [],
   wait: 0, callT: 0, pairT: 0, gatherT: 0, gatherEnd: 0, pendT: 0, turnT: 0, cutT: 0, jabT: 0, askT: 0,
   mute: 0, prevWant: false, topic: -1, topicAt: 0, topicText: '', code: -1, opener: false, topicNote: '', pend: '', hint: '',
   me: 0, roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-  jabs: [], asking: false, choose: '', late: false, handAt: 0 };
+  jabs: [], asking: false, choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0 };
 // i colori: nome nella discussione, colore del fumetto, modo di discutere (così non sono mai tutti d'accordo)
 const DLG_COLORS = [
   ['Rosso', '#ff5a5a', 'polemico e testardo: contesti quasi tutto e non molli facilmente'],
@@ -109,7 +114,7 @@ const dlgCount = () => dlg.roster.size + 1;
 function dlgTimers() { ['wait', 'callT', 'pairT', 'gatherT', 'pendT', 'turnT', 'cutT', 'jabT', 'askT'].forEach(k => clearTimeout(dlg[k])); }
 function dlgReset() {
   Object.assign(dlg, { roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '' });
+    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0 });
 }
 // un Kairos del gruppo (sentito in un fischio)
 function dlgAdd(id) {
@@ -122,7 +127,7 @@ function dlgUi() {
   c.hidden = !dlg.on && !dlg.calling && !dlg.pairing;
   const n = dlgCount(), W = dlgWhistle();
   const t = dlg.topic >= 0 ? ` · ${dlgTopicName(dlg.topic)}` : '';
-  const who = dlg.code >= 0 && W ? ` · ${n > 2 ? `👥 riunione a ${n}` : '🔗 coppia ' + dlg.code} · io ${dlgName(dlg.me)}` : dlg.voiceOnly ? ' · solo voce' : '';
+  const who = dlg.code >= 0 && W ? ` · ${n > 2 ? `👥 riunione a ${n}` : '🔗 coppia ' + dlg.code} · io ${dlgName(dlg.me)} · ${fis.loud || !fisMutoOk() ? '🎵 fischio' : '🔇 segnali muti'}` : dlg.voiceOnly ? ' · solo voce' : '';
   c.textContent = dlg.gather ? `👥 Raduno: ${n} Kairos agganciati, aspetto gli altri… (tocca per annullare)`
     : dlg.calling ? '📡 Cerco altri Kairos… tocca lo stesso pulsante anche sugli altri (qui per annullare)'
     : dlg.pairing ? '🎵 Mi aggancio all\'altro Kairos… (tocca per annullare)'
@@ -150,7 +155,7 @@ async function dlgCall() {
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
   if (!dlg.calling) {
-    dlg.prevWant = mic.want; dlg.tries = 0; dlg.voiceOnly = !fisOk(); dlg.topicNote = '';
+    dlg.prevWant = mic.want; dlg.tries = 0; dlg.voiceOnly = !fisOk(); dlg.topicNote = ''; fis.loud = false;
     dlgReset();
     dlg.topic = -1; dlg.code = Math.floor(Math.random() * 64); dlg.me = Math.floor(Math.random() * 8);
   }
@@ -162,12 +167,14 @@ async function dlgCall() {
   const still = () => g === dlg.gen && dlg.calling && !dlg.gather && !dlg.on;
   if (!still()) return;
   if (dlgWhistle()) {
-    // per un minuto: fischio la chiamata e tra un fischio e l'altro ascolto (pause casuali, così due Kairos che
-    // cercano insieme non fischiano sempre nello stesso momento)
+    // per un minuto: chiamo e tra una chiamata e l'altra ascolto (pause casuali, così due Kairos che cercano
+    // insieme non chiamano sempre nello stesso momento). Le chiamate sono mute; solo una su quattro è un
+    // fischio udibile, per i telefoni che non sentono i toni acuti (prima si fischiava di continuo)
     const until = Date.now() + 60000;
+    let calls = 0;
     await dlgSleep(800);
     while (still() && Date.now() < until) {
-      await fisSend('chiamata');
+      await fisSend('chiamata', { band: calls++ % 4 === 3 ? 'forte' : '' });
       const pause = 12 + Math.floor(Math.random() * 20);
       for (let w = 0; w < pause && still(); w++) await dlgSleep(100);
     }
@@ -193,7 +200,7 @@ async function dlgCall() {
 }
 // 1b) chi sente la parola d'ordine: smette di ascoltare la voce e aspetta il fischio con il codice di gruppo
 function dlgPair(n) {
-  dlg.prevWant = mic.want; dlgReset(); dlg.code = -1; dlg.topic = -1; dlg.topicNote = ''; dlg.me = Math.floor(Math.random() * 8);
+  dlg.prevWant = mic.want; dlgReset(); dlg.code = -1; dlg.topic = -1; dlg.topicNote = ''; dlg.me = Math.floor(Math.random() * 8); fis.loud = false;
   dlgSetTopic(dlgTopicIn(n), 'voce');
   if (!fisOk()) { dlg.voiceOnly = true; dlgStart(false); return; }
   dlg.voiceOnly = false; dlg.pairing = true; dlgUi();
@@ -289,8 +296,9 @@ function dlgWait() {
     : (n > 2 ? 18000 : 14000) + Math.random() * 9000 + (n > 2 && dlg.next !== dlg.me ? 6000 : 0);
   dlg.wait = setTimeout(() => {
     if (!dlg.on) return;
-    if (busy || talking || dlg.asking || dlg.mode || (listening && heard.trim()) || dlg.pend || Date.now() < fis.voiceUntil) { dlgWait(); return; }
+    if (busy || talking || dlg.asking || dlg.mode || (listening && heard.trim()) || dlg.pend || Date.now() < fis.voiceUntil || fisAirBusy()) { dlgWait(); return; }
     dlg.misses++;
+    if (dlgWhistle()) fisLoud('silenzio: forse i segnali muti non arrivano');   // un turno è andato perso: meglio il fischio udibile
     // chi doveva rispondere e non l'ha fatto per due volte esce dal giro
     if (dlg.next >= 0 && dlg.next !== dlg.me && dlg.roster.has(dlg.next)) {
       dlg.fails[dlg.next] = (dlg.fails[dlg.next] || 0) + 1;
@@ -367,7 +375,7 @@ const dlgBucket = (secs) => clamp(Math.ceil((secs - 4) / 3), 0, 7);
 async function dlgTurn(heard, why, from = dlg.spk) {
   if (!dlg.on) return;
   clearTimeout(dlg.wait); clearTimeout(dlg.pendT); clearTimeout(dlg.turnT); clearTimeout(dlg.cutT); clearTimeout(dlg.jabT);
-  dlg.pend = ''; dlg.mode = '';
+  dlg.pend = ''; dlg.mode = ''; dlg.vad = false; dlg.why = why;
   fis.voiceUntil = 0;
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
@@ -423,7 +431,12 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   if (W && !cutIn) {
     // in riunione: lascia il tempo a chi alza la mano di fischiare
     while (n > 2 && alive() && Date.now() < prevEnd + 3500) await dlgSleep(150);
+    // ascolto prima di parlare: se qualcuno sta parlando o sta arrivando un segnale, aspetto che finisca
+    // (se era un «parlo» di un altro, dlgOnTurn mi fa cedere la parola e questo turno si chiude da solo)
+    const t0 = Date.now();
+    while (alive() && Date.now() - t0 < 7000 && fisAirBusy()) await dlgSleep(120);
     if (!alive()) return;
+    dlg.sentId = my;   // da qui il gettone è mio: un segnale sentito dopo non mi fa cedere
     const v = cut ? clamp(Math.floor((secs - 2.5 - Math.random() * 1.5 - 4) / 3), 0, 7) : dlgBucket(secs);
     dbg('dialogo', cut ? 'parlo, e mi interromperanno' : 'parlo', { a: nx, durata: Math.round(secs), segnale: 4 + 3 * v });
     await fisSend(cut ? 'taglio' : 'parlo', { next, dur: v });
@@ -451,7 +464,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   busy = false; thinkingEl.hidden = true; setPhase('idle'); settleToRest(1500);
   if (closing) { dlgEnd('fine'); return; }
   if (cut) { dlgYield(false); return; }   // ho finito prima del taglio: ascolto comunque chi mi parla sopra
-  dlg.next = next; dlg.spk = dlg.me; dlg.endAt = 0;
+  dlg.next = next; dlg.spk = dlg.me; dlg.endAt = 0; dlg.myEnd = Date.now();
   if (!W) dlgListen();   // con i fischi il microfono torna da solo ad ascoltare i fischi
   dlgWait();
 }
@@ -480,9 +493,14 @@ function dlgOnTurn(kind, { from, next, dur, topic }) {
   dlg.turns++; dlg.spoke[from] = dlg.turns; dlg.misses = 0; dlg.hands.delete(from); dlg.fails[from] = 0;
   dlgSetTopic(topic, 'fischio');
   dlgUi();
+  // stavo preparando una battuta ma non avevo ancora mandato il segnale: la parola è sua, cedo
+  if (busy && !talking && dlg.sentId !== turnId && dlg.why !== 'taglio') {
+    dbg('dialogo', 'un altro ha preso la parola prima di me: cedo', { da: dlgName(from), mio: dlg.why || 'risposta' });
+    interrupt({ quiet: true });
+  }
   if (busy || talking) return;
   clearTimeout(dlg.pendT); clearTimeout(dlg.turnT); clearTimeout(dlg.cutT); clearTimeout(dlg.jabT);
-  dlg.pend = ''; dlg.spk = from;
+  dlg.pend = ''; dlg.spk = from; dlg.vad = false;
   const ms = (4 + 3 * dur) * 1000;
   if (kind === 'parlo') {
     dlg.mode = 'ascolto'; dlg.next = next; dlg.endAt = now + 1800 + ms;
@@ -526,6 +544,7 @@ function dlgHeard(who, text) {
 }
 function dlgFlushIn() {
   const now = Date.now();
+  if (dlg.vad) return 2200;   // turno senza segnale (durata ignota): chiudo alla prima pausa lunga
   return dlg.mode === 'taglio' ? Math.max(2300, dlg.cutAt + 2500 - now) : Math.max(1000, Math.min(4000, dlg.endAt - 1000 - now));   // finisce prima del previsto: non aspetto troppo
 }
 // chi parlava ha finito: se tocca a me rispondo, se no me lo segno e torno ad ascoltare i fischi
@@ -551,6 +570,22 @@ function dlgNoWords() {
   dlg.mode = ''; fis.voiceUntil = 0;
   if (listening) abortListening();
   if (mine) dlgTurn(null, 'sordo', who); else dlgWait();
+}
+// in due: l'altro sta parlando (il microfono dei segnali sente una voce) ma il suo segnale non è arrivato.
+// Lo ascolto lo stesso, la durata la decidono le pause, e passo al fischio udibile (anche lui lo farà,
+// sentendo il mio): così un segnale perso non fa saltare il turno né parlare tutti e due insieme
+function dlgMissed() {
+  if (!dlg.on || !dlgWhistle() || dlg.mode || busy || talking || dlg.asking || dlg.roster.size !== 1) return;
+  if (dlg.spk !== dlg.me || dlg.next === dlg.me || Date.now() - dlg.myEnd > 30000) return;   // non aspettavo l'altro
+  const from = dlg.next >= 0 ? dlg.next : [...dlg.roster.keys()][0];
+  dbg('dialogo', 'l\'altro parla ma il segnale non è arrivato: lo ascolto lo stesso', dlgName(from));
+  fisLoud('segnale perso');
+  clearTimeout(dlg.pendT); clearTimeout(dlg.turnT); clearTimeout(dlg.jabT);
+  dlg.turns++; dlg.spoke[from] = dlg.turns; dlg.misses = 0; dlg.fails[from] = 0;
+  Object.assign(dlg, { pend: '', spk: from, next: dlg.me, mode: 'ascolto', vad: true, endAt: Date.now() + 20000 });
+  fis.voiceUntil = dlg.endAt + 9000;
+  dlg.turnT = setTimeout(dlgNoWords, 26000);
+  fisClose(); dlgWait(); dlgListen();
 }
 // in riunione: chi è zitto da un po' (o è appena arrivato) alza la mano con un fischio
 function dlgHand() {
@@ -601,7 +636,10 @@ async function dlgEnd(why = 'utente') {
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
   mic.want = dlg.prevWant;
-  if (wasOn && whistle && (why === 'utente' || why === 'fine')) await fisSend('fine', { code });   // si fermano anche gli altri
+  if (wasOn && whistle && (why === 'utente' || why === 'fine')) {   // si fermano anche gli altri
+    await fisSend('fine', { code });
+    if (!fis.loud && fisMutoOk()) { await dlgSleep(300); await fisSend('fine', { code }); }   // muto: lo ripeto, per sicurezza
+  }
   dlg.code = -1; dlg.voiceOnly = false; dlg.roster = new Map(); dlgUi();
   if (why === 'silenzio') await dlgSay('deluso', n > 2 ? 'Non risponde più nessuno. Peccato, era una bella riunione.' : 'Il mio amico non risponde più. Peccato, era un bel discorso.', 'boh');
   else if (why === 'utente') await dlgSay('sereno', n > 2 ? 'Va bene, chiudiamo la riunione. Bella discussione!' : 'Va bene, ci fermiamo qui. È stato un bel dialogo!', 'ciao');
@@ -647,59 +685,84 @@ function dlgRoute(text, opts) {
 }
 
 /* ---------- il fischio ----------
-   Circa 1,4 s, tipo uccellino/robot: un tono di aggancio acuto (3700 Hz, 260 ms) e poi 9 note da 130 ms scelte
-   tra 8 frequenze (1900…3300 Hz, una ogni 200 Hz). Le note sono il messaggio:
+   Circa 1,4 s: un tono di aggancio (260 ms) e poi 9 note da 130 ms scelte tra 8 frequenze. Le note sono il messaggio:
      [tipo] [gruppo, cifra alta] [gruppo, cifra bassa] [tema, cifra alta] [tema, cifra bassa] [chi fischia]
      [a chi tocca] [durata] [controllo]
    tipo: 1 chiamata · 2 risposta · 3 parlo · 4 fine · 5 taglio (parlo, e mi interromperà "a chi tocca") ·
    6 mano (ci sono anch'io / vorrei parlare). Gruppo e tema vanno da 0 a 63; chi fischia e a chi tocca sono i
    colori (0-7); la durata v vale 4 + 3·v secondi (per «taglio»: dopo quanto arriva l'interruzione).
    Il controllo è una somma pesata (pesi dispari): una nota capita male fa scartare il fischio.
-   Il microfono resta sui fischi mentre si aspetta il proprio turno (e NON durante il riconoscimento vocale o mentre
-   Kairos parla): sui telefoni non si può ascoltare in due modi insieme, quindi si alternano. */
-const FIS = { sync: 3700, f0: 1900, step: 200, syncMs: 260, symMs: 130, n: 9, vol: .6,
+   DUE BANDE, stesso messaggio:
+   - «muto»: aggancio a 17,6 kHz e note tra 18 e 19,4 kHz. Gli adulti non lo sentono, i telefoni sì
+     (quasi tutti; sopra i 19,5 kHz casse e microfoni perdono molto, per questo non si sale oltre). È la banda normale.
+   - «forte»: il fischio udibile da uccellino (aggancio 3700 Hz, note 1900…3300 Hz). È il ripiego.
+   Si ascoltano sempre tutte e due. Si passa al fischio udibile (fis.loud), per tutto il resto del dialogo, quando:
+   l'altro si è agganciato con un fischio udibile, un collega del gruppo usa il fischio udibile, il fondatore
+   continua a chiamare senza sentire la risposta, o l'altro parla senza che il suo segnale sia arrivato.
+   Il microfono resta sui segnali mentre si aspetta il proprio turno e mentre si pensa la battuta (NON durante il
+   riconoscimento vocale o mentre Kairos parla): sui telefoni non si può ascoltare in due modi insieme, quindi
+   si alternano. Sullo stesso microfono un rilevatore di voce dice se qualcuno sta parlando. */
+const FIS = { syncMs: 260, symMs: 130, n: 9,
+  bands: {
+    forte: { sync: 3700, f0: 1900, step: 200, lo: 1500, hi: 4200, min: -92, vol: .6, ramp: .012 },
+    muto: { sync: 17600, f0: 18000, step: 200, lo: 17200, hi: 19800, min: -108, vol: .75, ramp: .035 }
+  },
   kinds: { chiamata: 1, risposta: 2, parlo: 3, fine: 4, taglio: 5, mano: 6 } };
 const FIS_NAMES = Object.fromEntries(Object.entries(FIS.kinds).map(([k, v]) => [v, k]));
+const fisDec = () => ({ syncN: 0, syncLast: 0, start: 0, votes: null });
 const fis = { stream: null, src: null, an: null, buf: null, timer: 0, gen: 0, live: false, broken: false, opening: false, tx: 0,
-  syncN: 0, syncLast: 0, start: 0, votes: null, lastMsg: '', lastAt: 0, voiceUntil: 0 };
+  dec: { forte: fisDec(), muto: fisDec() }, lastMsg: '', lastAt: 0, voiceUntil: 0, loud: false,
+  floor: 0, act: 0, talkOn: false, talkFrom: 0, talkAt: 0, talkFired: false };
 const fisOk = () => !fis.broken && !!navigator.mediaDevices?.getUserMedia && !!(window.AudioContext || window.webkitAudioContext);
+// i toni muti servono a una frequenza di campionamento di almeno 44,1 kHz (quasi sempre)
+const fisMutoOk = () => !actx || actx.sampleRate >= 44000;
 const FIS_W = [1, 3, 5, 7, 3, 5, 7, 1];
 const fisSum = (d) => (d.reduce((a, x, i) => a + x * FIS_W[i], 0) + 1) % 8;
+// da qui in poi fischio udibile (vale per tutto il dialogo)
+function fisLoud(why) {
+  if (fis.loud) return;
+  fis.loud = true; dbg('fischio', 'passo al fischio udibile', why); dlgUi();
+}
+// c'è qualcuno "in onda": una voce (da poco) o un segnale che sta arrivando
+const fisAirBusy = () => fis.live && (Date.now() - fis.talkAt < 700 || Object.values(fis.dec).some(d => d.votes || d.syncN >= 3));
 
-// emette il fischio; si risolve quando è finito (e la sua coda si è spenta)
+// emette il fischio (o il segnale muto); si risolve quando è finito (e la sua coda si è spenta)
 async function fisSend(kind, o = {}) {
   ensureAudio();
   if (!actx) return;
   try { if (actx.state !== 'running') await actx.resume(); } catch {}
   if (actx.state !== 'running') { warn('fischio', 'audio sospeso: non posso fischiare'); return; }
+  const band = o.band || (fis.loud || !fisMutoOk() ? 'forte' : 'muto'), B = FIS.bands[band];
   const topic = o.topic ?? dlg.topic, code = o.code ?? dlg.code, from = o.from ?? dlg.me, next = o.next ?? 0, dur = o.dur ?? 0;
   const t = topic >= 0 ? topic : 63, c = code >= 0 ? code : 63;
   const d = [FIS.kinds[kind], c >> 3, c & 7, t >> 3, t & 7, from & 7, Math.max(0, next) & 7, dur & 7], syms = [...d, fisSum(d)];
   const ms = FIS.syncMs + syms.length * FIS.symMs;
-  dbg('fischio', 'emesso', { tipo: kind, gruppo: code, da: dlgName(from), tema: dlgTopicName(topic), ...(kind === 'parlo' || kind === 'taglio' ? { a: dlgName(next), durata: 4 + 3 * dur } : {}) });
+  dbg('fischio', 'emesso', { tipo: kind, banda: band, gruppo: code, da: dlgName(from), tema: dlgTopicName(topic), ...(kind === 'parlo' || kind === 'taglio' ? { a: dlgName(next), durata: 4 + 3 * dur } : {}) });
   fis.tx = Date.now() + ms + 400;   // il proprio fischio non va ascoltato
   try {
     const osc = actx.createOscillator(), g = actx.createGain(), t0 = actx.currentTime + .03;
     osc.type = 'sine'; osc.connect(g); g.connect(actx.destination);
-    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(FIS.vol, t0 + .012);
-    osc.frequency.setValueAtTime(FIS.sync * .8, t0); osc.frequency.exponentialRampToValueAtTime(FIS.sync, t0 + .04);   // attacco "fischiato"
-    let at = t0 + FIS.syncMs / 1000, prev = FIS.sync;
+    // salita e discesa morbide: un attacco secco farebbe un "clic" udibile anche con i toni muti
+    g.gain.setValueAtTime(0, t0); g.gain.linearRampToValueAtTime(B.vol, t0 + B.ramp);
+    osc.frequency.setValueAtTime(B.sync * (band === 'forte' ? .8 : .99), t0); osc.frequency.exponentialRampToValueAtTime(B.sync, t0 + .04);   // attacco "fischiato"
+    let at = t0 + FIS.syncMs / 1000, prev = B.sync;
     for (const s of syms) {
-      const f = FIS.f0 + s * FIS.step;
+      const f = B.f0 + s * B.step;
       osc.frequency.setValueAtTime(prev, at);   // tiene la nota di prima fino al cambio, poi scivola (come un fischio)
       osc.frequency.exponentialRampToValueAtTime(f, at + .008);
       at += FIS.symMs / 1000; prev = f;
     }
-    g.gain.setValueAtTime(FIS.vol, at - .012); g.gain.linearRampToValueAtTime(0, at);
+    g.gain.setValueAtTime(B.vol, at - B.ramp); g.gain.linearRampToValueAtTime(0, at);
     osc.start(t0); osc.stop(at + .02);
-    setMood('felice', { temp: ms + 300, i: .6 });
+    if (band === 'forte') setMood('felice', { temp: ms + 300, i: .6 });
   } catch (err) { warn('fischio', 'non riesco a fischiare', err.message); return; }
   await dlgSleep(ms + 250);
 }
 
 // il microfono è "dei fischi": in dialogo con i fischi, fuori dal momento in cui si ascolta la voce degli altri
 const fisHolds = () => (dlg.on || dlg.calling || dlg.pairing) && dlgWhistle() && Date.now() > fis.voiceUntil;
-const fisWant = () => fisHolds() && !busy && !talking && !document.hidden && !sleeping;
+// resta aperto anche mentre penso la battuta (busy): così sento se un altro prende la parola prima di me
+const fisWant = () => fisHolds() && !talking && !document.hidden && !sleeping;
 function fisSync() {
   if (fisWant()) {
     if (listening) { if (!heard.trim()) abortListening(); return; }   // libera il microfono (se non sta trascrivendo)
@@ -718,7 +781,8 @@ async function fisOpen() {
     if (!actx || actx.state !== 'running') { stream.getTracks().forEach(t => t.stop()); return; }
     const an = actx.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0;
     const src = actx.createMediaStreamSource(stream); src.connect(an);   // NON collegato alle casse
-    Object.assign(fis, { stream, src, an, buf: new Float32Array(an.frequencyBinCount), live: true, syncN: 0, start: 0, votes: null });
+    Object.assign(fis, { stream, src, an, buf: new Float32Array(an.frequencyBinCount), live: true, dec: { forte: fisDec(), muto: fisDec() },
+      floor: 0, act: 0, talkOn: false, talkFired: false });
     fis.timer = setInterval(fisTick, 15);
     dbg('fischio', 'microfono sui fischi');
   } catch (err) {
@@ -729,47 +793,72 @@ async function fisOpen() {
   } finally { if (g === fis.gen) fis.opening = false; }
 }
 function fisClose() {
-  fis.gen++; fis.opening = false; clearInterval(fis.timer); fis.timer = 0; fis.live = false; fis.votes = null;
+  fis.gen++; fis.opening = false; clearInterval(fis.timer); fis.timer = 0; fis.live = false;
+  Object.values(fis.dec).forEach(d => Object.assign(d, fisDec()));
+  fis.talkOn = false;
   if (!fis.stream) return;
   try { fis.src?.disconnect(); } catch {}
   fis.stream.getTracks().forEach(t => t.stop());
   fis.stream = fis.src = fis.an = null;
   dbg('fischio', 'microfono libero');
 }
-// la nota dominante in questo istante: -1 aggancio, 0..7 simbolo, null nessun tono pulito
-function fisNote() {
+// la nota dominante in questo istante, per una banda: -1 aggancio, 0..7 simbolo, null nessun tono pulito
+function fisNote(B) {
   const hz = actx.sampleRate / fis.an.fftSize, b = fis.buf, lvl = (f) => { const i = Math.round(f / hz); return Math.max(b[i - 1], b[i], b[i + 1]); };
-  const cand = [[-1, lvl(FIS.sync)]];
-  for (let s = 0; s < 8; s++) cand.push([s, lvl(FIS.f0 + s * FIS.step)]);
+  if (B.hi / hz >= b.length - 1) return null;   // banda oltre la frequenza di campionamento
+  const cand = [[-1, lvl(B.sync)]];
+  for (let s = 0; s < 8; s++) cand.push([s, lvl(B.f0 + s * B.step)]);
   cand.sort((x, y) => y[1] - x[1]);
-  let m = 0, n = 0; for (let i = Math.round(1500 / hz); i <= Math.round(4200 / hz); i++) { m += b[i]; n++; }
+  let m = 0, n = 0; for (let i = Math.round(B.lo / hz); i <= Math.round(B.hi / hz); i++) { m += b[i]; n++; }
   m /= n;
   const [best, top] = cand[0];
-  return top > -92 && top - cand[1][1] >= 6 && top - m >= 12 ? best : null;   // soglie larghe: il controllo scarta gli errori
+  return top > B.min && top - cand[1][1] >= 6 && top - m >= 12 ? best : null;   // soglie larghe: il controllo scarta gli errori
+}
+// rilevatore di voce sul microfono dei segnali: energia nella banda 250-1700 Hz (sotto i fischi) contro il fondo
+function fisVoice(toned) {
+  const hz = actx.sampleRate / fis.an.fftSize, b = fis.buf;
+  let p = 0, n = 0; for (let i = Math.round(250 / hz); i <= Math.round(1700 / hz); i++) { p += Math.pow(10, b[i] / 10); n++; }
+  const lvl = 10 * Math.log10(p / n + 1e-20), now = Date.now();
+  if (!fis.floor) fis.floor = lvl;
+  fis.floor = lvl < fis.floor ? fis.floor * .8 + lvl * .2 : fis.floor + .008;   // il fondo scende subito e risale piano (~0,5 dB/s)
+  const on = !toned && lvl > fis.floor + 11 && lvl > -85;
+  fis.act = fis.act * .94 + (on ? .06 : 0);
+  if (fis.act > .45) {
+    fis.talkAt = now;
+    if (!fis.talkOn) { fis.talkOn = true; fis.talkFrom = now; fis.talkFired = false; }
+    if (!fis.talkFired && now - fis.talkFrom > 1500) { fis.talkFired = true; dlgMissed(); }   // qualcuno parla da un po'
+  } else if (fis.act < .15) fis.talkOn = false;
 }
 function fisTick() {
   if (!fis.an) return;
-  if (Date.now() < fis.tx || talking) { fis.syncN = 0; fis.votes = null; return; }   // sto parlando o fischiando io
+  if (Date.now() < fis.tx || talking) { Object.values(fis.dec).forEach(d => Object.assign(d, fisDec())); fis.act = 0; fis.talkOn = false; return; }   // sto parlando o fischiando io
   fis.an.getFloatFrequencyData(fis.buf);
   if (!isFinite(fis.buf[10])) return;
-  const now = performance.now(), note = fisNote();
-  if (!fis.votes) {
-    if (note === -1) { if (now - fis.syncLast > 60) fis.syncN = 0; fis.syncN++; fis.syncLast = now; return; }
-    // fine dell'aggancio (abbastanza lungo): da qui partono le note, a tempo
-    if (fis.syncN >= 6 && now - fis.syncLast < 60) { fis.start = fis.syncLast - 8; fis.votes = Array.from({ length: FIS.n }, () => []); }
-    else { if (now - fis.syncLast > 60) fis.syncN = 0; return; }
+  const now = performance.now();
+  let toned = false;
+  for (const band of ['muto', 'forte']) {
+    const B = FIS.bands[band], D = fis.dec[band], note = fisNote(B);
+    if (note !== null) toned = true;
+    if (!D.votes) {
+      if (note === -1) { if (now - D.syncLast > 60) D.syncN = 0; D.syncN++; D.syncLast = now; continue; }
+      // fine dell'aggancio (abbastanza lungo): da qui partono le note, a tempo
+      if (D.syncN >= 6 && now - D.syncLast < 60) { D.start = D.syncLast - 8; D.votes = Array.from({ length: FIS.n }, () => []); }
+      else { if (now - D.syncLast > 60) D.syncN = 0; continue; }
+    }
+    const rel = now - D.start, k = Math.floor(rel / FIS.symMs), inSlot = rel - k * FIS.symMs;
+    if (k < FIS.n && inSlot >= FIS.symMs * .3 && note !== null && note >= 0) D.votes[k].push(note);
+    if (rel < FIS.n * FIS.symMs + 20) continue;
+    const syms = D.votes.map(v => { const c = {}; v.forEach(x => c[x] = (c[x] || 0) + 1); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e && e[1] >= 2 && e[1] * 2 > v.length ? +e[0] : -1; });
+    D.votes = null; D.syncN = 0;
+    if (syms.includes(-1) || fisSum(syms.slice(0, 8)) !== syms[8] || !FIS_NAMES[syms[0]]) { dbg('fischio', 'capito male, ignoro', { banda: band, note: syms }); continue; }
+    const key = syms.join('');
+    if (key === fis.lastMsg && Date.now() - fis.lastAt < 2500) continue;   // lo stesso fischio sentito due volte (eco o ripetizione)
+    fis.lastMsg = key; fis.lastAt = Date.now();
+    const topic = syms[3] * 8 + syms[4];
+    fisHeard(FIS_NAMES[syms[0]], { code: syms[1] * 8 + syms[2], topic: topic < DLG_TOPICS.length || topic === DLG_FREE ? topic : -1, from: syms[5], next: syms[6], dur: syms[7], band });
+    if (!fis.an) return;   // il fischio ha chiuso il microfono (es. «parlo»: ora si ascolta la voce)
   }
-  const rel = now - fis.start, k = Math.floor(rel / FIS.symMs), inSlot = rel - k * FIS.symMs;
-  if (k < FIS.n && inSlot >= FIS.symMs * .3 && note !== null && note >= 0) fis.votes[k].push(note);
-  if (rel < FIS.n * FIS.symMs + 20) return;
-  const syms = fis.votes.map(v => { const c = {}; v.forEach(x => c[x] = (c[x] || 0) + 1); const e = Object.entries(c).sort((a, b) => b[1] - a[1])[0]; return e && e[1] >= 2 && e[1] * 2 > v.length ? +e[0] : -1; });
-  fis.votes = null; fis.syncN = 0;
-  if (syms.includes(-1) || fisSum(syms.slice(0, 8)) !== syms[8] || !FIS_NAMES[syms[0]]) { dbg('fischio', 'capito male, ignoro', syms); return; }
-  const key = syms.join('');
-  if (key === fis.lastMsg && Date.now() - fis.lastAt < 2500) return;   // lo stesso fischio sentito due volte (eco)
-  fis.lastMsg = key; fis.lastAt = Date.now();
-  const topic = syms[3] * 8 + syms[4];
-  fisHeard(FIS_NAMES[syms[0]], { code: syms[1] * 8 + syms[2], topic: topic < DLG_TOPICS.length || topic === DLG_FREE ? topic : -1, from: syms[5], next: syms[6], dur: syms[7] });
+  fisVoice(toned);
 }
 // un altro ha il mio stesso colore: ne prendo uno libero e lo annuncio
 function dlgRecolor() {
@@ -781,7 +870,8 @@ function dlgRecolor() {
 // un fischio capito: conta solo se è del mio gruppo (tranne la chiamata, che il gruppo lo crea)
 function fisHeard(kind, m) {
   const { code, topic, from } = m, mine = code === dlg.code;
-  dbg('fischio', 'sentito', { tipo: kind, gruppo: code, mio: mine, da: dlgName(from), tema: dlgTopicName(topic) });
+  dbg('fischio', 'sentito', { tipo: kind, banda: m.band, gruppo: code, mio: mine, da: dlgName(from), tema: dlgTopicName(topic) });
+  const loud = m.band === 'forte';
   if (kind === 'chiamata') {
     if (dlg.calling && !dlg.on && !dlg.gather) {
       // stiamo cercando insieme: vince il codice più alto, gli altri lo adottano e rispondono
@@ -797,6 +887,7 @@ function fisHeard(kind, m) {
       if (dlg.on && mine && !dlg.opener && dlg.turns === 0) {
         dlgAdd(from);
         if (from === dlg.me) dlgRecolor();
+        if (loud || ++dlg.reReply >= 2) fisLoud('il fondatore non sente la mia risposta');
         setTimeout(() => { if (dlg.on && dlg.turns === 0 && !busy && !talking) fisSend('risposta'); }, 200 + Math.random() * 1500);
       }
       return;
@@ -805,7 +896,8 @@ function fisHeard(kind, m) {
     dlgReset(); dlg.code = code; dlg.topic = -1; dlgSetTopic(topic, 'fischio');
     if (from === dlg.me) dlg.me = (dlg.me + 1 + Math.floor(Math.random() * 7)) % 8;
     dlgAdd(from);
-    youSaid.textContent = '🤖 🎵 (fischio di chiamata)';
+    fis.loud = false; if (loud) fisLoud('la chiamata è arrivata col fischio udibile');   // rispondo nella banda che sento
+    youSaid.textContent = loud ? '🤖 🎵 (fischio di chiamata)' : '🤖 🔇 (chiamata muta)';
     dlgStart(false);
     return;
   }
@@ -813,12 +905,13 @@ function fisHeard(kind, m) {
     // un gruppo già in corso o una risposta a un fondatore più forte: se sto cercando, mi unisco
     if (dlg.calling && !dlg.on && !dlg.gather) {
       if (kind === 'parlo' || kind === 'taglio' || kind === 'mano') dlgJoinLate(kind, m);
-      else if (kind === 'risposta' && code > dlg.code) { dlgReset(); dlg.code = code; dlgSetTopic(topic, 'fischio'); if (from === dlg.me) dlg.me = (dlg.me + 1) % 8; dlgAdd(from); dlgStart(false); }
+      else if (kind === 'risposta' && code > dlg.code) { dlgReset(); dlg.code = code; if (loud) fisLoud('risposta col fischio udibile'); dlgSetTopic(topic, 'fischio'); if (from === dlg.me) dlg.me = (dlg.me + 1) % 8; dlgAdd(from); dlgStart(false); }
     }
     return;
   }
   if (from === dlg.me && (dlg.on || dlg.gather)) { dlgRecolor(); return; }   // non sono io: il mio fischio non lo ascolto
   dlgAdd(from);
+  if (loud && kind !== 'fine') fisLoud(kind === 'risposta' ? 'l\'altro si è agganciato col fischio udibile' : 'un collega usa il fischio udibile');
   if (kind === 'risposta') { if (dlg.calling && !dlg.on) dlgGather(); return; }   // sono il fondatore: un altro si è agganciato
   if (kind === 'mano') { dlg.hands.add(from); dbg('dialogo', 'alza la mano', dlgName(from)); return; }
   if (kind === 'fine') { if (dlg.on) dlgEnd('collega'); return; }
