@@ -2,9 +2,13 @@
 # Se usi il pannello di Cloudflare non ti serve: vedi README.md.
 name = "kairos-keys"
 main = "kairos-keys.js"
-compatibility_date = "2026-11-01"
+compatibility_date = "2026-12-04"
 # tiene le variabili (Text) scritte nel pannello di Cloudflare: senza, "wrangler deploy" le cancellerebbe
 keep_vars = true
+
+# registri del Worker (come nel pannello: Observability → Logs)
+[observability]
+enabled = true
 
 # il canale tra Kairos (dialogo e riunione in rete): una "stanza" per gruppo di Kairos.
 # Gratis anche sul piano Free (Durable Objects con archivio SQLite). Il blocco [[migrations]] crea la classe
