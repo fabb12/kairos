@@ -27,7 +27,7 @@ caricati da `index.html` con normali `<script>`, **in quest'ordine**:
 | 19 | `geo.js` | Posizione, percorsi, traffico |
 | 20 | `contacts.js` | Rubrica di Kairos ("chiama mamma") |
 | 21 | `conversation.js` | Nome dell'utente, "cancella la memoria", il turno di conversazione (`send`) |
-| 22 | `dialog.js` | Dialogo tra due Kairos (aggancio e turni con il fischio) |
+| 22 | `dialog.js` | Dialogo e riunione tra Kairos (aggancio, scelta del tema, turni e interruzioni con il fischio) |
 | 23 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
 | 24 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
 | 25 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
