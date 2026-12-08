@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '63', APP_DATE = '8 dicembre 2026', APP_NEWS = 'dialogo tra Kairos senza fischi continui: si sincronizzano con segnali quasi ultrasonici che non si sentono (il fischio udibile torna solo se serve), prima di parlare controllano che l\'altro non stia già parlando e, se un segnale si perde, ascoltano lo stesso chi parla';
+const APP_VERSION = '64', APP_DATE = '8 dicembre 2026', APP_NEWS = 'nuova voce realistica Google Gemini, con il piano gratuito (Impostazioni → Voce → Motore): segue le emozioni, unisce le frasi per risparmiare quota e, se la quota finisce, usa per un po\' la voce del dispositivo e poi riprova da sola';
 
 /* ---------- storage ---------- */
 const store = {
@@ -39,6 +39,7 @@ const DEFAULTS = {
   replyLen: 'breve', histLen: 12, startFs: true, motion: true, personality: 'simpatica',
   engine: 'browser', elKey: '', elVoice: 'DTGwzA4YLrWB1FAT6Uas', elModel: 'eleven_flash_v2_5', elExpr: true, elCache: true, elCap: 3000,
   caKey: '', caVoice: '', caModel: 'sonic-3', caExpr: true, caCache: true, caCap: 20000,
+  gmKey: '', gmVoice: 'Puck', gmModel: 'auto', gmExpr: true, gmCache: true, gmCap: 0,   // voce Google Gemini (piano gratuito); gmModel 'auto' = il miglior modello TTS disponibile
   nudge: false, nudgeMin: 10,   // se nessuno lo usa, ogni tanto richiama l'attenzione (si sente solo, racconta una barzelletta): spento di default
   webSearch: true,   // ricerca web del modello (Claude, Gemini) quando non sa qualcosa o serve un dato aggiornato
   // barge-in: interrompere Kairos parlandogli sopra. Su iPhone è spento di default (il microfono aperto abbassa il volume)
@@ -82,7 +83,12 @@ const AUTH_HEADERS = ['authorization', 'x-api-key', 'xi-api-key', 'x-goog-api-ke
 const proxy = { base: '', services: new Set(), err: '' };
 const proxyBase = () => String(S.proxyUrl || '').trim().replace(/\/+$/, '');
 const svcOf = (u) => { try { return PROXY_SVC[new URL(u).origin] || ''; } catch { return ''; } };
-function ownKey(svc) { return String(svc === 'cartesia' ? S.caKey : svc === 'elevenlabs' ? S.elKey : svc === 'audd' ? S.auddKey : svc === 'tomtom' ? S.ttKey : S.key || '').trim(); }
+// chiave Gemini per la voce: quella scritta per la voce, se no quella del "cervello" Gemini (anche se ora ne usi un altro)
+const gemKey = () => String(S.gmKey || (S.preset === 'gemini' ? S.key : '') || S.prov?.gemini?.key || '').trim();
+function ownKey(svc) {
+  if (svc === 'gemini') return String(S.preset === 'gemini' ? S.key || '' : gemKey()).trim();
+  return String(svc === 'cartesia' ? S.caKey : svc === 'elevenlabs' ? S.elKey : svc === 'audd' ? S.auddKey : svc === 'tomtom' ? S.ttKey : S.key || '').trim();
+}
 const proxyHas = (svc) => !!svc && proxy.base === proxyBase() && proxy.services.has(svc);
 const hasKey = (svc) => !!ownKey(svc) || proxyHas(svc);
 function apiFetch(u, o = {}) {
@@ -118,12 +124,18 @@ async function loadProxy() {
 const CA_BASE = 'https://api.cartesia.ai', CA_VER = '2025-04-16';
 const CLOUD = {
   eleven:   { id: 'eleven',   name: 'ElevenLabs', ok: () => hasKey('elevenlabs') && S.elVoice, cap: () => +S.elCap || 0, job: (...a) => elevenJob(...a) },
-  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => hasKey('cartesia') && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) }
+  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => hasKey('cartesia') && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) },
+  // merge: le frasi di una risposta vanno in poche richieste (il piano gratuito ne concede poche al minuto)
+  gemini:   { id: 'gemini',   name: 'Gemini',     ok: () => (!!gemKey() || proxyHas('gemini')) && !!S.gmVoice && Date.now() > gm.coolUntil, cap: () => +S.gmCap || 0, job: (...a) => geminiJob(...a), merge: true }
 };
+const CLOUD_SVC = { eleven: 'elevenlabs', cartesia: 'cartesia', gemini: 'gemini' };
 const cloudEngine = () => S.tts && CLOUD[S.engine]?.ok() ? CLOUD[S.engine] : null;
 // perché la voce cloud scelta non è utilizzabile in questo momento
 function cloudWhy() {
-  const svc = S.engine === 'cartesia' ? 'cartesia' : 'elevenlabs', name = CLOUD[S.engine].name;
+  const svc = CLOUD_SVC[S.engine] || 'elevenlabs', name = CLOUD[S.engine].name;
+  if (S.engine === 'gemini' && Date.now() <= gm.coolUntil) return `${name}: quota gratuita esaurita per ora, riprovo tra ${Math.ceil((gm.coolUntil - Date.now()) / 1000)} s`;
+  if (S.engine === 'gemini' && !gemKey() && !proxyHas('gemini')) return proxyBase() && proxy.err ? `${name}: server delle chiavi non raggiungibile (${proxy.err})` : `${name}: nessuna chiave Gemini (gratuita su aistudio.google.com)`;
+  if (S.engine === 'gemini') return S.gmVoice ? `${name} non disponibile` : `${name}: nessuna voce scelta`;
   if (!hasKey(svc)) return ownKey(svc) ? `${name}: chiave mancante` : proxyBase() && proxy.err ? `${name}: server delle chiavi non raggiungibile (${proxy.err})` : proxyBase() && proxy.base ? `${name}: il server delle chiavi non ha la chiave` : `${name}: nessuna chiave inserita`;
   if (!(S.engine === 'cartesia' ? S.caVoice : S.elVoice)) return `${name}: nessuna voce scelta`;
   return `${name} non disponibile`;

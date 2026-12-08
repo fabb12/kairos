@@ -28,7 +28,7 @@ const SERVICES = {
 // intestazioni che l'app può passare al servizio (tutto il resto, chiavi comprese, viene scartato)
 const PASS_HEADERS = ['content-type', 'accept', 'anthropic-version', 'anthropic-beta', 'anthropic-dangerous-direct-browser-access', 'cartesia-version', 'http-referer', 'x-title'];
 // impostazioni predefinite per chi apre l'app la prima volta: variabile del Worker → impostazione dell'app
-const DEFAULTS = { DEFAULT_PRESET: 'preset', DEFAULT_MODEL: 'model', DEFAULT_ENGINE: 'engine', DEFAULT_CARTESIA_VOICE: 'caVoice', DEFAULT_CARTESIA_MODEL: 'caModel', DEFAULT_ELEVEN_VOICE: 'elVoice', DEFAULT_PERSONALITY: 'personality' };
+const DEFAULTS = { DEFAULT_PRESET: 'preset', DEFAULT_MODEL: 'model', DEFAULT_ENGINE: 'engine', DEFAULT_CARTESIA_VOICE: 'caVoice', DEFAULT_CARTESIA_MODEL: 'caModel', DEFAULT_ELEVEN_VOICE: 'elVoice', DEFAULT_GEMINI_VOICE: 'gmVoice', DEFAULT_PERSONALITY: 'personality' };
 
 /* ---------- agente di ricerca: cerca sul web e legge le pagine ---------- */
 const UA = 'Mozilla/5.0 (compatible; KairosAgent/1.0; +https://github.com/fabb12/kairos)';

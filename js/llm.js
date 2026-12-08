@@ -81,6 +81,7 @@ function preconnect() {
   const urls = [S.kind === 'anthropic' ? (baseUrl() || ANTH_BASE) : S.kind === 'gemini' ? (baseUrl() || GEM_BASE) : baseUrl()];
   if (S.tts && S.engine === 'eleven') urls.push('https://api.elevenlabs.io');
   if (S.tts && S.engine === 'cartesia') urls.push(CA_BASE);
+  if (S.tts && S.engine === 'gemini') urls.push(GEM_BASE);
   if (proxyBase()) urls.push(proxyBase());
   for (const u of urls) {
     try {

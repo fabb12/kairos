@@ -8,7 +8,7 @@ handsInit();
 $('dlgChip')?.addEventListener('click', () => dlgEnd('utente'));
 $('btnDialog')?.addEventListener('click', () => { if (dlg.on || dlg.calling || dlg.pairing) dlgEnd('utente'); else { closeDrawers(); dlgCall(); } });
 requestAnimationFrame(render);
-const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); });
+const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); if (S.engine === 'gemini' && (gemKey() || proxyHas('gemini')) && !gm.models?.list?.length) gmLoadModels(true); });
 setTimeout(async () => {
   await Promise.race([proxyReady, new Promise(r => setTimeout(r, 4000))]);
   if (!S.userName) askName();   // prima volta: chiede come ti chiami e se lo ricorda

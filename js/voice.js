@@ -212,11 +212,13 @@ function makeSpeaker(opts = {}) {
     if (alive()) await new Promise(r => setTimeout(r, 120));
   }
   // al massimo 2 richieste alla voce cloud insieme: la frase che sta per suonare ha la precedenza
-  // (e i piani gratuiti rifiutano troppe richieste in parallelo)
-  const elWait = []; let inflight = 0;
+  // (e i piani gratuiti rifiutano troppe richieste in parallelo). Con le voci "merge" (Gemini) una sola alla volta,
+  // e le frasi che arrivano nel frattempo si uniscono in una richiesta sola (vedi push)
+  const elWait = []; let inflight = 0, openIt = null;
   function startJobs() {
-    while (inflight < 2 && elWait.length) {
+    while (elWait.length && inflight < (elWait[0].eng.merge ? 1 : 2)) {
       const it = elWait.shift(); inflight++;
+      if (openIt === it) openIt = null;   // la richiesta parte: da qui niente più frasi unite
       it.job = it.eng.job(sayText(it.raw, it.eng.id), it.emo, it.i, gen, opts.loud);
       it.job.finished.finally(() => { inflight--; startJobs(); });
       it.jobOk();
@@ -245,7 +247,12 @@ function makeSpeaker(opts = {}) {
           if (!elFailed) { toast(`Limite giornaliero ${c.name} raggiunto (${c.cap()} caratteri): uso la voce del dispositivo. Puoi alzarlo in Impostazioni → Voce.`); voiceFallback(`limite giornaliero ${c.name} raggiunto (${usedToday(c.id)}/${c.cap()} caratteri)`); }
           elFailed = true;
         }
-        else { it.eng = c; it.jobP = new Promise(r => it.jobOk = r); elWait.push(it); startJobs(); }
+        else if (c.merge && openIt && openIt.eng === c && openIt.raw.length + it.raw.length < 700) {
+          // la richiesta di prima è ancora in coda: questa frase va con lei (una richiesta invece di due)
+          openIt.raw += ' ' + it.raw; openIt.text += ' ' + it.text; openIt.sounds.push(...it.sounds);
+          return;
+        }
+        else { it.eng = c; it.jobP = new Promise(r => it.jobOk = r); elWait.push(it); startJobs(); if (c.merge && !it.job) openIt = it; }
       }
       q.push(it); run();
     },

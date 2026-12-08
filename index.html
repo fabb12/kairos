@@ -295,6 +295,7 @@
             <option value="browser">Voce del dispositivo (gratis)</option>
             <option value="cartesia">Cartesia Sonic (realistica ed economica)</option>
             <option value="eleven">ElevenLabs (realistica)</option>
+            <option value="gemini">Google Gemini (realistica, piano gratuito)</option>
           </select>
         </label>
         <label>Lingua <input id="sLang" type="text" placeholder="it-IT"></label>
@@ -343,6 +344,21 @@
           <label>Limite caratteri al giorno (0 = nessuno) <input id="sCaCap" type="number" min="0" step="100" inputmode="numeric"></label>
           <button type="button" class="primary" id="btnCaTest">Prova e controlla la voce</button>
           <p class="hint" id="caOut"></p>
+        </div>
+
+        <div id="gmBox">
+          <label>Chiave API Gemini
+            <span class="row"><input id="sGmKey" type="password" placeholder="AIza…" autocomplete="off"><button type="button" class="ghost small" id="btnShowGmKey">Mostra</button></span>
+          </label>
+          <p class="hint"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Crea qui la chiave gratuita</a> (Google AI Studio). Se usi Gemini anche come "cervello", lascia vuoto: usa la stessa chiave.</p>
+          <label>Voce <select id="sGmVoice"></select></label>
+          <label>Modello <select id="sGmModel"></select></label>
+          <button type="button" class="ghost" id="btnGmModels">Aggiorna l'elenco dei modelli</button>
+          <label class="check"><input id="sGmExpr" type="checkbox"> La voce segue le emozioni del volto</label>
+          <label class="check"><input id="sGmCache" type="checkbox"> Riusa gli audio già generati (risparmia quota)</label>
+          <label>Limite caratteri al giorno (0 = nessuno) <input id="sGmCap" type="number" min="0" step="100" inputmode="numeric"></label>
+          <button type="button" class="primary" id="btnGmTest">Prova e controlla la voce</button>
+          <p class="hint" id="gmOut"></p>
         </div>
 
         <div id="brBox">
