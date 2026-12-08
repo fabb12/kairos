@@ -1,4 +1,4 @@
-/* Kairos — Voci cloud: ElevenLabs e Cartesia.
+/* Kairos — Voci cloud: ElevenLabs, Cartesia e Google Gemini.
    File caricato da index.html in ordine (vedi js/README.md): condivide lo spazio dei nomi con gli altri. */
 'use strict';
 
@@ -77,9 +77,9 @@ function stopSpeech() {
   talking = false; lip.tl = null;
 }
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; };
-const usageKey = (eng) => eng === 'cartesia' ? 'kairos.caUsage' : 'kairos.elUsage';
+const usageKey = (eng) => eng === 'cartesia' ? 'kairos.caUsage' : eng === 'gemini' ? 'kairos.gmUsage' : 'kairos.elUsage';
 function usedToday(eng = 'eleven') { const u = store.get(usageKey(eng), {}); return u.day === today() ? u.chars : 0; }
-function addUsage(n, eng = 'eleven') { store.set(usageKey(eng), { day: today(), chars: usedToday(eng) + n }); eng === 'cartesia' ? updateCaInfo() : updateElInfo(); }
+function addUsage(n, eng = 'eleven') { store.set(usageKey(eng), { day: today(), chars: usedToday(eng) + n }); eng === 'cartesia' ? updateCaInfo() : eng === 'gemini' ? updateGmInfo() : updateElInfo(); }
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); } return (h >>> 0).toString(16); }
 const EXPRESSIVE = new Set(['divertito', 'entusiasta', 'stupito', 'innamorato', 'commosso', 'sorpreso', 'spaventato', 'stordito', 'arrabbiato', 'furioso', 'triste', 'disgustato', 'preoccupato']);
 function voiceSettings(emo, i) {
@@ -446,4 +446,184 @@ async function loadCaVoices(quiet) {
     out.className = caVoices.length ? 'hint ok' : 'hint bad';
     out.textContent = caVoices.length ? `Trovate ${caVoices.length} voci in italiano.` : 'Nessuna voce in italiano trovata: incolla l\'ID di una voce dalla libreria di Cartesia.';
   } catch (err) { out.className = 'hint bad'; out.textContent = 'Non riesco a leggere le voci: ' + err.message + '. Puoi comunque incollare l\'ID voce.'; }
+}
+
+/* ---------- Google Gemini TTS: voce realistica con il piano GRATUITO di Google AI Studio ----------
+   Chiave gratuita su aistudio.google.com (la stessa del "cervello" Gemini, se lo usi; anche dal server delle chiavi).
+   - Modello: con «automatico» Kairos chiede a Google quali modelli TTS ci sono e sceglie il migliore che il piano
+     gratuito permette (Flash, versione più alta); se l'elenco non arriva usa gemini-2.5-flash-preview-tts.
+   - Emozioni: la voce si guida a parole («Say in Italian, cheerfully: …»), quindi segue l'emozione della frase.
+   - Il piano gratuito concede POCHE richieste al minuto: le frasi di una risposta vengono unite (la prima parte da
+     sola, per partire presto, il resto in una richiesta sola: vedi "merge" in makeSpeaker), gli audio si riusano
+     dalla cache e, se Google risponde «quota esaurita» (429), Kairos usa la voce del dispositivo finché la quota
+     non torna (il tempo lo dice Google) e poi riprova da solo.
+   - L'audio è PCM a 24 kHz, in streaming quando il modello lo permette; il labiale è stimato dal testo e
+     adattato alla durata vera dell'audio. */
+const GM_SR = 24000, GM_FALLBACK = 'gemini-2.5-flash-preview-tts';
+const gm = { coolUntil: 0, models: store.get('kairos.gmModels', null), pick: '', noStream: false };
+const GM_VOICES = [
+  ['Puck', 'Puck · maschile, allegra e vivace'], ['Fenrir', 'Fenrir · maschile, eccitabile'], ['Charon', 'Charon · maschile, informativa'],
+  ['Orus', 'Orus · maschile, decisa'], ['Achird', 'Achird · maschile, amichevole'], ['Zubenelgenubi', 'Zubenelgenubi · maschile, informale'],
+  ['Sadachbia', 'Sadachbia · maschile, vivace'], ['Algenib', 'Algenib · maschile, roca'], ['Iapetus', 'Iapetus · maschile, chiara'],
+  ['Umbriel', 'Umbriel · maschile, rilassata'], ['Enceladus', 'Enceladus · maschile, sussurrata'], ['Gacrux', 'Gacrux · matura'],
+  ['Kore', 'Kore · femminile, decisa'], ['Zephyr', 'Zephyr · femminile, luminosa'], ['Leda', 'Leda · femminile, giovane'],
+  ['Aoede', 'Aoede · femminile, ariosa'], ['Laomedeia', 'Laomedeia · femminile, allegra'], ['Autonoe', 'Autonoe · femminile, brillante'],
+  ['Callirrhoe', 'Callirrhoe · femminile, tranquilla'], ['Despina', 'Despina · femminile, morbida'], ['Erinome', 'Erinome · femminile, nitida'],
+  ['Achernar', 'Achernar · femminile, dolce'], ['Vindemiatrix', 'Vindemiatrix · femminile, gentile'], ['Sulafat', 'Sulafat · femminile, calda'],
+  ['Pulcherrima', 'Pulcherrima · diretta'], ['Algieba', 'Algieba · morbida'], ['Alnilam', 'Alnilam · decisa'], ['Schedar', 'Schedar · equilibrata'],
+  ['Rasalgethi', 'Rasalgethi · informativa'], ['Sadaltager', 'Sadaltager · competente']
+];
+// l'emozione della frase, detta a parole alla voce
+const GM_STYLE = { felice: 'cheerfully', divertito: 'amused, almost laughing', entusiasta: 'with excitement and energy', stupito: 'amazed', sorpreso: 'surprised',
+  innamorato: 'tenderly', commosso: 'moved, with emotion in the voice', orgoglioso: 'proudly', malizioso: 'mischievously', sollevato: 'relieved', sarcastico: 'sarcastically',
+  serio: 'seriously', empatico: 'warmly and kindly', perplesso: 'puzzled', curioso: 'curiously', pensieroso: 'thoughtfully', concentrato: 'focused', confuso: 'confused',
+  scettico: 'skeptically', annoiato: 'bored', assonnato: 'sleepily, yawning', deluso: 'disappointed', triste: 'sadly', imbarazzato: 'embarrassed, hesitant',
+  preoccupato: 'worried', stordito: 'dazed', spaventato: 'scared', infastidito: 'annoyed', arrabbiato: 'angrily', furioso: 'furiously', disgustato: 'disgusted',
+  euforico: 'euphorically', sereno: 'calmly', nostalgico: 'nostalgically', determinato: 'with determination', sognante: 'dreamily', sospettoso: 'suspiciously' };
+const gmHeaders = () => ({ 'x-goog-api-key': gemKey(), 'content-type': 'application/json' });
+// il modello migliore tra quelli che ci sono: Flash (gratis) prima di Pro, versione più alta, stabile prima di preview
+function gmBest(list) {
+  const score = (n) => { const v = +(/gemini-(\d+(?:\.\d+)?)/.exec(n)?.[1] || 0); return v * 10 + (/flash/.test(n) ? 5 : 0) - (/pro/.test(n) ? 20 : 0) - (/lite/.test(n) ? 2 : 0) - (/preview|exp/.test(n) ? 1 : 0); };
+  return [...(list || [])].sort((a, b) => score(b) - score(a))[0] || '';
+}
+async function gmLoadModels(quiet) {
+  try {
+    const list = []; let tok = '';
+    for (let page = 0; page < 4; page++) {
+      const r = await apiFetch(`${GEM_BASE}/models?pageSize=200${tok ? '&pageToken=' + encodeURIComponent(tok) : ''}`, { headers: gmHeaders(), signal: AbortSignal.timeout?.(8000) });
+      if (!r.ok) throw new Error(r.status === 400 || r.status === 401 || r.status === 403 ? 'chiave non valida' : 'errore ' + r.status);
+      const d = await r.json();
+      for (const m of d.models || []) if (/tts/i.test(m.name) && (m.supportedGenerationMethods || []).includes('generateContent')) list.push(String(m.name).replace(/^models\//, ''));
+      tok = d.nextPageToken || ''; if (!tok) break;
+    }
+    gm.models = { t: Date.now(), list }; gm.pick = ''; store.set('kairos.gmModels', gm.models);
+    dbg('tts', 'modelli Gemini TTS disponibili', list);
+    fillGmModels();
+    return list;
+  } catch (err) { if (!quiet) throw err; warn('tts', 'non riesco a leggere i modelli Gemini TTS', err.message); return null; }
+}
+async function gmModel() {
+  if (S.gmModel && S.gmModel !== 'auto') return S.gmModel;
+  if (gm.pick) return gm.pick;
+  if (!gm.models?.list?.length || Date.now() - gm.models.t > 3 * 864e5) await gmLoadModels(true);
+  gm.pick = gmBest(gm.models?.list) || GM_FALLBACK;
+  return gm.pick;
+}
+// "quota esaurita": niente voce Gemini per il tempo che dice Google (se non lo dice, un minuto; un'ora se è la quota del giorno)
+function gmCooldown(msg, d) {
+  const delay = (d?.error?.details || []).map(x => x.retryDelay).find(Boolean);
+  let ms = delay ? parseFloat(delay) * 1000 : 60000;
+  if (/per ?day|perday|daily/i.test(msg + JSON.stringify(d || {}))) ms = Math.max(ms, 3600000);
+  gm.coolUntil = Date.now() + clamp(ms || 60000, 15000, 6 * 3600000);
+  warn('tts', 'Gemini: quota esaurita, uso la voce del dispositivo', { per_secondi: Math.round((gm.coolUntil - Date.now()) / 1000) });
+}
+function gmPrompt(text, emo, i, loud, plain) {
+  if (plain) return text;
+  const st = loud ? 'shouting angrily' : S.gmExpr && (i ?? .7) >= .3 ? GM_STYLE[emo] || '' : '';
+  return `Say in Italian${st ? ', ' + st : ''}: ${text}`;
+}
+function geminiJob(text, emo, i, gen, loud) {
+  const job = { sr: GM_SR, chunks: [], raw: [], tl: estTimeline(text, 1), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
+  let readyRes; job.ready = new Promise(r => readyRes = r);
+  const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
+  job.finished = (async () => {
+    const t0 = performance.now();
+    let cache = null, timer = 0, model = '';
+    const ctrl = new AbortController();
+    const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
+    try {
+      model = await gmModel();
+      const st = loud ? 'loud' : S.gmExpr ? GM_STYLE[emo] || '-' : '-';
+      const key = `https://kairos-tts.local/gm1/${model}/${S.gmVoice}/${fnv(st)}/${fnv(text)}-${text.length}`;
+      if (S.gmCache && 'caches' in window) {
+        try {
+          cache = await caches.open('kairos-tts');
+          const hit = await cache.match(key);
+          if (hit) {
+            const d = await hit.json();
+            pushPcm(job, new Uint8Array(b64buf(d.pcm)));
+            job.tl.length = 0; job.tl.push(...d.tl); job.est = false;
+            dbg('tts', 'Gemini dalla cache (0 richieste)', text.slice(0, 40)); bump('gemini', 'voce dalla cache');
+            return;
+          }
+        } catch {}
+      }
+      const take = (j) => {
+        if (j?.error) { const e = new Error(`Gemini ${j.error.code || ''}: ${j.error.message || 'errore'}`); e.data = j; e.status = j.error.code; throw e; }
+        const had = job.chunks.length;
+        for (const c of j?.candidates || []) for (const p of c.content?.parts || []) {
+          const d = p.inlineData || p.inline_data;
+          if (d?.data) { const r = /rate=(\d+)/.exec(d.mimeType || d.mime_type || ''); if (r && !had && !job.chunks.length) job.sr = +r[1]; pushPcm(job, new Uint8Array(b64buf(d.data))); }
+        }
+        if (!had && job.chunks.length) dbg('tts', `Gemini: primo audio dopo ${Math.round(performance.now() - t0)} ms`, text.slice(0, 40));
+        notify();
+      };
+      // a volte il modello "risponde" invece di leggere: si riprova una volta con il testo nudo
+      for (let attempt = 0; attempt < 2 && !job.chunks.length; attempt++) {
+        const body = { contents: [{ role: 'user', parts: [{ text: gmPrompt(text, emo, i, loud, attempt > 0) }] }],
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gmVoice } } } } };
+        const stream = !gm.noStream;
+        guard(20000);
+        const res = await apiFetch(`${GEM_BASE}/models/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`,
+          { method: 'POST', headers: gmHeaders(), body: JSON.stringify(body), signal: ctrl.signal });
+        if (!res.ok) {
+          let d = null; try { d = await res.json(); } catch {}
+          const msg = d?.error?.message || res.statusText;
+          if (res.status === 429) { gmCooldown(msg, d); throw new Error(`Gemini: quota gratuita esaurita per ora (${String(msg).slice(0, 80)})`); }
+          // streaming non accettato da questo modello: da qui in poi una richiesta normale
+          if (stream && (res.status === 400 || res.status === 404) && !/api key|voice|not found for api version/i.test(msg)) { gm.noStream = true; attempt--; dbg('tts', 'Gemini: niente streaming per questo modello', msg); continue; }
+          if (res.status === 404 && S.gmModel === 'auto') { gm.pick = ''; gm.models = null; store.set('kairos.gmModels', null); }
+          throw new Error(`Gemini ${res.status}: ${msg}`);
+        }
+        if (stream) {
+          const reader = res.body.getReader(), dec = new TextDecoder();
+          let buf = '';
+          for (;;) {
+            if (gen !== speakGen) { ctrl.abort(); return; }
+            const { value, done } = await reader.read();
+            if (done) break;
+            guard(15000);
+            buf += dec.decode(value, { stream: true });
+            let k; while ((k = buf.indexOf('\n')) >= 0) { const line = buf.slice(0, k).trim(); buf = buf.slice(k + 1); if (line.startsWith('data:')) take(parseJ(line.slice(5).trim())); }
+          }
+          if (buf.trim().startsWith('data:')) take(parseJ(buf.trim().slice(5).trim()));
+        } else {
+          const d = await res.json();
+          if (gen !== speakGen) return;
+          take(d);
+        }
+        if (!job.chunks.length) dbg('tts', 'Gemini non ha mandato audio' + (attempt ? '' : ': riprovo con il testo nudo'));
+      }
+      if (!job.chunks.length) throw new Error('Gemini non ha mandato audio');
+      if (job.est && job.tl.length) { const o = job.onset || 0, f = Math.max(.1, job.dur - o) / Math.max(.1, job.tl[job.tl.length - 1].e - o); for (const x of job.tl) { x.s = o + (x.s - o) * f; x.e = o + (x.e - o) * f; } }
+      job.est = false;
+      addUsage(text.length, 'gemini'); bump('gemini', 'frasi voce'); bump('gemini', 'caratteri voce', text.length);
+      dbg('tts', `Gemini: audio completo in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s)`, { modello: model, voce: S.gmVoice });
+      if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), tl: job.tl }), { headers: { 'content-type': 'application/json' } })); } catch {} }
+    } catch (err) {
+      if (!job.chunks.length) job.err = err.name === 'AbortError' && gen === speakGen ? new Error('Gemini non risponde') : err;
+      if (job.err && gen === speakGen) usageErr('gemini', job.err.message);
+      else if (job.chunks.length) warn('tts', 'stream Gemini interrotto a metà', err.message);
+    } finally { clearTimeout(timer); job.done = true; notify(); }
+  })();
+  return job;
+}
+function updateGmInfo() {
+  const out = $('gmOut'); if (!out) return;
+  out.className = 'hint';
+  const model = S.gmModel !== 'auto' ? S.gmModel : gm.pick || gmBest(gm.models?.list) || GM_FALLBACK;
+  out.textContent = `Oggi: ${usedToday('gemini')} caratteri` + (S.gmCap ? ` su ${S.gmCap}` : '') + ` · modello ${model}.` +
+    (Date.now() < gm.coolUntil ? ` Quota gratuita esaurita: voce del dispositivo per altri ${Math.ceil((gm.coolUntil - Date.now()) / 60000)} min.` : '') +
+    ' Se la quota finisce o Gemini non risponde, Kairos usa la voce del dispositivo e poi riprova da solo.';
+}
+function fillGmPick() {
+  const sel = $('sGmVoice'); if (!sel) return;
+  sel.innerHTML = GM_VOICES.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('');
+  sel.value = S.gmVoice;
+}
+function fillGmModels() {
+  const sel = $('sGmModel'); if (!sel) return;
+  const list = [...new Set([...(gm.models?.list || []), ...(S.gmModel !== 'auto' ? [S.gmModel] : [])])];
+  sel.innerHTML = '<option value="auto">Automatico (il migliore gratuito)</option>' + list.map(m => `<option value="${esc(m)}">${esc(m)}</option>`).join('');
+  sel.value = S.gmModel || 'auto';
 }

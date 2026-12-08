@@ -45,7 +45,9 @@ const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
-  webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap') };
+  webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap'),
+  gmKey: $('sGmKey'), gmVoice: $('sGmVoice'), gmModel: $('sGmModel'), gmExpr: $('sGmExpr'), gmCache: $('sGmCache'), gmCap: $('sGmCap') };
+fillGmPick(); fillGmModels();   // i menu vanno riempiti prima che fillForm scriva il valore scelto
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
 for (const k in f) if (!f[k]) { warn('impostazioni', 'campo mancante', k); delete f[k]; }
 $('sPreset').innerHTML = Object.entries(PRESETS).map(([k, p]) => `<option value="${k}">${esc(p.label)}</option>`).join('');
@@ -59,13 +61,14 @@ function fillForm() {
   $('keyHint').innerHTML = P.keyUrl ? `Non hai una chiave? <a href="${P.keyUrl}" target="_blank" rel="noopener">Creala qui</a>. Ogni fornitore ricorda la sua.` : (P.key ? '' : 'Questo fornitore di solito non richiede una chiave.');
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
   renderModels();
-  $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; $('brBox').hidden = !!CLOUD[S.engine];
-  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); gcalInfo(); spInfo(); contactsInfo();
+  $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; if ($('gmBox')) $('gmBox').hidden = S.engine !== 'gemini'; $('brBox').hidden = !!CLOUD[S.engine];
+  fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); fillGmPick(); fillGmModels(); updateGmInfo(); gcalInfo(); spInfo(); contactsInfo();
   // chiavi fornite dal server: i campi lo dicono (e restano vuoti: la chiave non arriva mai qui)
   const srv = '(dal server delle chiavi)';
   f.key.placeholder = proxyHas(svcOf(llmBase())) ? srv : (PRESETS[S.preset].ph || '');
   f.caKey.placeholder = proxyHas('cartesia') ? srv : 'sk_car_…';
   f.elKey.placeholder = proxyHas('elevenlabs') ? srv : 'sk_…';
+  if (f.gmKey) f.gmKey.placeholder = gemKey() && !S.gmKey ? '(la stessa del cervello Gemini)' : proxyHas('gemini') ? srv : 'AIza…';
   f.auddKey.placeholder = proxyHas('audd') ? srv : 'api_token';
   const po = $('proxyOut');
   if (!proxyBase()) { po.className = 'hint'; po.textContent = 'Nessun server: ognuno usa le chiavi che inserisce qui.'; }
@@ -134,7 +137,8 @@ for (const k in f) {
     if ((k === 'name' || k === 'userName') && !(e instanceof InputEvent && e.inputType)) { n.value = S[k] || ''; dbg('nome', 'riempimento automatico del browser ignorato', k); return; }
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
-    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl') S[k] = String(S[k]).trim();
+    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl' || k === 'gmKey') S[k] = String(S[k]).trim();
+    if (k === 'gmKey' || k === 'gmModel') { gm.pick = ''; gm.coolUntil = 0; gm.noStream = false; }
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
     if (k === 'motion') { if (S.motion) { mot.asked = false; startMotion(true); } else stopMotion(); }
@@ -154,6 +158,7 @@ for (const k in f) {
     if (k === 'engine' && S.engine === 'cartesia' && hasKey('cartesia') && !caVoices.length) loadCaVoices(true);
     if (k === 'proxyUrl' || k === 'proxyPass') { clearTimeout(proxyTimer); proxyTimer = setTimeout(() => loadProxy().then(() => { fillForm(); preconnect(); }), 600); }
     if (k === 'caModel') caPlain = false;
+    if (k === 'engine' && S.engine === 'gemini' && (gemKey() || proxyHas('gemini')) && !gm.models?.list?.length) gmLoadModels(true);
   });
 }
 /* resoconto dei consumi (Impostazioni → Consumi e voce) */
@@ -177,7 +182,7 @@ async function renderUsage(remote) {
   for (const k of svcs) {
     const d = usage.today[k] || {}, t = usage.tot[k] || {};
     const fields = [...new Set([...Object.keys(t), ...Object.keys(d)])];
-    const active = (k === S.preset ? ' ← cervello in uso (' + S.model + ')' : '') + (k === 'cartesia' && S.engine === 'cartesia' ? ' ← voce in uso' : '') + (k === 'elevenlabs' && S.engine === 'eleven' ? ' ← voce in uso' : '');
+    const active = (k === S.preset ? ' ← cervello in uso (' + S.model + ')' : '') + (k === 'cartesia' && S.engine === 'cartesia' ? ' ← voce in uso' : '') + (k === 'elevenlabs' && S.engine === 'eleven' ? ' ← voce in uso' : '') + (k === 'gemini' && S.engine === 'gemini' ? ' ← voce in uso' : '');
     L.push(`■ ${SVC_NAME[k] || k}${active}`);
     if (!fields.length) L.push('  nessun utilizzo registrato');
     for (const fl of fields) L.push(`  ${fl}: oggi ${fmtN(d[fl])} · totale ${fmtN(t[fl])}`);
@@ -284,7 +289,35 @@ async function caDiagnose() {
   dbg('tts', 'controllo Cartesia', L.join(' | '));
   return true;
 }
-$('btnCaTest').addEventListener('click', () => caDiagnose());   // controlla tutto e fa sentire una frase: se qualcosa non va dice cosa
+$('btnCaTest').addEventListener('click', () => caDiagnose());
+// Gemini: mostra la chiave, aggiorna i modelli, prova la voce dicendo cosa non va
+$('btnShowGmKey')?.addEventListener('click', () => { const sh = f.gmKey.type === 'password'; f.gmKey.type = sh ? 'text' : 'password'; $('btnShowGmKey').textContent = sh ? 'Nascondi' : 'Mostra'; });
+$('btnGmModels')?.addEventListener('click', async () => {
+  const out = $('gmOut'); out.className = 'hint'; out.textContent = 'Chiedo a Google i modelli TTS…';
+  try { const l = await gmLoadModels(false); out.className = l.length ? 'hint ok' : 'hint bad'; out.textContent = l.length ? `Modelli TTS disponibili: ${l.join(', ')}.` : 'Nessun modello TTS per questa chiave: userò ' + GM_FALLBACK + '.'; }
+  catch (err) { out.className = 'hint bad'; out.textContent = 'Non riesco a leggere i modelli: ' + err.message + '.'; }
+});
+$('btnGmTest')?.addEventListener('click', async () => {
+  ensureAudio();
+  const out = $('gmOut'), L = [], show = (cls) => { out.className = 'hint ' + cls; out.textContent = L.join('\n'); };
+  if (!S.tts) { L.push('✗ La voce è spenta: attiva "Parla ad alta voce".'); return show('bad'); }
+  if (S.gmKey) L.push(`✓ Chiave Gemini inserita (…${S.gmKey.slice(-4)})`);
+  else if (gemKey()) L.push('✓ Uso la chiave del cervello Gemini');
+  else if (proxyHas('gemini')) L.push('✓ Chiave Gemini dal server delle chiavi');
+  else { L.push('✗ Manca la chiave Gemini: creala gratis su aistudio.google.com/apikey e incollala qui.'); return show('bad'); }
+  L.push('Controllo il modello e faccio una prova…'); show('');
+  gm.coolUntil = 0; gm.noStream = false;
+  const list = await gmLoadModels(true);
+  L.pop();
+  L.push(list ? `✓ Modelli TTS trovati: ${list.length ? list.join(', ') : 'nessuno nell\'elenco (provo ' + GM_FALLBACK + ')'}` : '• Elenco dei modelli non disponibile: provo ' + GM_FALLBACK);
+  const job = geminiJob('Ciao! Questa è la mia nuova voce, gratis con Gemini.', 'felice', .8, speakGen);
+  const r = await job.ready;
+  if (r.err) { L.push('✗ La sintesi non è riuscita: ' + String(r.err.message || r.err).slice(0, 220) + (/quota/i.test(r.err.message) ? ' → aspetta un minuto e riprova' : /40[013]/.test(r.err.message) ? ' → chiave non valida o non abilitata' : '')); return show('bad'); }
+  await playStream(r, speakGen);
+  L.push(`✓ Sintesi riuscita con ${await gmModel()}: dovresti aver sentito la voce ${S.gmVoice}.`);
+  if (S.engine !== 'gemini') L.push('→ Ora scegli "Google Gemini" come motore vocale.');
+  show(S.engine === 'gemini' ? 'ok' : 'bad');
+});   // controlla tutto e fa sentire una frase: se qualcosa non va dice cosa
 
 /* ---------- modelli: menu, ricerca, aggiornamento ---------- */
 function modelKey() { return `kairos.models.${S.preset}.${fnv(baseUrl() + '|' + S.kind + '|' + (S.key || '').slice(-6))}`; }
