@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '68', APP_DATE = '9 dicembre 2026', APP_NEWS = 'app Android (APK) al posto della PWA: microfono e fotocamera con i permessi dell\'app, riconoscimento vocale e voce di Android. Novità precedente: voce Google Gemini: legge solo la frase, così com\'è, senza più pronunciare l\'emozione da usare. Novità precedente: dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
+const APP_VERSION = '69', APP_DATE = '9 dicembre 2026', APP_NEWS = 'voce predefinita: quella del dispositivo, gratis (le voci cloud si scelgono in Impostazioni → Voce). Novità precedente: app Android (APK) al posto della PWA: microfono e fotocamera con i permessi dell\'app, riconoscimento vocale e voce di Android. Novità precedente: voce Google Gemini: legge solo la frase, così com\'è, senza più pronunciare l\'emozione da usare. Novità precedente: dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
 
 /* ---------- storage ---------- */
 const store = {
@@ -67,6 +67,9 @@ if (S.persona === DEFAULT_PERSONA) S.persona = '';
 // alla voce del dispositivo. Chi non l'aveva cambiato passa al nuovo predefinito
 const save = () => store.set('kairos.settings', S);
 if (S.caCap == 3000 && !store.get('kairos.caCapMig')) { S.caCap = DEFAULTS.caCap; save(); }
+// voce predefinita: quella del dispositivo (gratis). Una volta sola ci torna anche chi aveva una voce cloud
+// (spesso impostata in automatico dal server delle chiavi); poi resta quella che sceglie l'utente
+if (!store.get('kairos.engineReset')) { S.engine = 'browser'; store.set('kairos.engineReset', 1); save(); }
 store.set('kairos.caCapMig', 1);
 // migrazione: nella v43 il richiamo dell'attenzione era acceso di default e finiva salvato nelle impostazioni: si spegne una volta
 if (!store.get('kairos.nudgeMig')) { if (S.nudge) { S.nudge = false; save(); } store.set('kairos.nudgeMig', 1); }
@@ -111,12 +114,13 @@ async function loadProxy() {
     if (!r.ok) throw new Error(d.error || 'errore ' + r.status);
     proxy.base = base; proxy.services = new Set(d.services || []); proxy.link = !!d.link;
     // impostazioni predefinite del server: valgono solo per quello che l'utente non ha mai scelto
+    // (non il motore della voce: si parte sempre con la voce del dispositivo, gratis)
     const mine = store.get('kairos.settings', {}), def = d.defaults || {};
     const fresh = (k) => k in DEFAULTS && !(k in mine) && def[k] !== '' && def[k] != null;
     let changed = false;
     if (fresh('preset') && PRESETS[def.preset] && def.preset !== S.preset) { switchPreset(def.preset); changed = true; }
     if (fresh('model')) { S.model = def.model; syncActive(); changed = true; }
-    for (const k of Object.keys(def)) if (k !== 'preset' && k !== 'model' && !/key|pass/i.test(k) && fresh(k)) { S[k] = def[k]; changed = true; }
+    for (const k of Object.keys(def)) if (k !== 'preset' && k !== 'model' && k !== 'engine' && !/key|pass/i.test(k) && fresh(k)) { S[k] = def[k]; changed = true; }
     if (changed) save();
     dbg('server', 'chiavi disponibili sul server', [...proxy.services]);
   } catch (err) { proxy.err = err.message || String(err); usageErr('server delle chiavi', proxy.err); warn('server', 'server delle chiavi non raggiungibile', proxy.err); }
