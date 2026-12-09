@@ -77,6 +77,9 @@ public class KairosBridge {
     @JavascriptInterface
     public String appVersion() { return act.appVersion(); }
 
+    @JavascriptInterface
+    public int versionCode() { return act.versionCode(); }
+
     // ---------- riconoscimento vocale ----------
     /* Il riconoscimento vocale di Android cambia molto da telefono a telefono: il servizio predefinito a volte
        non è quello di Google (Samsung, Xiaomi…), a volte non ha la lingua, a volte cade. Si provano in ordine:
@@ -542,6 +545,64 @@ public class KairosBridge {
         } catch (Exception ignored) {}
         act.toast("Apri l'app File e vai in Download › " + FOLDER + ".");
         return "none";
+    }
+
+    /* ---------- aggiornamento dell'app ----------
+       Scarica la nuova APK (DownloadManager, nella cartella privata dell'app: niente permessi) e apre
+       l'installazione di Android. Avanzamento e esito tornano alla pagina come "updprogress" / "upderror" / "updready". */
+    private long updId = -1;
+
+    @JavascriptInterface
+    public boolean updating() { return updId >= 0; }
+
+    @JavascriptInterface
+    public void installUpdate(String url) {
+        ui.post(() -> {
+            if (updId >= 0) { act.toast("Sto già scaricando l'aggiornamento…"); return; }
+            try {
+                android.app.DownloadManager dm = (android.app.DownloadManager) act.getSystemService(android.content.Context.DOWNLOAD_SERVICE);
+                File old = new File(act.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "kairos-update.apk");
+                if (old.exists()) old.delete();
+                android.app.DownloadManager.Request r = new android.app.DownloadManager.Request(Uri.parse(url))
+                        .setTitle("Aggiornamento di Kairos")
+                        .setMimeType("application/vnd.android.package-archive")
+                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE)
+                        .setDestinationInExternalFilesDir(act, Environment.DIRECTORY_DOWNLOADS, "kairos-update.apk");
+                updId = dm.enqueue(r);
+                emit("updprogress", obj("pct", 0));
+                ui.postDelayed(() -> watchUpdate(dm), 500);
+            } catch (Exception e) {
+                updId = -1;
+                emit("upderror", obj("err", String.valueOf(e.getMessage())));
+            }
+        });
+    }
+
+    private void watchUpdate(android.app.DownloadManager dm) {
+        if (updId < 0) return;
+        int status = -1; long got = 0, tot = -1;
+        try (android.database.Cursor c = dm.query(new android.app.DownloadManager.Query().setFilterById(updId))) {
+            if (c != null && c.moveToFirst()) {
+                status = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS));
+                got = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                tot = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+            }
+        } catch (Exception ignored) {}
+        if (status == android.app.DownloadManager.STATUS_SUCCESSFUL) {
+            Uri u = dm.getUriForDownloadedFile(updId);
+            updId = -1;
+            if (u == null) { emit("upderror", obj("err", "file scaricato non trovato")); return; }
+            emit("updready", obj());
+            act.installApk(u);
+            return;
+        }
+        if (status == android.app.DownloadManager.STATUS_FAILED || status == -1) {
+            updId = -1;
+            emit("upderror", obj("err", status == -1 ? "download annullato" : "download non riuscito"));
+            return;
+        }
+        if (tot > 0) emit("updprogress", obj("pct", (int) (got * 100 / tot)));
+        ui.postDelayed(() -> watchUpdate(dm), 700);
     }
 
     // ---------- ciclo di vita ----------
