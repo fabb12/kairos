@@ -159,7 +159,8 @@ function elevenJob(text, emo, i, gen) {
         method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal
       });
       if (!res.ok) {
-        let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : msg); } catch {}
+        let msg = res.statusText; try { const d = await res.json(); msg = d?.detail?.message || d?.detail?.status || (typeof d?.detail === 'string' ? d.detail : d?.error || msg); } catch {}
+        quotaCheck('eleven', res.status, msg);
         throw new Error(`ElevenLabs ${res.status}: ${msg}`);
       }
       const reader = res.body.getReader(), dec = new TextDecoder();
@@ -371,6 +372,7 @@ function cartesiaJob(text, emo, i, gen, loud) {
       }
       if (!res.ok) {
         let msg = res.statusText; try { const d = await res.json(); msg = d?.message || d?.error || d?.detail || msg; } catch {}
+        quotaCheck('cartesia', res.status, typeof msg === 'string' ? msg : JSON.stringify(msg));
         throw new Error(`Cartesia ${res.status}: ${typeof msg === 'string' ? msg : JSON.stringify(msg)}`);
       }
       const reader = res.body.getReader(), dec = new TextDecoder();
@@ -378,7 +380,7 @@ function cartesiaJob(text, emo, i, gen, loud) {
       const handle = (line) => {
         if (!line.startsWith('data:')) return;
         const j = parseJ(line.slice(5).trim()); if (!j) return;
-        if (j.type === 'error' || (j.error && !j.data)) throw new Error('Cartesia: ' + (j.error || j.message || 'errore'));
+        if (j.type === 'error' || (j.error && !j.data)) { quotaCheck('cartesia', 0, j.error || j.message); throw new Error('Cartesia: ' + (j.error || j.message || 'errore')); }
         const had = job.chunks.length;
         if (typeof j.data === 'string' && j.data && (!j.type || j.type === 'chunk')) pushPcm(job, new Uint8Array(b64buf(j.data)));
         if (j.word_timestamps) addWords(job, j.word_timestamps);
@@ -559,10 +561,11 @@ function geminiJob(text, emo, i, gen, loud) {
         if (!res.ok) {
           let d = null; try { d = await res.json(); } catch {}
           const msg = d?.error?.message || res.statusText;
-          if (res.status === 429) { gmCooldown(msg, d); throw new Error(`Gemini: quota gratuita esaurita per ora (${String(msg).slice(0, 80)})`); }
+          if (res.status === 429) { gmCooldown(msg, d); voiceQuota.gemini = gm.coolUntil; store.set('kairos.voiceQuota', voiceQuota); throw new Error(`Gemini: quota gratuita esaurita per ora (${String(msg).slice(0, 80)})`); }
           // streaming non accettato da questo modello: da qui in poi una richiesta normale
           if (stream && (res.status === 400 || res.status === 404) && !/api key|voice|not found for api version/i.test(msg)) { gm.noStream = true; attempt--; dbg('tts', 'Gemini: niente streaming per questo modello', msg); continue; }
           if (res.status === 404 && S.gmModel === 'auto') { gm.pick = ''; gm.models = null; store.set('kairos.gmModels', null); }
+          quotaCheck('gemini', res.status, msg);
           throw new Error(`Gemini ${res.status}: ${msg}`);
         }
         if (stream) {
