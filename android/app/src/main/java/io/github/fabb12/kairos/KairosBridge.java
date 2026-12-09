@@ -443,32 +443,105 @@ public class KairosBridge {
     @JavascriptInterface
     public void openUrl(String url) { ui.post(() -> act.openExternal(Uri.parse(url))); }
 
-    /** Salva un file creato dalla pagina (es. un documento Word) nella cartella Download/Kairos. */
+    /* ---------- file salvati da Kairos: cartella Download/Kairos ----------
+       Il salvataggio risponde alla pagina con l'evento "filesaved" (nome vero, che Android può cambiare se esiste già,
+       indirizzo per aprirlo e percorso da mostrare). La pagina poi può aprire il file o la cartella. */
+    static final String FOLDER = "Kairos";
+
     @JavascriptInterface
-    public boolean saveFile(String name, String mime, String b64) {
+    public void saveFile(int id, String name, String mime, String b64) {
+        String m = mime == null || mime.isEmpty() ? "application/octet-stream" : mime.replaceAll(";.*$", "");
+        String safe = name == null || name.trim().isEmpty() ? "kairos-file" : name.trim().replaceAll("[\\\\/:*?\"<>|]", "_");
+        byte[] data;
+        try { data = Base64.decode(b64, Base64.DEFAULT); }
+        catch (Exception e) { emit("filesaved", obj("id", id, "ok", false, "err", "file non valido")); return; }
+        if (Build.VERSION.SDK_INT >= 29) { new Thread(() -> saveQ(id, safe, m, data)).start(); return; }
+        // Android 9 e precedenti: per scrivere in Download serve il permesso
+        ui.post(() -> act.withPerm(android.Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                () -> new Thread(() -> saveLegacy(id, safe, m, data)).start(),
+                () -> emit("filesaved", obj("id", id, "ok", false, "err", "permesso per salvare i file negato"))));
+    }
+
+    private void saveQ(int id, String name, String mime, byte[] data) {
         try {
-            byte[] data = Base64.decode(b64, Base64.DEFAULT);
-            String safe = name == null || name.isEmpty() ? "kairos-file" : name.replaceAll("[\\\\/:*?\"<>|]", "_");
-            if (Build.VERSION.SDK_INT >= 29) {
-                ContentValues v = new ContentValues();
-                v.put(MediaStore.MediaColumns.DISPLAY_NAME, safe);
-                v.put(MediaStore.MediaColumns.MIME_TYPE, mime == null || mime.isEmpty() ? "application/octet-stream" : mime);
-                v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Kairos");
-                Uri u = act.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
-                if (u == null) throw new Exception("insert");
-                try (OutputStream o = act.getContentResolver().openOutputStream(u)) { o.write(data); }
-                act.toast("Salvato in Download/Kairos: " + safe);
-            } else {
-                File dir = act.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-                File f = new File(dir, safe);
-                try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
-                act.toast("Salvato in " + f.getAbsolutePath());
+            ContentValues v = new ContentValues();
+            v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+            v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            v.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+            v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            android.content.ContentResolver cr = act.getContentResolver();
+            Uri u = cr.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v);
+            if (u == null) throw new Exception("Android non ha creato il file");
+            try (OutputStream o = cr.openOutputStream(u)) { if (o == null) throw new Exception("file non scrivibile"); o.write(data); }
+            ContentValues done = new ContentValues(); done.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            cr.update(u, done, null, null);
+            String real = name;   // se esiste già un file con lo stesso nome Android aggiunge " (1)"
+            try (android.database.Cursor c = cr.query(u, new String[]{MediaStore.MediaColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst() && c.getString(0) != null) real = c.getString(0);
             }
-            return true;
+            lastUri = u; lastMime = mime;
+            emit("filesaved", obj("id", id, "ok", true, "name", real, "uri", u.toString(), "mime", mime, "path", "Download/" + FOLDER + "/" + real));
         } catch (Exception e) {
-            act.toast("Non riesco a salvare il file.");
-            return false;
+            emit("filesaved", obj("id", id, "ok", false, "err", String.valueOf(e.getMessage())));
         }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void saveLegacy(int id, String name, String mime, byte[] data) {
+        try {
+            File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), FOLDER);
+            if (!dir.isDirectory() && !dir.mkdirs()) throw new Exception("cartella non creata");
+            File f = new File(dir, name);
+            String stem = name.replaceAll("\\.[^.]*$", ""), ext = name.length() > stem.length() ? name.substring(stem.length()) : "";
+            for (int k = 1; f.exists() && k < 100; k++) f = new File(dir, stem + " (" + k + ")" + ext);
+            try (FileOutputStream o = new FileOutputStream(f)) { o.write(data); }
+            final File saved = f;
+            android.media.MediaScannerConnection.scanFile(act, new String[]{f.getAbsolutePath()}, new String[]{mime}, (p, u) -> {
+                lastUri = u; lastMime = mime;
+                emit("filesaved", obj("id", id, "ok", true, "name", saved.getName(), "uri", u == null ? "" : u.toString(), "mime", mime,
+                        "path", "Download/" + FOLDER + "/" + saved.getName()));
+            });
+        } catch (Exception e) {
+            emit("filesaved", obj("id", id, "ok", false, "err", String.valueOf(e.getMessage())));
+        }
+    }
+
+    private Uri lastUri;
+    private String lastMime;
+
+    /** Apre un file salvato con l'app giusta (lettore PDF, Word…). Senza indirizzo apre l'ultimo salvato. */
+    @JavascriptInterface
+    public boolean openFile(String uri, String mime) {
+        Uri u = uri == null || uri.isEmpty() ? lastUri : Uri.parse(uri);
+        String m = mime == null || mime.isEmpty() ? lastMime : mime;
+        if (u == null) { act.toast("Non trovo il file da aprire."); return false; }
+        Intent i = new Intent(Intent.ACTION_VIEW);
+        i.setDataAndType(u, m == null || m.isEmpty() ? "*/*" : m);
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try { act.startActivity(Intent.createChooser(i, "Apri con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
+        catch (Exception e) { act.toast("Nessuna app per aprire questo file."); return false; }
+    }
+
+    /** Apre la cartella Download/Kairos nel gestore file; se il telefono non lo permette, l'elenco dei download. */
+    @JavascriptInterface
+    public String openFolder() {
+        // 1) gestore file di sistema, direttamente sulla cartella
+        try {
+            Uri dir = android.provider.DocumentsContract.buildDocumentUri("com.android.externalstorage.documents",
+                    "primary:" + Environment.DIRECTORY_DOWNLOADS + "/" + FOLDER);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(dir, "vnd.android.document/directory");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            act.startActivity(i);
+            return "folder";
+        } catch (Exception ignored) {}
+        // 2) app dei download
+        try {
+            act.startActivity(new Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "downloads";
+        } catch (Exception ignored) {}
+        act.toast("Apri l'app File e vai in Download › " + FOLDER + ".");
+        return "none";
     }
 
     // ---------- ciclo di vita ----------

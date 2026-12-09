@@ -61,3 +61,18 @@ body.fs .dlg-chip{top:calc(env(safe-area-inset-top,0px) + 12px)}
 .drops{position:fixed;inset:0;pointer-events:none;z-index:40;overflow:hidden}
 .drop{position:absolute;left:0;top:0;width:52px;height:52px;padding:0;border:0;background:none;font-size:34px;line-height:52px;text-align:center;
   pointer-events:auto;cursor:pointer;filter:drop-shadow(0 3px 4px rgba(0,0,0,.5));will-change:transform;-webkit-tap-highlight-color:transparent}
+
+/* cartella dei file salvati (web app): "dove l'hai salvato?" */
+.folder-view{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);opacity:0;pointer-events:none;z-index:32;width:min(460px,92vw);max-height:72vh;
+  display:flex;flex-direction:column;gap:8px;padding:12px 14px;border-radius:16px;background:var(--panel);border:1px solid var(--line);
+  box-shadow:0 0 28px rgba(79,240,255,.28);transition:.25s;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);color:var(--ink)}
+.folder-view.show{opacity:1;transform:translate(-50%,-50%);pointer-events:auto}
+.folder-view .fv-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:15px}
+.folder-view .fv-head button{font:inherit;padding:6px 10px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--muted);cursor:pointer}
+.folder-view ul{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
+.folder-view li{display:flex;justify-content:space-between;gap:10px;padding:8px 10px;border-radius:10px;cursor:pointer;font-size:14px}
+.folder-view li span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.folder-view li small{color:var(--muted);white-space:nowrap}
+.folder-view li:hover{background:rgba(255,255,255,.06)}
+.folder-view li.hit{background:rgba(79,240,255,.16);outline:1px solid var(--glow)}
+.folder-view .hint{margin:0;font-size:12px;color:var(--muted)}

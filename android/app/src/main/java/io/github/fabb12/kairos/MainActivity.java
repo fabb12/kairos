@@ -109,10 +109,13 @@ public class MainActivity extends Activity {
     }
 
     /** Usato dal ponte vocale: chiede il microfono se manca, poi esegue (o segnala il rifiuto). */
-    void withMic(Runnable ok, Runnable denied) {
-        if (has(Manifest.permission.RECORD_AUDIO)) { ok.run(); return; }
-        afterBridgePerm = () -> { if (has(Manifest.permission.RECORD_AUDIO)) ok.run(); else denied.run(); };
-        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_BRIDGE);
+    void withMic(Runnable ok, Runnable denied) { withPerm(Manifest.permission.RECORD_AUDIO, ok, denied); }
+
+    /** Chiede un permesso se manca, poi esegue ok (o denied se rifiutato). */
+    void withPerm(String perm, Runnable ok, Runnable denied) {
+        if (has(perm)) { ok.run(); return; }
+        afterBridgePerm = () -> { if (has(perm)) ok.run(); else denied.run(); };
+        requestPermissions(new String[]{perm}, REQ_BRIDGE);
     }
 
     @Override
