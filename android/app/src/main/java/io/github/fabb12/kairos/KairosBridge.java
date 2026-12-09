@@ -10,6 +10,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.content.pm.ResolveInfo;
+import android.media.AudioManager;
 import android.provider.MediaStore;
 import android.speech.RecognitionService;
 import android.speech.RecognitionListener;
@@ -172,6 +173,7 @@ public class KairosBridge {
             private void finish() {
                 if (!mine()) return;
                 recEnded = true;
+                beepOn();
                 emit("srend", obj("id", id));
             }
 
@@ -181,6 +183,7 @@ public class KairosBridge {
 
             @Override public void onReadyForSpeech(Bundle b) {
                 if (!mine() || ready) return;
+                beepReady();
                 ready = true;
                 emit("srstart", obj("id", id, "svc", label(svc)));
             }
@@ -236,6 +239,7 @@ public class KairosBridge {
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.getPackageName());
         try {
+            beepOff();
             rec.startListening(i);
         } catch (Exception e) {
             destroyRec();
@@ -274,6 +278,7 @@ public class KairosBridge {
     private void fail(int id, String error, int code) {
         if (id != recId || recEnded) return;
         recEnded = true;
+        beepOn();
         emit("srerror", obj("id", id, "error", error, "code", code, "svc", cands == null || cands.isEmpty() ? "-" : label(cands.get(Math.max(0, cand)))));
         emit("srend", obj("id", id));
     }
@@ -313,6 +318,7 @@ public class KairosBridge {
             if (id != recId) return;
             recEnded = true;   // la pagina chiude la sessione da sé: niente più eventi
             token++;
+            beepOn();
             if (rec != null) try { rec.cancel(); } catch (Exception ignored) {}
         });
     }
@@ -323,6 +329,46 @@ public class KairosBridge {
         try { rec.destroy(); } catch (Exception ignored) {}
         rec = null;
         recCand = null;
+    }
+
+    /* Silenzio sul "bip" del riconoscimento vocale: molti telefoni suonano un segnale quando inizia (e finisce)
+       l'ascolto. Durante l'ascolto si azzerano i suoni di sistema e delle notifiche; l'audio multimediale solo per
+       l'istante in cui il riconoscimento parte (così la musica in sottofondo non resta muta). Tutto torna come
+       prima a fine ascolto, in ogni caso entro pochi secondi. */
+    private final java.util.Set<Integer> mutedByUs = new java.util.HashSet<>();
+    private final Runnable unmuteMusic = () -> setMute(false, true);
+    private final Runnable unmuteAll = () -> { setMute(false, true); setMute(false, false); };
+
+    private void setMute(boolean on, boolean music) {
+        int[] streams = music ? new int[]{AudioManager.STREAM_MUSIC} : new int[]{AudioManager.STREAM_SYSTEM, AudioManager.STREAM_NOTIFICATION};
+        AudioManager am = (AudioManager) act.getSystemService(android.content.Context.AUDIO_SERVICE);
+        if (am == null) return;
+        for (int st : streams) {
+            try {
+                if (on) {
+                    // già muto per scelta tua: non lo tocchiamo (e a fine ascolto non lo riaccendiamo)
+                    if (mutedByUs.contains(st) || am.isStreamMute(st)) continue;
+                    am.adjustStreamVolume(st, AudioManager.ADJUST_MUTE, 0);
+                    mutedByUs.add(st);
+                } else if (mutedByUs.remove(st)) {
+                    am.adjustStreamVolume(st, AudioManager.ADJUST_UNMUTE, 0);
+                }
+            } catch (Exception ignored) {}   // "Non disturbare" attivo: Android non lo permette, pazienza
+        }
+    }
+
+    private void beepOff() {
+        ui.removeCallbacks(unmuteMusic); ui.removeCallbacks(unmuteAll);
+        setMute(true, false); setMute(true, true);
+        ui.postDelayed(unmuteMusic, 1500);    // al più tardi, la musica torna dopo 1,5 s
+        ui.postDelayed(unmuteAll, 30000);     // rete di sicurezza
+    }
+
+    private void beepReady() { ui.removeCallbacks(unmuteMusic); ui.postDelayed(unmuteMusic, 350); }
+
+    private void beepOn() {
+        ui.removeCallbacks(unmuteMusic); ui.removeCallbacks(unmuteAll);
+        ui.postDelayed(unmuteAll, 600);       // il segnale di fine arriva subito dopo la chiusura
     }
 
     // ---------- voce del dispositivo ----------
@@ -428,12 +474,13 @@ public class KairosBridge {
     // ---------- ciclo di vita ----------
     void pause() {
         ui.post(() -> {
-            if (!recEnded) { recEnded = true; token++; destroyRec(); emit("srerror", obj("id", recId, "error", "aborted")); emit("srend", obj("id", recId)); }
+            unmuteAll.run(); if (!recEnded) { recEnded = true; token++; destroyRec(); emit("srerror", obj("id", recId, "error", "aborted")); emit("srend", obj("id", recId)); }
             if (tts != null) tts.stop();
         });
     }
 
     void destroy() {
+        ui.removeCallbacks(unmuteMusic); ui.removeCallbacks(unmuteAll); unmuteAll.run();
         destroyRec();
         if (tts != null) { tts.stop(); tts.shutdown(); tts = null; }
     }

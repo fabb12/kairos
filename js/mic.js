@@ -338,7 +338,11 @@ const BARGE_SENS = { alta: { abs: .012, mul: 2.2, ms: 170 }, media: { abs: .02, 
 const barge = { stream: null, src: null, an: null, timer: 0, floor: 0, t0: 0, above: 0, last: 0, lastTalk: 0, gen: 0, opening: false, buf: null };
 let bargeWait = false;   // sta aprendo il microfono del barge-in, la voce parte subito dopo
 const speakingNow = () => talking || bargeWait || (phase === 'speaking' && (busy || reacting));
-const bargeOn = () => !dlg.on && !dlg.calling && !dlg.pairing && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia;
+// nell'app Android la voce del dispositivo esce da Android, non dalla pagina: la cancellazione dell'eco non la
+// conosce, il microfono sentiva Kairos stesso e lo zittiva dopo la prima sillaba. Lì l'interruzione vocale vale
+// solo con le voci cloud (che suonano nella pagina); con la voce del dispositivo il microfono si riapre a fine frase.
+const bargeSelfEcho = () => !!window.KAIROS_APP && !cloudEngine();
+const bargeOn = () => !dlg.on && !dlg.calling && !dlg.pairing && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia && !bargeSelfEcho();
 function bargeArm() {
   if (!bargeOn() || barge.stream) return Promise.resolve();
   if (barge.opening) return barge.p;
