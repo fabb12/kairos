@@ -1,5 +1,6 @@
 package io.github.fabb12.kairos;
 
+import android.content.ComponentName;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.net.Uri;
@@ -8,7 +9,9 @@ import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
+import android.content.pm.ResolveInfo;
 import android.provider.MediaStore;
+import android.speech.RecognitionService;
 import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
@@ -26,6 +29,7 @@ import java.io.File;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 
@@ -73,33 +77,97 @@ public class KairosBridge {
     public String appVersion() { return act.appVersion(); }
 
     // ---------- riconoscimento vocale ----------
+    /* Il riconoscimento vocale di Android cambia molto da telefono a telefono: il servizio predefinito a volte
+       non è quello di Google (Samsung, Xiaomi…), a volte non ha la lingua, a volte cade. Si provano in ordine:
+       Google, il servizio predefinito, gli altri servizi installati e (Android 12+) il riconoscimento sul
+       dispositivo; quello che funziona viene ricordato. Gli errori "di servizio" prima che tu parli non
+       arrivano alla pagina: si passa da soli al servizio successivo. */
+    private static final String GOOGLE_PKG = "com.google.android.googlequicksearchbox";
+    private static final Object DEFAULT_SVC = "default", ON_DEVICE = "ondevice";
+    private List<Object> cands;
+    private int cand = -1;          // servizio in uso (indice in cands)
+    private Object recCand;         // servizio con cui è stato creato rec
+    private int token;              // ogni tentativo ha il suo: gli eventi dei tentativi vecchi si ignorano
+    private int tries;              // tentativi in questa sessione
+    private boolean noLang;         // riprova senza indicare la lingua (servizio che non la conosce)
+    private String lastLang = "it-IT";
+    private boolean lastInterim;
+
+    private List<Object> candidates() {
+        if (cands != null) return cands;
+        cands = new ArrayList<>();
+        ComponentName google = null;
+        List<ComponentName> others = new ArrayList<>();
+        try {
+            List<ResolveInfo> l = act.getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE), 0);
+            for (ResolveInfo ri : l) {
+                if (ri.serviceInfo == null) continue;
+                ComponentName cn = new ComponentName(ri.serviceInfo.packageName, ri.serviceInfo.name);
+                if (GOOGLE_PKG.equals(cn.getPackageName()) && google == null) google = cn; else others.add(cn);
+            }
+        } catch (Exception ignored) {}
+        if (google != null) cands.add(google);
+        if (SpeechRecognizer.isRecognitionAvailable(act)) cands.add(DEFAULT_SVC);
+        cands.addAll(others);
+        if (Build.VERSION.SDK_INT >= 31) {
+            try { if (SpeechRecognizer.isOnDeviceRecognitionAvailable(act)) cands.add(ON_DEVICE); } catch (Exception ignored) {}
+        }
+        String saved = act.getSharedPreferences("kairos", 0).getString("srService", "");
+        cand = 0;
+        for (int k = 0; k < cands.size(); k++) if (label(cands.get(k)).equals(saved)) cand = k;
+        return cands;
+    }
+
+    private static String label(Object c) {
+        return c instanceof ComponentName ? ((ComponentName) c).flattenToShortString() : String.valueOf(c);
+    }
+
     @JavascriptInterface
-    public boolean srAvailable() { return SpeechRecognizer.isRecognitionAvailable(act); }
+    public boolean srAvailable() { return !candidates().isEmpty(); }
+
+    @JavascriptInterface
+    public String srInfo() {
+        List<Object> c = candidates();
+        return c.isEmpty() ? "nessun servizio" : label(c.get(Math.max(0, cand))) + " (" + c.size() + " disponibili)";
+    }
 
     @JavascriptInterface
     public void srStart(int id, String lang, boolean interim) {
-        ui.post(() -> act.withMic(() -> startRec(id, lang, interim), () -> {
+        ui.post(() -> act.withMic(() -> {
+            recId = id; recEnded = false; tries = 0; noLang = false;
+            lastLang = lang == null || lang.isEmpty() ? "it-IT" : lang; lastInterim = interim;
+            attempt(id);
+        }, () -> {
             emit("srerror", obj("id", id, "error", "not-allowed"));
             emit("srend", obj("id", id));
         }));
     }
 
-    private void startRec(int id, String lang, boolean interim) {
-        destroyRec();
-        recId = id;
-        recEnded = false;
+    private SpeechRecognizer create(Object c) {
+        if (ON_DEVICE.equals(c) && Build.VERSION.SDK_INT >= 31) return SpeechRecognizer.createOnDeviceSpeechRecognizer(act);
+        if (c instanceof ComponentName) return SpeechRecognizer.createSpeechRecognizer(act, (ComponentName) c);
+        return SpeechRecognizer.createSpeechRecognizer(act);
+    }
+
+    private void attempt(int id) {
+        if (id != recId || recEnded) return;
+        List<Object> c = candidates();
+        if (c.isEmpty()) { fail(id, "service-not-allowed", -1); return; }
+        Object svc = c.get(cand);
+        tries++;
+        final int tok = ++token;
         try {
-            rec = SpeechRecognizer.createSpeechRecognizer(act);
+            if (rec == null || recCand != svc) { destroyRec(); rec = create(svc); recCand = svc; }
+            else try { rec.cancel(); } catch (Exception ignored) {}
         } catch (Exception e) {
-            emit("srerror", obj("id", id, "error", "service-not-allowed"));
-            emit("srend", obj("id", id));
-            recEnded = true;
+            destroyRec();
+            if (!next(id, -1)) fail(id, "network", -1);
             return;
         }
         rec.setRecognitionListener(new RecognitionListener() {
-            boolean speech;
+            boolean speech, ready, partial;
 
-            private boolean mine() { return id == recId && !recEnded; }
+            private boolean mine() { return tok == token && id == recId && !recEnded; }
 
             private void finish() {
                 if (!mine()) return;
@@ -107,11 +175,20 @@ public class KairosBridge {
                 emit("srend", obj("id", id));
             }
 
-            @Override public void onReadyForSpeech(Bundle b) { if (mine()) emit("srstart", obj("id", id)); }
+            private void works() {
+                act.getSharedPreferences("kairos", 0).edit().putString("srService", label(svc)).apply();
+            }
+
+            @Override public void onReadyForSpeech(Bundle b) {
+                if (!mine() || ready) return;
+                ready = true;
+                emit("srstart", obj("id", id, "svc", label(svc)));
+            }
 
             @Override public void onBeginningOfSpeech() {
                 if (!mine() || speech) return;
                 speech = true;
+                if (!ready) { ready = true; emit("srstart", obj("id", id, "svc", label(svc))); }
                 emit("srspeechstart", obj("id", id));
             }
 
@@ -122,12 +199,16 @@ public class KairosBridge {
 
             @Override public void onError(int err) {
                 if (!mine()) return;
-                emit("srerror", obj("id", id, "error", errName(err)));
+                // errore del servizio prima di sentire qualcosa: si cambia strada senza disturbare la pagina
+                if (!speech && !partial && serviceError(err) && next(id, err)) return;
+                if (err == SpeechRecognizer.ERROR_NO_MATCH || err == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) works();
+                emit("srerror", obj("id", id, "error", errName(err), "code", err, "svc", label(svc)));
                 finish();
             }
 
             @Override public void onResults(Bundle b) {
                 if (!mine()) return;
+                works();
                 String t = best(b);
                 if (t.isEmpty()) emit("srerror", obj("id", id, "error", "no-speech"));
                 else emit("srresult", obj("id", id, "text", t, "final", true, "conf", conf(b)));
@@ -137,26 +218,64 @@ public class KairosBridge {
             @Override public void onPartialResults(Bundle b) {
                 if (!mine()) return;
                 String t = best(b);
-                if (!t.isEmpty()) emit("srresult", obj("id", id, "text", t, "final", false, "conf", 0));
+                if (t.isEmpty()) return;
+                partial = true;
+                if (!ready) { ready = true; emit("srstart", obj("id", id, "svc", label(svc))); }
+                emit("srresult", obj("id", id, "text", t, "final", false, "conf", 0));
             }
 
             @Override public void onEvent(int type, Bundle b) {}
         });
         Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        String tag = lang == null || lang.isEmpty() ? "it-IT" : lang;
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag);
-        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, tag);
-        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, interim);
+        if (!noLang) {
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE, lastLang);
+            i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lastLang);
+        }
+        i.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, lastInterim);
         i.putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1);
         i.putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.getPackageName());
         try {
             rec.startListening(i);
         } catch (Exception e) {
-            emit("srerror", obj("id", id, "error", "audio-capture"));
-            recEnded = true;
-            emit("srend", obj("id", id));
+            destroyRec();
+            if (!next(id, -1)) fail(id, "audio-capture", -1);
         }
+    }
+
+    // errori che dipendono dal servizio (non da te): vale la pena provarne un altro
+    private static boolean serviceError(int e) {
+        switch (e) {
+            case SpeechRecognizer.ERROR_NO_MATCH:
+            case SpeechRecognizer.ERROR_SPEECH_TIMEOUT:
+                return false;
+            default:
+                return true;
+        }
+    }
+
+    /** Prossimo tentativo nella stessa sessione: prima senza lingua (se il problema è la lingua), poi un altro servizio. */
+    private boolean next(int id, int err) {
+        int n = candidates().size();
+        if (tries >= n * 2 + 1) return false;
+        boolean langErr = err == 12 || err == 13;   // ERROR_LANGUAGE_NOT_SUPPORTED / UNAVAILABLE (Android 12+)
+        if (langErr && !noLang) noLang = true;
+        else {
+            if (n < 2 && err != SpeechRecognizer.ERROR_RECOGNIZER_BUSY && err != 11 && err != SpeechRecognizer.ERROR_CLIENT) return false;
+            if (n >= 2) cand = (cand + 1) % n;
+            noLang = false;
+            destroyRec();   // servizio caduto o occupato: si riparte da un riconoscitore nuovo
+        }
+        emit("srlog", obj("id", id, "msg", "riconoscimento: errore " + err + ", riprovo con " + label(candidates().get(cand)) + (noLang ? " senza lingua" : "")));
+        ui.postDelayed(() -> attempt(id), 250);
+        return true;
+    }
+
+    private void fail(int id, String error, int code) {
+        if (id != recId || recEnded) return;
+        recEnded = true;
+        emit("srerror", obj("id", id, "error", error, "code", code, "svc", cands == null || cands.isEmpty() ? "-" : label(cands.get(Math.max(0, cand)))));
+        emit("srend", obj("id", id));
     }
 
     private static String best(Bundle b) {
@@ -175,13 +294,11 @@ public class KairosBridge {
             case SpeechRecognizer.ERROR_NO_MATCH:
             case SpeechRecognizer.ERROR_SPEECH_TIMEOUT: return "no-speech";
             case SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS: return "not-allowed";
-            case SpeechRecognizer.ERROR_NETWORK:
-            case SpeechRecognizer.ERROR_NETWORK_TIMEOUT:
-            case SpeechRecognizer.ERROR_SERVER: return "network";
             case SpeechRecognizer.ERROR_AUDIO:
             case SpeechRecognizer.ERROR_RECOGNIZER_BUSY: return "audio-capture";
             case SpeechRecognizer.ERROR_CLIENT: return "aborted";
-            default: return Build.VERSION.SDK_INT >= 31 && e == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ? "language-not-supported" : "network";
+            case 12: case 13: return "language-not-supported";
+            default: return "network";   // rete, server, servizio caduto, troppe richieste
         }
     }
 
@@ -195,7 +312,8 @@ public class KairosBridge {
         ui.post(() -> {
             if (id != recId) return;
             recEnded = true;   // la pagina chiude la sessione da sé: niente più eventi
-            destroyRec();
+            token++;
+            if (rec != null) try { rec.cancel(); } catch (Exception ignored) {}
         });
     }
 
@@ -204,6 +322,7 @@ public class KairosBridge {
         try { rec.cancel(); } catch (Exception ignored) {}
         try { rec.destroy(); } catch (Exception ignored) {}
         rec = null;
+        recCand = null;
     }
 
     // ---------- voce del dispositivo ----------
@@ -309,7 +428,7 @@ public class KairosBridge {
     // ---------- ciclo di vita ----------
     void pause() {
         ui.post(() -> {
-            if (rec != null && !recEnded) { recEnded = true; destroyRec(); emit("srerror", obj("id", recId, "error", "aborted")); emit("srend", obj("id", recId)); }
+            if (!recEnded) { recEnded = true; token++; destroyRec(); emit("srerror", obj("id", recId, "error", "aborted")); emit("srend", obj("id", recId)); }
             if (tts != null) tts.stop();
         });
     }
