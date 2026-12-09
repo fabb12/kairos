@@ -26,7 +26,7 @@
   let srAvail = false;
   try { srAvail = A.srAvailable(); } catch {}
   if (srAvail) {
-    let nextId = 1;
+    let nextId = 1, srSvc = '';
     const live = new Map();
     class AndroidRecognition extends EventTarget {
       constructor() { super(); this.lang = ''; this.interimResults = false; this.continuous = false; this.maxAlternatives = 1; this._id = 0; }
@@ -54,7 +54,10 @@
       const list = { 0: res, length: 1, item(i) { return this[i]; } };
       fire(r, 'result', { results: list, resultIndex: 0 });
     });
-    on('srerror', (d) => { const r = R(d); if (r) fire(r, 'error', { error: d.error || 'network', message: '' }); });
+    on('srerror', (d) => { const r = R(d); if (r) fire(r, 'error', { error: d.error || 'network', message: d.code != null && d.code >= 0 ? `codice Android ${d.code}, servizio ${d.svc || '?'}` : (d.svc ? `servizio ${d.svc}` : '') }); });
+    // il ponte ha cambiato servizio o lingua da solo: resta nel registro diagnostico
+    on('srlog', (d) => { try { dbg('mic', d.msg); } catch {} });
+    on('srstart', (d) => { if (d.svc && d.svc !== srSvc) { srSvc = d.svc; try { dbg('mic', 'riconoscimento vocale di Android: ' + d.svc); } catch {} } });
     on('srend', (d) => done(d.id));
     window.SpeechRecognition = window.webkitSpeechRecognition = AndroidRecognition;
   } else {
