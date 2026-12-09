@@ -20,7 +20,7 @@ In **Settings → Variables and Secrets → Add**, scegli il tipo **Secret** per
 | `AUDD_API_TOKEN` | Secret | chiave AudD (riconoscimento della musica) |
 | `TOMTOM_API_KEY` | Secret | chiave TomTom (traffico in tempo reale, percorsi e viabilità; gratuita su developer.tomtom.com) |
 | `ALLOWED_ORIGINS` | Text | `https://fabb12.github.io` — solo questo sito può usare il server |
-| `DEFAULT_ENGINE` | Text | `cartesia` — chi apre l'app la prima volta sente subito la voce Cartesia (oppure `gemini` per la voce Google Gemini gratuita, con `GEMINI_API_KEY`; voce scelta con `DEFAULT_GEMINI_VOICE`, es. `Puck`) |
+| `DEFAULT_ENGINE` | — | Non più usato: l'app parte sempre con la voce del dispositivo (gratis); le voci cloud (Cartesia, ElevenLabs, Gemini) si scelgono in Impostazioni → Voce |
 
 Facoltativi:
 - altre chiavi: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY`, `ELEVENLABS_API_KEY`;
