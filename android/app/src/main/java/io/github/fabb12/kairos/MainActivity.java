@@ -1,0 +1,326 @@
+package io.github.fabb12.kairos;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.GeolocationPermissions;
+import android.webkit.PermissionRequest;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.FrameLayout;
+import android.widget.Toast;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * Kairos come app Android: una WebView che apre il sito di Kairos e gestisce da sé i permessi
+ * (microfono, fotocamera, posizione), così non dipendono più dalle impostazioni del browser.
+ * Il riconoscimento e la sintesi vocale, che la WebView non ha, arrivano dal telefono tramite {@link KairosBridge}.
+ */
+public class MainActivity extends Activity {
+    static final String START_URL = "https://fabb12.github.io/kairos/";
+    static final String HOST = "fabb12.github.io";
+    static final String PATH = "/kairos";
+
+    private static final int REQ_START = 1, REQ_WEB = 2, REQ_FILE = 3, REQ_GEO = 4, REQ_BRIDGE = 5;
+
+    WebView web;
+    private FrameLayout root;
+    private KairosBridge bridge;
+    private View customView;
+    private WebChromeClient.CustomViewCallback customCb;
+    private PermissionRequest pendingWeb;
+    private ValueCallback<Uri[]> fileCb;
+    private GeolocationPermissions.Callback geoCb;
+    private String geoOrigin;
+    private Runnable afterBridgePerm;
+    private boolean askedSettings;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.parseColor("#0a0620"));
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#0a0620"));
+        root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
+
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setMediaPlaybackRequiresUserGesture(false);
+        s.setGeolocationEnabled(true);
+        s.setSupportMultipleWindows(false);
+        s.setJavaScriptCanOpenWindowsAutomatically(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(true);
+        s.setLoadWithOverviewMode(true);
+        s.setUseWideViewPort(true);
+        s.setUserAgentString(s.getUserAgentString() + " KairosApp/" + appVersion());
+
+        bridge = new KairosBridge(this, web);
+        web.addJavascriptInterface(bridge, "KairosAndroid");
+        web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
+        web.setDownloadListener((url, ua, cd, mime, len) -> {
+            if (url.startsWith("http")) openExternal(Uri.parse(url));
+            else toast("Questo file non si può scaricare da qui.");
+        });
+
+        // i permessi si chiedono subito, una volta: è il motivo per cui esiste l'app
+        List<String> need = missing(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA);
+        if (!need.isEmpty()) requestPermissions(need.toArray(new String[0]), REQ_START);
+
+        if (saved != null) web.restoreState(saved);
+        else web.loadUrl(START_URL);
+    }
+
+    String appVersion() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+    }
+
+    // ---------- permessi ----------
+    boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
+
+    private List<String> missing(String... perms) {
+        List<String> out = new ArrayList<>();
+        for (String p : perms) if (!has(p)) out.add(p);
+        return out;
+    }
+
+    /** Usato dal ponte vocale: chiede il microfono se manca, poi esegue (o segnala il rifiuto). */
+    void withMic(Runnable ok, Runnable denied) {
+        if (has(Manifest.permission.RECORD_AUDIO)) { ok.run(); return; }
+        afterBridgePerm = () -> { if (has(Manifest.permission.RECORD_AUDIO)) ok.run(); else denied.run(); };
+        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_BRIDGE);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(code, perms, res);
+        boolean blocked = false;
+        for (int i = 0; i < perms.length; i++)
+            if (res.length > i && res[i] != PackageManager.PERMISSION_GRANTED && !shouldShowRequestPermissionRationale(perms[i])) blocked = true;
+        if (code == REQ_WEB && pendingWeb != null) {
+            grantWeb(pendingWeb);
+            pendingWeb = null;
+        } else if (code == REQ_GEO && geoCb != null) {
+            boolean ok = has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION);
+            geoCb.invoke(geoOrigin, ok, false);
+            geoCb = null;
+        } else if (code == REQ_BRIDGE && afterBridgePerm != null) {
+            Runnable r = afterBridgePerm; afterBridgePerm = null; r.run();
+        }
+        // negato "per sempre": l'unico modo è dalle impostazioni dell'app
+        if (blocked && code != REQ_GEO) askSettings();
+    }
+
+    private void grantWeb(PermissionRequest req) {
+        List<String> ok = new ArrayList<>();
+        for (String r : req.getResources()) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && has(Manifest.permission.RECORD_AUDIO)) ok.add(r);
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && has(Manifest.permission.CAMERA)) ok.add(r);
+        }
+        if (ok.isEmpty()) req.deny(); else req.grant(ok.toArray(new String[0]));
+    }
+
+    void askSettings() {
+        if (askedSettings || isFinishing()) return;
+        askedSettings = true;
+        new AlertDialog.Builder(this)
+                .setTitle("Permessi di Kairos")
+                .setMessage("Per parlare con Kairos e farti vedere servono microfono e fotocamera. Aprili da Impostazioni → Autorizzazioni.")
+                .setPositiveButton("Apri impostazioni", (d, w) -> openAppSettings())
+                .setNegativeButton("Non ora", null)
+                .show();
+    }
+
+    void openAppSettings() {
+        try {
+            startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+        } catch (Exception e) { toast("Apri le impostazioni del telefono → App → Kairos → Autorizzazioni."); }
+    }
+
+    // ---------- link: quelli di Kairos restano qui, gli altri si aprono nell'app giusta ----------
+    static boolean internal(Uri u) {
+        String sc = u.getScheme();
+        if (sc == null) return false;
+        if (sc.equals("about") || sc.equals("blob") || sc.equals("data") || sc.equals("javascript")) return true;
+        return sc.equals("https") && HOST.equalsIgnoreCase(u.getHost()) && u.getPath() != null && u.getPath().startsWith(PATH);
+    }
+
+    void openExternal(Uri u) {
+        try {
+            Intent i;
+            if ("intent".equals(u.getScheme())) {
+                i = Intent.parseUri(u.toString(), Intent.URI_INTENT_SCHEME);
+                try { startActivity(i); return; } catch (ActivityNotFoundException e) {
+                    String fb = i.getStringExtra("browser_fallback_url");
+                    if (fb != null) { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fb))); return; }
+                    throw e;
+                }
+            }
+            i = new Intent(Intent.ACTION_VIEW, u);
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            startActivity(i);
+        } catch (Exception e) {
+            toast("Nessuna app per aprire questo link.");
+        }
+    }
+
+    void toast(String msg) { runOnUiThread(() -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show()); }
+
+    private class Client extends WebViewClient {
+        @Override
+        public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest req) {
+            Uri u = req.getUrl();
+            if (internal(u)) return false;
+            openExternal(u);
+            return true;
+        }
+    }
+
+    private class Chrome extends WebChromeClient {
+        @Override
+        public void onPermissionRequest(PermissionRequest req) {
+            runOnUiThread(() -> {
+                List<String> need = new ArrayList<>();
+                for (String r : req.getResources()) {
+                    if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(r) && !has(Manifest.permission.RECORD_AUDIO)) need.add(Manifest.permission.RECORD_AUDIO);
+                    if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(r) && !has(Manifest.permission.CAMERA)) need.add(Manifest.permission.CAMERA);
+                }
+                if (need.isEmpty()) { grantWeb(req); return; }
+                if (pendingWeb != null) pendingWeb.deny();
+                pendingWeb = req;
+                requestPermissions(need.toArray(new String[0]), REQ_WEB);
+            });
+        }
+
+        @Override
+        public void onPermissionRequestCanceled(PermissionRequest req) {
+            if (pendingWeb == req) pendingWeb = null;
+        }
+
+        @Override
+        public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+            if (has(Manifest.permission.ACCESS_FINE_LOCATION) || has(Manifest.permission.ACCESS_COARSE_LOCATION)) { cb.invoke(origin, true, false); return; }
+            geoOrigin = origin; geoCb = cb;
+            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, REQ_GEO);
+        }
+
+        @Override
+        public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams params) {
+            if (fileCb != null) fileCb.onReceiveValue(null);
+            fileCb = cb;
+            try {
+                startActivityForResult(params.createIntent(), REQ_FILE);
+            } catch (Exception e) {
+                fileCb = null;
+                toast("Nessuna app per scegliere i file.");
+                return false;
+            }
+            return true;
+        }
+
+        // schermo intero chiesto dalla pagina
+        @Override
+        public void onShowCustomView(View view, CustomViewCallback cb) {
+            if (customView != null) { cb.onCustomViewHidden(); return; }
+            customView = view; customCb = cb;
+            root.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            web.setVisibility(View.GONE);
+            immersive(true);
+        }
+
+        @Override
+        public void onHideCustomView() { hideCustom(); }
+    }
+
+    private void hideCustom() {
+        if (customView == null) return;
+        root.removeView(customView);
+        customView = null;
+        web.setVisibility(View.VISIBLE);
+        immersive(false);
+        if (customCb != null) { customCb.onCustomViewHidden(); customCb = null; }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void immersive(boolean on) {
+        View d = getWindow().getDecorView();
+        d.setSystemUiVisibility(on
+                ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                  | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                : View.SYSTEM_UI_FLAG_VISIBLE);
+    }
+
+    void keepAwake(boolean on) {
+        runOnUiThread(() -> {
+            if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        if (code == REQ_FILE && fileCb != null) {
+            fileCb.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            fileCb = null;
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        if (customView != null) { hideCustom(); return; }
+        if (web.canGoBack()) { web.goBack(); return; }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    protected void onPause() {
+        bridge.pause();
+        web.onPause();
+        super.onPause();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        web.onResume();
+    }
+
+    @Override
+    protected void onDestroy() {
+        bridge.destroy();
+        web.destroy();
+        super.onDestroy();
+    }
+}

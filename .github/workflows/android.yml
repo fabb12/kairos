@@ -1,0 +1,74 @@
+# Compila l'app Android di Kairos (APK) e, da main, la pubblica come release:
+# il link fisso è https://github.com/fabb12/kairos/releases/latest/download/kairos.apk
+# L'app apre il sito su GitHub Pages: le modifiche alla pagina arrivano da sole, senza nuova APK.
+# Serve una nuova APK solo quando cambia qualcosa in android/ (oppure: Actions → "App Android (APK)" → Run workflow).
+name: App Android (APK)
+
+on:
+  push:
+    branches: ['**']
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Numero di versione
+        id: v
+        run: |
+          APP=$(grep -oP "APP_VERSION = '\K[0-9]+" js/core.js || echo 0)
+          echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+          echo "name=${APP}.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
+
+      # chiave di firma: se nei segreti c'è KAIROS_KEYSTORE_B64 si usa quella, altrimenti quella nel repository
+      - name: Chiave di firma dai segreti (facoltativa)
+        env:
+          KS: ${{ secrets.KAIROS_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/kairos.jks"
+            echo "KAIROS_KEYSTORE_FILE=$RUNNER_TEMP/kairos.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Compila l'APK
+        env:
+          KAIROS_KEYSTORE_PASSWORD: ${{ secrets.KAIROS_KEYSTORE_PASSWORD }}
+          KAIROS_KEY_ALIAS: ${{ secrets.KAIROS_KEY_ALIAS }}
+          KAIROS_KEY_PASSWORD: ${{ secrets.KAIROS_KEY_PASSWORD }}
+        run: |
+          gradle -p android assembleRelease --no-daemon \
+            -PkairosVersionCode=${{ steps.v.outputs.code }} -PkairosVersionName=${{ steps.v.outputs.name }}
+          cp android/app/build/outputs/apk/release/app-release.apk kairos.apk
+          ls -la kairos.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kairos-apk
+          path: kairos.apk
+
+      - name: Pubblica la release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ steps.v.outputs.name }}
+          name: Kairos per Android ${{ steps.v.outputs.name }}
+          make_latest: 'true'
+          files: kairos.apk
+          body: |
+            App Android di Kairos. Scarica **kairos.apk** e aprilo sul telefono (Android chiede di consentire l'installazione da questa fonte).
+            L'app apre Kairos dal sito: gli aggiornamenti della pagina arrivano da soli.

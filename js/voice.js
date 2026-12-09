@@ -68,6 +68,7 @@ function soundFace(sounds) {
 }
 
 /* ---------- voice ---------- */
+const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const synth = window.speechSynthesis;
 let voices = [];
 function loadVoices() {
@@ -84,7 +85,6 @@ function pickVoice() {
   const lang = (S.lang || 'it-IT').toLowerCase();
   return voices.find(v => v.lang.toLowerCase() === lang) || voices.find(v => v.lang.toLowerCase().startsWith(lang.slice(0, 2))) || null;
 }
-const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 let cancelCur = null;   // interrompe ciò che sta suonando ora
 const ttsRate = () => clamp(+S.rate * (persona().rate || 1), .5, 2);

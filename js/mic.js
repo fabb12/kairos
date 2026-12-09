@@ -95,7 +95,7 @@ function startListening() {
     if (gen !== mic.gen) return;
     mic.lastErr = e.error;
     if (e.error !== 'no-speech' && e.error !== 'aborted') warn('mic', 'errore del riconoscimento vocale', e.error);
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { mic.want = false; toast('Permesso microfono negato: abilitalo nelle impostazioni del browser.'); }
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { mic.want = false; if (window.KAIROS_APP) { toast('Permesso microfono negato: abilitalo nelle impostazioni dell\'app.'); try { KairosAndroid.openSettings(); } catch {} } else toast('Permesso microfono negato: abilitalo nelle impostazioni del browser.'); }
     if (e.error === 'audio-capture' && fis.stream) { fis.broken = true; fisClose(); warn('fischio', 'il microfono non regge due ascolti insieme: ascolto dei fischi disattivato'); }
     if (e.error === 'audio-capture' && vad.used) { vad.broken = true; vadClose(); warn('vad', 'il microfono non regge due ascolti insieme: rilevatore di voce disattivato'); }
     else if (e.error === 'network' || e.error === 'audio-capture') { mic.errs++; if (mic.errs === 1 || mic.errs % 5 === 0) toast(e.error === 'network' ? 'Il riconoscimento vocale non raggiunge la rete: riprovo.' : 'Il microfono è occupato: riprovo.'); }
