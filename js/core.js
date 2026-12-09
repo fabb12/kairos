@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '72', APP_DATE = '9 dicembre 2026', APP_NEWS = 'quando la quota della voce cloud è esaurita Kairos passa subito alla voce gratis del dispositivo e torna da solo alla voce scelta più tardi. Novità precedente: corretto: al primo avvio (anche nell\'app Android appena installata) Kairos usa di nuovo le chiavi e le impostazioni del server delle chiavi. Novità precedente: app Android: riconoscimento vocale più affidabile (prova da sola il servizio di Google, quello del telefono e quello sul dispositivo) e codice d\'errore nei messaggi. Novità precedente: voce predefinita: quella del dispositivo, gratis (le voci cloud si scelgono in Impostazioni → Voce). Novità precedente: app Android (APK) al posto della PWA: microfono e fotocamera con i permessi dell\'app, riconoscimento vocale e voce di Android. Novità precedente: voce Google Gemini: legge solo la frase, così com\'è, senza più pronunciare l\'emozione da usare. Novità precedente: dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
+const APP_VERSION = '73', APP_DATE = '9 dicembre 2026', APP_NEWS = 'il passaggio alla voce gratis viene segnalato una volta sola al giorno, non a ogni risposta. Novità precedente: quando la quota della voce cloud è esaurita Kairos passa subito alla voce gratis del dispositivo e torna da solo alla voce scelta più tardi. Novità precedente: corretto: al primo avvio (anche nell\'app Android appena installata) Kairos usa di nuovo le chiavi e le impostazioni del server delle chiavi. Novità precedente: app Android: riconoscimento vocale più affidabile (prova da sola il servizio di Google, quello del telefono e quello sul dispositivo) e codice d\'errore nei messaggi. Novità precedente: voce predefinita: quella del dispositivo, gratis (le voci cloud si scelgono in Impostazioni → Voce). Novità precedente: app Android (APK) al posto della PWA: microfono e fotocamera con i permessi dell\'app, riconoscimento vocale e voce di Android. Novità precedente: voce Google Gemini: legge solo la frase, così com\'è, senza più pronunciare l\'emozione da usare. Novità precedente: dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
 
 /* ---------- storage ---------- */
 const store = {
@@ -226,12 +226,16 @@ function bump(svc, field, n = 1) {
 // ultimo errore di un servizio (con l'ora): spiega cali di qualità, voce di ripiego, crediti finiti…
 function usageErr(svc, msg) { bump(svc, 'errori'); usage.last[svc] = { t: Date.now(), msg: String(msg || '').slice(0, 200) }; usageSave(); }
 // Kairos ha usato la voce del dispositivo invece di quella cloud: perché?
-const fallbackSeen = new Set();
 function voiceFallback(why) {
   bump('ripiego', why); usage.last.ripiego = { t: Date.now(), msg: why }; usageSave(); dbg('tts', 'voce del dispositivo, motivo: ' + why);
-  // prima volta per ogni motivo: lo diciamo chiaramente, invece di cambiare voce in silenzio
-  const k = why.replace(/\d+/g, '#');
-  if (!fallbackSeen.has(k)) { fallbackSeen.add(k); setTimeout(() => toast('Uso la voce del dispositivo: ' + why.slice(0, 120) + ' (controlla in Impostazioni → Voce)'), 2800); }
+  // l'avviso compare UNA volta al giorno per ogni motivo (anche riaprendo l'app), non a ogni passaggio alla voce gratis;
+  // il motivo resta comunque nel registro diagnostico e in Impostazioni → Consumi
+  const k = why.replace(/\(.*?\)/g, '').replace(/fino alle.*$/, '').replace(/\d+/g, '#').trim();
+  const seen = store.get('kairos.fallbackSeen', {});
+  if (seen.day !== dayKey()) { seen.day = dayKey(); seen.k = []; }
+  if (seen.k.includes(k)) return;
+  seen.k.push(k); store.set('kairos.fallbackSeen', seen);
+  setTimeout(() => toast('Uso la voce gratis del dispositivo: ' + why.slice(0, 120)), 2800);
 }
 // intestazioni dei limiti (token/richieste rimasti nel minuto) quando il fornitore le rende leggibili
 function readLimits(svc, res) {

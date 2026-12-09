@@ -184,7 +184,7 @@ function makeSpeaker(opts = {}) {
         talking = false;
         return;
       }
-      if (!elFailed) { elFailed = true; toast(String(r.err.message || r.err).slice(0, 140)); voiceFallback(`errore ${it.eng.name}: ${String(r.err.message || r.err).slice(0, 80)}`); }
+      if (!elFailed) { elFailed = true; voiceFallback(quotaOk(it.eng.id) ? `errore ${it.eng.name}: ${String(r.err.message || r.err).slice(0, 80)}` : cloudWhy()); }
       warn('tts', `${it.eng.name} non disponibile, uso la voce del dispositivo`, String(r.err.message || r.err));
     }
     if (S.tts && synth && !ttsBroken) {
@@ -244,7 +244,7 @@ function makeSpeaker(opts = {}) {
       if (!c && !elFailed && S.tts && CLOUD[S.engine]) { elFailed = true; voiceFallback(cloudWhy()); }
       if (c) {
         if (c.cap() && usedToday(c.id) + it.text.length > c.cap()) {
-          if (!elFailed) { toast(`Limite giornaliero ${c.name} raggiunto (${c.cap()} caratteri): uso la voce del dispositivo. Puoi alzarlo in Impostazioni → Voce.`); voiceFallback(`limite giornaliero ${c.name} raggiunto (${usedToday(c.id)}/${c.cap()} caratteri)`); }
+          if (!elFailed) voiceFallback(`limite giornaliero ${c.name} raggiunto (${c.cap()} caratteri, si può alzare)`);
           elFailed = true;
         }
         else if (c.merge && openIt && openIt.eng === c && openIt.raw.length + it.raw.length < 700) {
