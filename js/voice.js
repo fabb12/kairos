@@ -119,7 +119,8 @@ function speakOne(text, onStart, emo, inten, loud) {
     u.onboundary = (e) => { if (started && (e.name === 'word' || !e.name) && e.charIndex != null) { const ci = e.charIndex; later(() => lipFromText(text, ci, rate)); } };
     u.onend = () => end(true);
     u.onerror = () => end(started, true);
-    wd = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, 3500);
+    // nell'app Android la prima frase può tardare (il motore vocale si sta caricando): si aspetta di più
+    wd = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, window.KAIROS_APP ? 9000 : 3500);
     synth.speak(u);
     if (synth.paused) synth.resume();   // Chrome a volte resta in pausa
   });
