@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → App.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → App. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '71', APP_DATE = '9 dicembre 2026', APP_NEWS = 'corretto: al primo avvio (anche nell\'app Android appena installata) Kairos usa di nuovo le chiavi e le impostazioni del server delle chiavi. Novità precedente: app Android: riconoscimento vocale più affidabile (prova da sola il servizio di Google, quello del telefono e quello sul dispositivo) e codice d\'errore nei messaggi. Novità precedente: voce predefinita: quella del dispositivo, gratis (le voci cloud si scelgono in Impostazioni → Voce). Novità precedente: app Android (APK) al posto della PWA: microfono e fotocamera con i permessi dell\'app, riconoscimento vocale e voce di Android. Novità precedente: voce Google Gemini: legge solo la frase, così com\'è, senza più pronunciare l\'emozione da usare. Novità precedente: dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
+const APP_VERSION = '72', APP_DATE = '9 dicembre 2026', APP_NEWS = 'quando la quota della voce cloud è esaurita Kairos passa subito alla voce gratis del dispositivo e torna da solo alla voce scelta più tardi. Novità precedente: corretto: al primo avvio (anche nell\'app Android appena installata) Kairos usa di nuovo le chiavi e le impostazioni del server delle chiavi. Novità precedente: app Android: riconoscimento vocale più affidabile (prova da sola il servizio di Google, quello del telefono e quello sul dispositivo) e codice d\'errore nei messaggi. Novità precedente: voce predefinita: quella del dispositivo, gratis (le voci cloud si scelgono in Impostazioni → Voce). Novità precedente: app Android (APK) al posto della PWA: microfono e fotocamera con i permessi dell\'app, riconoscimento vocale e voce di Android. Novità precedente: voce Google Gemini: legge solo la frase, così com\'è, senza più pronunciare l\'emozione da usare. Novità precedente: dialogo tra Kairos anche in rete: con il server delle chiavi si passano via internet le parole esatte e i turni (niente più trascrizioni sbagliate, risposte subito), mentre la voce si sente come prima; funziona sulla stessa rete Wi-Fi o, con lo stesso «codice stanza», anche da lontano. Novità precedente: interventi più lunghi e vari';
 
 /* ---------- storage ---------- */
 const store = {
@@ -142,16 +142,38 @@ async function loadProxy() {
 // voci cloud: ognuna genera l'audio in streaming con il suo "job" (vedi elevenJob / cartesiaJob)
 const CA_BASE = 'https://api.cartesia.ai', CA_VER = '2025-04-16';
 const CLOUD = {
-  eleven:   { id: 'eleven',   name: 'ElevenLabs', ok: () => hasKey('elevenlabs') && S.elVoice, cap: () => +S.elCap || 0, job: (...a) => elevenJob(...a) },
-  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => hasKey('cartesia') && S.caVoice, cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) },
+  eleven:   { id: 'eleven',   name: 'ElevenLabs', ok: () => hasKey('elevenlabs') && S.elVoice && quotaOk('eleven'), cap: () => +S.elCap || 0, job: (...a) => elevenJob(...a) },
+  cartesia: { id: 'cartesia', name: 'Cartesia',   ok: () => hasKey('cartesia') && S.caVoice && quotaOk('cartesia'), cap: () => +S.caCap || 0, job: (...a) => cartesiaJob(...a) },
   // merge: le frasi di una risposta vanno in poche richieste (il piano gratuito ne concede poche al minuto)
-  gemini:   { id: 'gemini',   name: 'Gemini',     ok: () => (!!gemKey() || proxyHas('gemini')) && !!S.gmVoice && Date.now() > gm.coolUntil, cap: () => +S.gmCap || 0, job: (...a) => geminiJob(...a), merge: true }
+  gemini:   { id: 'gemini',   name: 'Gemini',     ok: () => (!!gemKey() || proxyHas('gemini')) && !!S.gmVoice && Date.now() > gm.coolUntil && quotaOk('gemini'), cap: () => +S.gmCap || 0, job: (...a) => geminiJob(...a), merge: true }
 };
 const CLOUD_SVC = { eleven: 'elevenlabs', cartesia: 'cartesia', gemini: 'gemini' };
+/* quota della voce cloud esaurita (crediti finiti, limite del piano o del server delle chiavi): per un po' la voce
+   cloud non si prova nemmeno e Kairos parla subito con la voce del dispositivo (gratis), senza perdere tempo
+   con una richiesta che fallisce a ogni frase. Passato il tempo ritorna da sola alla voce scelta.
+   Il blocco resta anche se riapri l'app. */
+const voiceQuota = store.get('kairos.voiceQuota', {});
+const quotaOk = (eng) => !(Date.now() < (voiceQuota[eng] || 0));
+const quotaUntil = (eng) => new Date(voiceQuota[eng] || 0).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+function quotaBlock(eng, ms, why) {
+  voiceQuota[eng] = Date.now() + ms; store.set('kairos.voiceQuota', voiceQuota);
+  warn('tts', `${CLOUD[eng]?.name || eng}: quota esaurita, voce del dispositivo fino alle ${quotaUntil(eng)}`, why);
+}
+// riconosce dall'errore una quota esaurita; ritorna true se ha bloccato la voce cloud
+function quotaCheck(eng, status, msg) {
+  const m = String(msg || '');
+  const credits = status === 402 || /quota|credit|crediti|insufficient|exceeded your|payment|billing|limite giornaliero|limit reached|out of characters|subscription/i.test(m);
+  if (credits) { quotaBlock(eng, 3600000, m); return true; }   // crediti o limite: si riprova tra un'ora
+  if (status === 429) { quotaBlock(eng, 60000, m); return true; }   // troppe richieste: basta un minuto
+  return false;
+}
+// per provare subito la voce cloud (es. dopo aver ricaricato i crediti)
+function quotaReset(eng) { delete voiceQuota[eng]; store.set('kairos.voiceQuota', voiceQuota); }
 const cloudEngine = () => S.tts && CLOUD[S.engine]?.ok() ? CLOUD[S.engine] : null;
 // perché la voce cloud scelta non è utilizzabile in questo momento
 function cloudWhy() {
   const svc = CLOUD_SVC[S.engine] || 'elevenlabs', name = CLOUD[S.engine].name;
+  if (!quotaOk(S.engine)) return `${name}: quota esaurita, uso la voce gratis fino alle ${quotaUntil(S.engine)}`;
   if (S.engine === 'gemini' && Date.now() <= gm.coolUntil) return `${name}: quota gratuita esaurita per ora, riprovo tra ${Math.ceil((gm.coolUntil - Date.now()) / 1000)} s`;
   if (S.engine === 'gemini' && !gemKey() && !proxyHas('gemini')) return proxyBase() && proxy.err ? `${name}: server delle chiavi non raggiungibile (${proxy.err})` : `${name}: nessuna chiave Gemini (gratuita su aistudio.google.com)`;
   if (S.engine === 'gemini') return S.gmVoice ? `${name} non disponibile` : `${name}: nessuna voce scelta`;

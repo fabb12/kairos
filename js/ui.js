@@ -148,6 +148,8 @@ for (const k in f) {
     if (k === 'nudge' || k === 'nudgeMin') { nudge.next = 0; if ($('nudgeBox')) $('nudgeBox').hidden = !S.nudge; }
     if (k === 'bargeIn') { if (!S.bargeIn) bargeDisarm('disattivato dalle impostazioni'); else bargeArm(); $('bargeBox').hidden = !S.bargeIn; dbg('barge', S.bargeIn ? 'abilitato' : 'disabilitato'); }
     if (k === 'key' || k === 'base' || k === 'kind' || k === 'engine') preconnect();
+    // voce o chiave cambiata (es. crediti ricaricati): la voce cloud si riprova subito
+    if (/^(engine|elKey|elVoice|elModel|caKey|caVoice|caModel|gmKey|gmVoice|gmModel)$/.test(k)) for (const e of Object.keys(voiceQuota)) quotaReset(e);
     if (k === 'name') S.name = S.name.trim() || 'Kairos';
     if (k === 'userName') S.userName = S.userName.trim();
     save();
