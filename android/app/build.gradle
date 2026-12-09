@@ -1,0 +1,43 @@
+plugins {
+    id 'com.android.application'
+}
+
+// numero di versione: lo passa la build automatica (GitHub Actions); in locale vale 1
+def vCode = (project.findProperty('kairosVersionCode') ?: '1') as int
+def vName = (project.findProperty('kairosVersionName') ?: 'dev') as String
+
+android {
+    namespace 'io.github.fabb12.kairos'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'io.github.fabb12.kairos'
+        minSdk 24
+        targetSdk 35
+        versionCode vCode
+        versionName vName
+    }
+
+    // Firma: sempre la stessa chiave, così ogni nuova APK si installa sopra la precedente.
+    // Se nei segreti di GitHub ci sono KAIROS_KEYSTORE_* si usano quelli, altrimenti la chiave nel repository.
+    signingConfigs {
+        release {
+            storeFile file(System.getenv('KAIROS_KEYSTORE_FILE') ?: 'kairos-release.jks')
+            storePassword System.getenv('KAIROS_KEYSTORE_PASSWORD') ?: 'kairos-app'
+            keyAlias System.getenv('KAIROS_KEY_ALIAS') ?: 'kairos'
+            keyPassword System.getenv('KAIROS_KEY_PASSWORD') ?: 'kairos-app'
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
