@@ -46,7 +46,7 @@ const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel
   bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'), link: $('sLink'), linkRoom: $('sLinkRoom'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap'),
-  gmKey: $('sGmKey'), gmVoice: $('sGmVoice'), gmModel: $('sGmModel'), gmExpr: $('sGmExpr'), gmCache: $('sGmCache'), gmCap: $('sGmCap') };
+  gmKey: $('sGmKey'), gmVoice: $('sGmVoice'), gmModel: $('sGmModel'), gmCache: $('sGmCache'), gmCap: $('sGmCap') };
 fillGmPick(); fillGmModels();   // i menu vanno riempiti prima che fillForm scriva il valore scelto
 // un campo che manca (pagina e codice di versioni diverse, durante un aggiornamento) non deve bloccare l'app
 for (const k in f) if (!f[k]) { warn('impostazioni', 'campo mancante', k); delete f[k]; }
