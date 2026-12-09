@@ -99,6 +99,46 @@ public class MainActivity extends Activity {
         try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
     }
 
+    @SuppressWarnings("deprecation")
+    int versionCode() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionCode; } catch (Exception e) { return 0; }
+    }
+
+    // ---------- aggiornamento: installa la nuova APK scaricata ----------
+    private Uri pendingApk;
+
+    void installApk(Uri apk) {
+        runOnUiThread(() -> {
+            // da Android 8 serve il consenso "installa app sconosciute" per Kairos: si chiede una volta, poi si riprende da onResume
+            if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+                pendingApk = apk;
+                toast("Consenti a Kairos di installare app, poi torna indietro: l'aggiornamento parte da solo.");
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) { pendingApk = null; launchInstaller(apk); }
+                return;
+            }
+            launchInstaller(apk);
+        });
+    }
+
+    @SuppressWarnings("deprecation")
+    private void launchInstaller(Uri apk) {
+        try {
+            Intent i = new Intent(Intent.ACTION_INSTALL_PACKAGE);
+            i.setDataAndType(apk, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(i);
+        } catch (Exception e) {
+            try {
+                Intent v = new Intent(Intent.ACTION_VIEW);
+                v.setDataAndType(apk, "application/vnd.android.package-archive");
+                v.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+                startActivity(v);
+            } catch (Exception e2) { toast("Non riesco ad aprire l'installazione: apri kairos.apk dai download."); }
+        }
+    }
+
     // ---------- permessi ----------
     boolean has(String p) { return checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED; }
 
@@ -318,6 +358,9 @@ public class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         web.onResume();
+        if (pendingApk != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
+            Uri u = pendingApk; pendingApk = null; launchInstaller(u);
+        }
     }
 
     @Override

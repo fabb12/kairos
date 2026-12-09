@@ -33,7 +33,16 @@ let installEvt = null;
 const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
 function updateInstallUi() {
   const out = $('installOut'), b1 = $('btnInstall'), b2 = $('btnInstall2');
-  if (window.KAIROS_APP) { b1.hidden = true; $('installBox').hidden = true; return; }   // siamo già nell'app
+  if (window.KAIROS_APP) {   // siamo già nell'app: l'icona compare solo se c'è una versione più nuova
+    const u = apkUpd.latest;
+    b1.hidden = !u; $('installBox').hidden = !u;
+    if (u) {
+      b1.setAttribute('aria-label', `Aggiorna l'app (versione ${u.name})`); b1.title = `Aggiornamento disponibile: ${u.name}`;
+      b2.textContent = `Aggiorna l'app Android alla versione ${u.name}`;
+      out.textContent = `Hai la versione ${apkUpd.mineName}. Tocca per scaricare l'aggiornamento: Android ti chiederà di confermare l'installazione.`;
+    }
+    return;
+  }
   if (ANDROID) {
     b1.hidden = false; b2.hidden = false; $('installBox').hidden = false;
     b1.setAttribute('aria-label', 'Scarica l\'app Android'); b2.textContent = 'Scarica l\'app Android (APK)';
@@ -48,7 +57,54 @@ function updateInstallUi() {
   else if (IOS) out.textContent = 'Su iPhone/iPad: in Safari tocca Condividi (il quadrato con la freccia) e poi “Aggiungi alla schermata Home”.';
   else out.textContent = 'Se il pulsante non funziona, apri il menu del browser (⋮) e scegli “Installa app” o “Aggiungi a schermata Home”.';
 }
+/* ---------- nell'app Android: c'è una APK più nuova? ----------
+   Le release si chiamano android-<APP>.<numero di build>; il numero di build è il versionCode dell'APK installata. */
+const RELEASE_API = 'https://api.github.com/repos/fabb12/kairos/releases/latest';
+const apkUpd = { latest: null, mine: 0, mineName: '', checked: 0 };
+const buildNo = (v) => { const m = String(v || '').match(/(\d+)\s*$/); return m ? +m[1] : 0; };
+async function checkApkUpdate(force) {
+  const A = window.KairosAndroid;
+  if (!window.KAIROS_APP || !A) return;
+  if (!force && Date.now() - apkUpd.checked < 30 * 60e3) return;
+  apkUpd.checked = Date.now();
+  try {
+    apkUpd.mineName = A.appVersion?.() || '';
+    apkUpd.mine = (A.versionCode ? +A.versionCode() : 0) || buildNo(apkUpd.mineName);
+    if (!apkUpd.mine || apkUpd.mine <= 1) { apkUpd.latest = null; updateInstallUi(); return; }   // build locale: niente aggiornamenti
+    const r = await fetch(RELEASE_API, { headers: { Accept: 'application/vnd.github+json' }, cache: 'no-store' });
+    if (!r.ok) return;   // GitHub non risponde (o limite di richieste): resta com'era
+    const j = await r.json();
+    const name = String(j.tag_name || '').replace(/^android-/, '');
+    const asset = (j.assets || []).find(a => /\.apk$/i.test(a.name));
+    apkUpd.latest = buildNo(name) > apkUpd.mine ? { name, url: asset?.browser_download_url || APK_URL } : null;
+  } catch { return; }
+  updateInstallUi();
+}
+async function doApkUpdate() {
+  const A = window.KairosAndroid, u = apkUpd.latest;
+  if (!u) { toast('Hai già l\'ultima versione dell\'app.'); return; }
+  if (A.installUpdate) {
+    if (A.updating?.()) { toast('Sto già scaricando l\'aggiornamento…'); return; }
+    A.installUpdate(u.url); toast(`Scarico l'aggiornamento ${u.name}…`);
+  } else {   // APK vecchia, senza aggiornamento interno: la scarica il browser
+    A.openUrl(u.url); toast('Download avviato: apri kairos.apk per aggiornare l\'app.');
+  }
+}
+if (window.KAIROS_APP) {
+  let lastPct = -1;
+  const prev = window.__kairosNative;
+  window.__kairosNative = (t, d) => {
+    if (t === 'updprogress') { const p = d?.pct | 0; if (p >= lastPct + 25 || p === 0) { lastPct = p; toast(`Scarico l'aggiornamento… ${p}%`); } return; }
+    if (t === 'updready') { lastPct = -1; toast('Aggiornamento scaricato: conferma l\'installazione.'); return; }
+    if (t === 'upderror') { lastPct = -1; toast('Aggiornamento non riuscito: ' + (d?.err || 'errore')); return; }
+    return prev?.(t, d);
+  };
+  checkApkUpdate(true);
+  setInterval(() => checkApkUpdate(false), 3 * 3600e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) checkApkUpdate(false); });
+}
 async function doInstall() {
+  if (window.KAIROS_APP) { doApkUpdate(); return; }
   if (ANDROID && !window.KAIROS_APP) { location.href = APK_URL; toast('Download dell\'app avviato: apri kairos.apk per installarla.'); return; }
   if (!installEvt) { updateInstallUi(); openDrawer('settings', 'sistema'); toast($('installOut').textContent); return; }
   installEvt.prompt();
