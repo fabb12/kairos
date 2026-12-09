@@ -161,6 +161,20 @@ async function send(text, opts = {}) {
       }
     }
   }
+  // "dove l'hai salvato?": risponde subito e apre la cartella (o la mostra), senza chiedere al modello
+  if (!opts.internal && detectFileWhere(text)) {
+    const a = fileWhereAnswer();
+    dbg('file', 'dove è il file', { domanda: text, file: lastSaved.path || lastSaved.name || '-' });
+    stopSpeech(); youSaid.textContent = '“' + text + '”'; input.value = '';
+    chatHistory.push({ role: 'user', content: text }, { role: 'assistant', content: a.text }); saveHistory(); renderLog();
+    if (lastSaved.name) savedCard(lastSaved);
+    // la cartella si apre dopo la frase: aprendo il gestore file l'app va in secondo piano e la voce si fermerebbe
+    speakSegments([{ emo: 'sereno', i: .6, text: a.text }], { raw: true }).then(() => {
+      if (a.act) { a.act(); return; }
+      if ((mic.want || S.hands) && convMode()) { mic.want = true; mic.lastSpeech = Date.now(); scheduleRelisten('spoke'); }
+    });
+    return;
+  }
   const my = ++turnId, alive = () => my === turnId;
   activity(); busy = true;
   // accendiamo subito l'uscita audio e il microfono del barge-in, mentre il modello pensa (con qualsiasi voce)

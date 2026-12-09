@@ -346,18 +346,96 @@ function fsDownload(name, blob) {
 /* salva il file: cartella già autorizzata → subito; altrimenti, se c'è un tocco recente, chiede il permesso;
    se no lancia 'tap' e il chiamante mostra un pulsante. Senza cartelle (iPhone, Android): download */
 async function saveFile(name, blob, gesture = false) {
+  // app Android: il telefono lo salva davvero in Download/Kairos e dice il nome con cui l'ha salvato
+  if (window.KairosFiles) {
+    const r = await KairosFiles.save(name, blob);
+    return { name: r.name, where: 'nella cartella Download › Kairos', kind: 'app', path: r.path || `Download/Kairos/${r.name}`, uri: r.uri, mime: r.mime };
+  }
   if (fsCan()) {
     const d = await fsLoad();
-    if (d && await fsPerm(d, gesture)) return { name: await fsWrite(d, name, blob), where: `nella cartella «${d.name}»` };
-    if (gesture) { const nd = d && await fsPerm(d, true) ? d : await fsPick(); return { name: await fsWrite(nd, name, blob), where: `nella cartella «${nd.name}»` }; }
+    if (d && await fsPerm(d, gesture)) { const n = await fsWrite(d, name, blob); return { name: n, where: `nella cartella «${d.name}»`, kind: 'dir', path: `${d.name}/${n}` }; }
+    if (gesture) { const nd = d && await fsPerm(d, true) ? d : await fsPick(); const n = await fsWrite(nd, name, blob); return { name: n, where: `nella cartella «${nd.name}»`, kind: 'dir', path: `${nd.name}/${n}` }; }
     const e = new Error('serve un tocco per autorizzare la cartella'); e.code = 'tap'; throw e;
   }
   if (gesture && navigator.canShare?.({ files: [new File([blob], name, { type: blob.type })] }) && /iP(hone|ad|od)/.test(navigator.userAgent)) {
     await navigator.share({ files: [new File([blob], name, { type: blob.type })], title: name });
-    return { name, where: 'con la condivisione (scegli «Salva su File»)' };
+    return { name, where: 'con la condivisione (scegli «Salva su File»)', kind: 'share', path: '' };
   }
   fsDownload(name, blob);
-  return { name, where: 'nei download' };
+  return { name, where: 'nella cartella Download', kind: 'download', path: `Download/${name}` };
+}
+
+/* ---------- dove ho salvato il file: "dove l'hai salvato?" apre la cartella e mostra il file ----------
+   Nell'app Android si apre il gestore file sulla cartella Download › Kairos (e si può aprire il file).
+   Nel browser con una cartella autorizzata Kairos mostra il contenuto della cartella con il file evidenziato
+   (il browser non può aprire Esplora file/Finder); con i download dice il nome e offre di riaprire il file. */
+const lastSaved = Object.assign({ name: '', where: '', kind: '', path: '', uri: '', mime: '', t: 0 }, store.get('kairos.lastSaved', {}));
+let lastBlob = null;   // il file appena salvato, per riaprirlo in questa sessione
+function rememberSaved(r, blob) {
+  Object.assign(lastSaved, { name: r.name, where: r.where, kind: r.kind || '', path: r.path || '', uri: r.uri || '', mime: r.mime || blob.type || '', t: Date.now() });
+  lastBlob = blob; store.set('kairos.lastSaved', lastSaved);
+}
+function openSavedFile() {
+  if (lastSaved.kind === 'app' && window.KairosFiles) return KairosFiles.openFile(lastSaved.uri, lastSaved.mime);
+  if (lastBlob) { const w = window.open(URL.createObjectURL(lastBlob), '_blank'); if (w) w.opener = null; return; }
+  if (lastSaved.kind === 'dir') return fsLoad().then(d => d?.getFileHandle(lastSaved.name)).then(h => h?.getFile()).then(f => { if (f) { const w = window.open(URL.createObjectURL(f), '_blank'); if (w) w.opener = null; } }).catch(() => toast('Non riesco ad aprire il file: tocca «Mostra nella cartella».'));
+  toast('Il file è nella cartella Download: aprilo da lì.');
+}
+// la cartella autorizzata, con il file appena salvato evidenziato
+async function showFolder(highlight) {
+  const d = await fsLoad();
+  if (!d) { toast('Nessuna cartella scelta: la puoi impostare in Impostazioni → Assistente → File.'); return; }
+  if (!await fsPerm(d, true)) { toast('Serve il permesso per leggere la cartella.'); return; }
+  const files = [];
+  for await (const [n, h] of d.entries()) {
+    if (files.length >= 300) break;
+    let t = 0, size = 0;
+    if (h.kind === 'file') { try { const f = await h.getFile(); t = f.lastModified; size = f.size; } catch {} }
+    files.push({ n, h, dir: h.kind === 'directory', t, size });
+  }
+  files.sort((a, b) => (b.n === highlight) - (a.n === highlight) || b.dir - a.dir || b.t - a.t);
+  let box = $('folderView');
+  if (!box) { box = document.createElement('div'); box.id = 'folderView'; box.className = 'folder-view'; document.body.appendChild(box); }
+  const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+  box.innerHTML = `<div class="fv-head"><b>📁 ${esc(d.name)}</b><button type="button" class="ghost" data-x>✕</button></div><ul></ul>` +
+    '<p class="hint">Il browser non può aprire Esplora file o Finder: questa è la cartella che hai scelto per Kairos.</p>';
+  const ul = box.querySelector('ul');
+  for (const f of files) {
+    const li = document.createElement('li'); if (f.n === highlight) li.className = 'hit';
+    li.innerHTML = `<span>${f.dir ? '📁' : '📄'} ${esc(f.n)}</span><small>${f.dir ? '' : kb(f.size) + ' · ' + new Date(f.t).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>`;
+    if (!f.dir) li.addEventListener('click', async () => { const file = await f.h.getFile(); const w = window.open(URL.createObjectURL(file), '_blank'); if (w) w.opener = null; });
+    ul.appendChild(li);
+  }
+  if (!files.length) ul.innerHTML = '<li><span>La cartella è vuota.</span></li>';
+  box.querySelector('[data-x]').addEventListener('click', () => box.classList.remove('show'));
+  box.classList.add('show');
+  box.querySelector('li.hit')?.scrollIntoView({ block: 'center' });
+}
+function showSavedLocation(highlight = lastSaved.name) {
+  if (lastSaved.kind === 'app' && window.KairosFiles) return KairosFiles.openFolder();
+  if (lastSaved.kind === 'dir') return showFolder(highlight).catch(e => toast('Non riesco a leggere la cartella: ' + e.message));
+  toast(lastSaved.kind === 'download' ? 'Dal browser non posso aprire la cartella Download: aprila dall\'app File (o Download) del dispositivo.' : 'Il file non è in una cartella che posso aprire.');
+}
+function savedCard(r) {
+  launchCard({ title: `📄 ${r.name} — salvato ${r.where}`, extra: [
+    { label: 'Apri', primary: true, fn: openSavedFile },
+    ...(r.kind === 'app' || r.kind === 'dir' ? [{ label: 'Mostra nella cartella', fn: () => showSavedLocation(r.name) }] : [])] });
+}
+// "dove l'hai salvato?", "dov'è il file?", "aprimi la cartella": risposta immediata, senza il modello
+function detectFileWhere(text) {
+  const t = String(text || '').toLowerCase().replace(/[’`]/g, "'");
+  if (t.length > 140 || detectFile(t)) return false;   // "scrivi un pdf su dove andare" è una richiesta di file
+  const where = /\bdov(?:e\b|')/.test(t) && (/\b(?:l'|lo |la |li |le )?ha(?:i)?\s+(?:salvat|mess|mettut|scritt|creat)\w*/.test(t) || /\b(?:file|documento|documenti|pdf|word|docx|markdown|cartella|salvat\w*)\b/.test(t));
+  const open = /\b(?:apri(?:mi)?|mostra(?:mi)?|fammi vedere|fai vedere|fammi trovare)\b.{0,25}\b(?:la cartella|cartella dei file|il file (?:salvat\w*|che hai \w+)|dove l'?ha(?:i)? (?:salvat|mess)\w*|dove lo ha(?:i)? (?:salvat|mess)\w*|dove (?:è|sta) il file)/.test(t);
+  return where || open;
+}
+function fileWhereAnswer() {
+  if (!lastSaved.name) return { text: 'Non ho ancora salvato nessun file. Chiedimi di scriverne uno, per esempio «salvami un PDF con la lista della spesa».', act: null };
+  const n = lastSaved.name;
+  if (lastSaved.kind === 'app') return { text: `L'ho salvato nella cartella Download, dentro Kairos: si chiama ${n}. Te la apro.`, act: () => KairosFiles.openFolder() };
+  if (lastSaved.kind === 'dir') return { text: `È ${lastSaved.where.replace(/«|»/g, '')}, si chiama ${n}. Te la mostro.`, act: () => showSavedLocation(n) };
+  if (lastSaved.kind === 'download') return { text: `È nella cartella Download del dispositivo, si chiama ${n}. Dal browser non posso aprire la cartella, ma posso riaprirti il file.`, act: null };
+  return { text: `L'ho condiviso ${lastSaved.where.replace(/^con /, 'con ')}: si chiama ${n}, è dove hai scelto di salvarlo.`, act: null };
 }
 function fsStatus() {
   const out = $('fsOut'); if (!out) return;
@@ -397,9 +475,9 @@ async function writeFileReq(req, userText) {
     const blob = buildFile(req.name, content);
     dbg('file', 'pronto', { nome: req.name, byte: blob.size, ms: Date.now() - job.t0 });
     const done = (r) => {
+      rememberSaved(r, blob);
       toast(`💾 Salvato «${r.name}» ${r.where}`);
-      const url = URL.createObjectURL(blob);
-      launchCard({ title: `📄 ${r.name} — salvato ${r.where}`, extra: [{ label: 'Apri', primary: true, fn: () => { const w = window.open(url, '_blank'); if (w) w.opener = null; } }] });
+      savedCard(r);
       if (S.tts && !busy && !talking && !listening) speakSegments([{ emo: 'orgoglioso', i: .6, text: `Fatto! Ho salvato ${r.name.replace(/\.(\w+)$/, ' in formato $1')} ${r.where.replace(/«|»/g, '')}.` }], { raw: true });
     };
     try { done(await saveFile(req.name, blob, navigator.userActivation?.isActive)); }
@@ -420,4 +498,5 @@ const FILE_RULE = () => `FILE: puoi scrivere e salvare file sul dispositivo dell
   `Se l'utente ti chiede di scrivere, creare, salvare o esportare un file o un documento, scrivi il tag [file:NOME.ESTENSIONE|cosa deve contenere] ` +
   `(es. [file:lista-spesa.md|lista della spesa per la settimana], [file:lettera-affitto.docx|lettera formale al proprietario per la disdetta], [file:riassunto.pdf|riassunto della nostra conversazione]) ` +
   `e di' solo una frase brevissima (es. "Te lo scrivo subito!"): il contenuto lo scrivi dopo, in un passaggio a parte, e l'app lo salva da sola. ` +
-  `Estensioni: .md (predefinita), .pdf, .docx (Word), .html, .txt, .csv (anche per Excel), .json o quella del linguaggio per il codice. Non dire mai che non puoi creare file.\n`;
+  `Estensioni: .md (predefinita), .pdf, .docx (Word), .html, .txt, .csv (anche per Excel), .json o quella del linguaggio per il codice. Non dire mai che non puoi creare file.\n` +
+  (lastSaved.name ? `Ultimo file salvato: «${lastSaved.name}» ${lastSaved.where.replace(/«|»/g, '')}${lastSaved.path ? ' (percorso: ' + lastSaved.path + ')' : ''}. Se l'utente chiede dove l'hai salvato, diglielo con precisione.\n` : '');

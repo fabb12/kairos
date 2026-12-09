@@ -126,16 +126,34 @@
     try { Object.defineProperty(navigator, 'wakeLock', { value: wakeLock, configurable: true }); } catch {}
   }
 
-  /* ---------- file creati da Kairos: la WebView non scarica i blob, li salva il telefono ---------- */
+  /* ---------- file creati da Kairos: li salva il telefono in Download/Kairos ----------
+     KairosFiles.save(nome, blob) → { name, uri, mime, path } (il nome vero: Android aggiunge " (1)" se esiste già);
+     KairosFiles.openFile(uri, mime) apre il file con l'app giusta, KairosFiles.openFolder() apre la cartella. */
+  let fid = 0;
+  const fwait = new Map();
+  on('filesaved', (d) => { const w = fwait.get(d.id); if (!w) return; fwait.delete(d.id); d.ok ? w.ok(d) : w.ko(new Error(d.err || 'file non salvato')); });
+  const toB64 = (blob) => new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(String(fr.result).split(',')[1] || ''); fr.onerror = () => rej(fr.error); fr.readAsDataURL(blob); });
+  window.KairosFiles = {
+    folder: 'Download › Kairos',
+    async save(name, blob) {
+      const data = await toB64(blob);
+      return new Promise((ok, ko) => {
+        const id = ++fid; fwait.set(id, { ok, ko });
+        A.saveFile(id, String(name || 'kairos-file'), blob.type || '', data);
+        setTimeout(() => { if (fwait.delete(id)) ko(new Error('il telefono non ha risposto')); }, 60000);
+      });
+    },
+    openFile: (uri, mime) => A.openFile(uri || '', mime || ''),
+    openFolder: () => A.openFolder()
+  };
+  // altri download della pagina (link con "download"): stessa strada
   const click = HTMLAnchorElement.prototype.click;
   HTMLAnchorElement.prototype.click = function () {
     if (this.hasAttribute('download') && /^(blob|data):/.test(this.href)) {
-      const name = this.download || 'kairos-file', href = this.href;
-      fetch(href).then(r => r.blob()).then(b => new Promise((res, rej) => {
-        const fr = new FileReader();
-        fr.onload = () => res(A.saveFile(name, b.type || '', String(fr.result).split(',')[1] || ''));
-        fr.onerror = rej; fr.readAsDataURL(b);
-      })).catch(e => console.error('[android] salvataggio file', e));
+      const name = this.download || 'kairos-file';
+      fetch(this.href).then(r => r.blob()).then(b => KairosFiles.save(name, b))
+        .then(r => { try { toast(`💾 Salvato «${r.name}» in Download › Kairos`); } catch {} })
+        .catch(e => { try { toast('Non salvato: ' + e.message); } catch {} });
       return;
     }
     return click.call(this);
