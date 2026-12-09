@@ -452,7 +452,7 @@ async function loadCaVoices(quiet) {
    Chiave gratuita su aistudio.google.com (la stessa del "cervello" Gemini, se lo usi; anche dal server delle chiavi).
    - Modello: con «automatico» Kairos chiede a Google quali modelli TTS ci sono e sceglie il migliore che il piano
      gratuito permette (Flash, versione più alta); se l'elenco non arriva usa gemini-2.5-flash-preview-tts.
-   - Emozioni: la voce si guida a parole («Say in Italian, cheerfully: …»), quindi segue l'emozione della frase.
+   - Testo: a Gemini si manda solo la frase, così com'è (nessuna istruzione di stile, che a volte veniva letta ad alta voce).
    - Il piano gratuito concede POCHE richieste al minuto: le frasi di una risposta vengono unite (la prima parte da
      sola, per partire presto, il resto in una richiesta sola: vedi "merge" in makeSpeaker), gli audio si riusano
      dalla cache e, se Google risponde «quota esaurita» (429), Kairos usa la voce del dispositivo finché la quota
@@ -473,13 +473,6 @@ const GM_VOICES = [
   ['Pulcherrima', 'Pulcherrima · diretta'], ['Algieba', 'Algieba · morbida'], ['Alnilam', 'Alnilam · decisa'], ['Schedar', 'Schedar · equilibrata'],
   ['Rasalgethi', 'Rasalgethi · informativa'], ['Sadaltager', 'Sadaltager · competente']
 ];
-// l'emozione della frase, detta a parole alla voce
-const GM_STYLE = { felice: 'cheerfully', divertito: 'amused, almost laughing', entusiasta: 'with excitement and energy', stupito: 'amazed', sorpreso: 'surprised',
-  innamorato: 'tenderly', commosso: 'moved, with emotion in the voice', orgoglioso: 'proudly', malizioso: 'mischievously', sollevato: 'relieved', sarcastico: 'sarcastically',
-  serio: 'seriously', empatico: 'warmly and kindly', perplesso: 'puzzled', curioso: 'curiously', pensieroso: 'thoughtfully', concentrato: 'focused', confuso: 'confused',
-  scettico: 'skeptically', annoiato: 'bored', assonnato: 'sleepily, yawning', deluso: 'disappointed', triste: 'sadly', imbarazzato: 'embarrassed, hesitant',
-  preoccupato: 'worried', stordito: 'dazed', spaventato: 'scared', infastidito: 'annoyed', arrabbiato: 'angrily', furioso: 'furiously', disgustato: 'disgusted',
-  euforico: 'euphorically', sereno: 'calmly', nostalgico: 'nostalgically', determinato: 'with determination', sognante: 'dreamily', sospettoso: 'suspiciously' };
 const gmHeaders = () => ({ 'x-goog-api-key': gemKey(), 'content-type': 'application/json' });
 // il modello migliore tra quelli che ci sono: Flash (gratis) prima di Pro, versione più alta, stabile prima di preview
 function gmBest(list) {
@@ -517,11 +510,9 @@ function gmCooldown(msg, d) {
   gm.coolUntil = Date.now() + clamp(ms || 60000, 15000, 6 * 3600000);
   warn('tts', 'Gemini: quota esaurita, uso la voce del dispositivo', { per_secondi: Math.round((gm.coolUntil - Date.now()) / 1000) });
 }
-function gmPrompt(text, emo, i, loud, plain) {
-  if (plain) return text;
-  const st = loud ? 'shouting angrily' : S.gmExpr && (i ?? .7) >= .3 ? GM_STYLE[emo] || '' : '';
-  return `Say in Italian${st ? ', ' + st : ''}: ${text}`;
-}
+// a Gemini va SOLO la frase, così com'è: nessuna istruzione di stile o di emozione davanti,
+// perché il modello a volte la leggeva ad alta voce ("Say in Italian, cheerfully: …").
+// Il tono lo ricava da sé dal testo (punteggiatura, parole).
 function geminiJob(text, emo, i, gen, loud) {
   const job = { sr: GM_SR, chunks: [], raw: [], tl: estTimeline(text, 1), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
@@ -533,8 +524,8 @@ function geminiJob(text, emo, i, gen, loud) {
     const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
     try {
       model = await gmModel();
-      const st = loud ? 'loud' : S.gmExpr ? GM_STYLE[emo] || '-' : '-';
-      const key = `https://kairos-tts.local/gm1/${model}/${S.gmVoice}/${fnv(st)}/${fnv(text)}-${text.length}`;
+      // gm2: gli audio della vecchia versione (gm1) potevano contenere l'istruzione detta a voce
+      const key = `https://kairos-tts.local/gm2/${model}/${S.gmVoice}/${fnv(text)}-${text.length}`;
       if (S.gmCache && 'caches' in window) {
         try {
           cache = await caches.open('kairos-tts');
@@ -558,9 +549,8 @@ function geminiJob(text, emo, i, gen, loud) {
         if (!had && job.chunks.length) dbg('tts', `Gemini: primo audio dopo ${Math.round(performance.now() - t0)} ms`, text.slice(0, 40));
         notify();
       };
-      // a volte il modello "risponde" invece di leggere: si riprova una volta con il testo nudo
-      for (let attempt = 0; attempt < 2 && !job.chunks.length; attempt++) {
-        const body = { contents: [{ role: 'user', parts: [{ text: gmPrompt(text, emo, i, loud, attempt > 0) }] }],
+      for (let attempt = 0; attempt < 1 && !job.chunks.length; attempt++) {
+        const body = { contents: [{ role: 'user', parts: [{ text }] }],
           generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gmVoice } } } } };
         const stream = !gm.noStream;
         guard(20000);
@@ -592,7 +582,6 @@ function geminiJob(text, emo, i, gen, loud) {
           if (gen !== speakGen) return;
           take(d);
         }
-        if (!job.chunks.length) dbg('tts', 'Gemini non ha mandato audio' + (attempt ? '' : ': riprovo con il testo nudo'));
       }
       if (!job.chunks.length) throw new Error('Gemini non ha mandato audio');
       if (job.est && job.tl.length) { const o = job.onset || 0, f = Math.max(.1, job.dur - o) / Math.max(.1, job.tl[job.tl.length - 1].e - o); for (const x of job.tl) { x.s = o + (x.s - o) * f; x.e = o + (x.e - o) * f; } }
