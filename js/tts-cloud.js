@@ -33,17 +33,51 @@ function ensureAudio() {
    4. Con l'interruttore silenzioso attivo iOS zittisce Web Audio (le voci cloud); dopo il riconoscimento vocale
       l'audio resta in modalità "chiamata" (esce piano, dall'altoparlante dell'orecchio). Da iOS 17 si chiede
       la modalità "riproduzione" (navigator.audioSession), e si torna ad 'auto' quando serve il microfono. */
-const iosAudio = { tts: false };
-function audioPlayback() {
+const iosAudio = { tts: false, el: null, ok: false };
+/* 5. Interruttore silenzioso: navigator.audioSession non basta sempre (e manca prima di iOS 16.4). Il rimedio
+      sicuro: mentre parla suona un elemento <audio> (una traccia di silenzio in loop). Un elemento multimediale
+      che suona mette iOS in modalità "riproduzione", che ignora l'interruttore, e con lui si sentono anche
+      Web Audio e la voce del dispositivo. Va avviato la prima volta dentro un tocco; poi può ripartire da solo.
+      Si ferma quando ha finito di parlare (audioCool) e quando si apre il microfono. */
+function silentEl() {
+  if (iosAudio.el || !IOS) return iosAudio.el;
   try {
-    if (!navigator.audioSession || listening || barge.stream) return;
-    if (navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
+    const sr = 8000, n = sr / 2, buf = new ArrayBuffer(44 + n * 2), d = new DataView(buf);
+    const w = (o, t) => { for (let k = 0; k < t.length; k++) d.setUint8(o + k, t.charCodeAt(k)); };
+    w(0, 'RIFF'); d.setUint32(4, 36 + n * 2, true); w(8, 'WAVEfmt '); d.setUint32(16, 16, true); d.setUint16(20, 1, true);
+    d.setUint16(22, 1, true); d.setUint32(24, sr, true); d.setUint32(28, sr * 2, true); d.setUint16(32, 2, true); d.setUint16(34, 16, true);
+    w(36, 'data'); d.setUint32(40, n * 2, true);
+    const a = document.createElement('audio');
+    a.src = URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+    a.loop = true; a.preload = 'auto'; a.setAttribute('playsinline', ''); a.setAttribute('webkit-playsinline', '');
+    a.setAttribute('x-webkit-airplay', 'deny'); a.disableRemotePlayback = true;
+    iosAudio.el = a;
   } catch {}
+  return iosAudio.el;
 }
-function audioForMic() { try { if (navigator.audioSession && navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch {} }
+function silentPlay() {
+  const a = silentEl(); if (!a || !a.paused) return;
+  try { const p = a.play(); p?.then(() => { iosAudio.ok = true; }, () => {}); } catch {}
+}
+function silentStop() { const a = iosAudio.el; if (a && !a.paused) try { a.pause(); } catch {} }
+function audioPlayback(play = true) {
+  if (listening || barge.stream) return;
+  if (play) silentPlay();
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback'; } catch {}
+}
+function audioForMic() {
+  silentStop();
+  try { if (navigator.audioSession && navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch {}
+}
 function unlockAudio(e) {
   const gesture = e.type !== 'pointerdown';   // con il dito pointerdown non sblocca nulla
-  if (gesture) audioPlayback();
+  if (gesture) {
+    if (IOS && !iosAudio.ok && !listening) {   // primo tocco: avvia (e sblocca) la traccia muta, poi la ferma se non sta parlando
+      const a = silentEl();
+      try { a?.play()?.then(() => { iosAudio.ok = true; if (!talking && !warm.src) a.pause(); }, () => {}); } catch {}
+    }
+    audioPlayback(false);   // un tocco qualsiasi non deve far partire la traccia muta (fermerebbe la musica di altre app)
+  }
   ensureAudio();
   if (!actx) return;
   if (gesture && actx.state !== 'running') {
@@ -58,7 +92,7 @@ function unlockAudio(e) {
 }
 for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlockAudio, true);
 // tornando all'app iOS rimette l'audio in pausa: al prossimo tocco va risbloccato (anche la voce del dispositivo)
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { iosAudio.tts = false; ensureAudio(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { iosAudio.tts = false; ensureAudio(); } else silentStop(); });
 // ogni apertura del microfono (ascolto dei fischi, calibrazione, barge-in, registrazioni) riporta l'audio in 'auto'
 if (navigator.audioSession && navigator.mediaDevices?.getUserMedia) {
   const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
@@ -97,7 +131,7 @@ function audioWarm(holdMs = 12000) {
   }
   warm.stopT = setTimeout(audioCool, holdMs);
 }
-function audioCool() { clearTimeout(warm.stopT); try { warm.src?.stop(); } catch {} warm.src = null; }
+function audioCool() { clearTimeout(warm.stopT); try { warm.src?.stop(); } catch {} warm.src = null; silentStop(); }
 // da quanto l'uscita sta davvero suonando: finché l'audio è sospeso non conta
 const warmAge = () => warm.src && actx?.state === 'running' ? performance.now() - warm.since : 0;
 // tiene accesa l'uscita e, se si è appena accesa, aspetta che sia pronta (serve alla voce del dispositivo,
