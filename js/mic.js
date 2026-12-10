@@ -101,6 +101,7 @@ function startListening() {
     else if (e.error === 'network' || e.error === 'audio-capture') { mic.errs++; if (mic.errs === 1 || mic.errs % 5 === 0) toast(e.error === 'network' ? (window.KAIROS_APP ? `Il riconoscimento vocale del telefono non risponde${e.message ? ' (' + e.message + ')' : ''}: riprovo. Se continua, aggiorna l'app Google dal Play Store.` : 'Il riconoscimento vocale non raggiunge la rete: riprovo.') : 'Il microfono è occupato: riprovo.'); }
   };
   r.onend = () => { if (gen === mic.gen) ended(); };
+  audioForMic();   // iPhone: l'audio era in modalità "riproduzione", il riconoscimento vuole il microfono
   try { r.start(); }
   catch { mic.lastErr = 'start'; mic.errs++; ended(); return false; }
   return true;

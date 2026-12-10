@@ -19,11 +19,51 @@ function ensureAudio() {
       // ogni volta che l'audio si riattiva (telefono sbloccato, app tornata in primo piano) l'uscita va risvegliata da capo
       actx.addEventListener?.('statechange', () => { if (actx.state === 'running') warm.since = performance.now(); });
     }
-    if (actx.state === 'suspended') actx.resume();
+    // su iPhone lo stato può essere anche 'interrupted' (dopo il microfono, una chiamata, lo schermo bloccato)
+    if (actx.state !== 'running' && actx.state !== 'closed') actx.resume().catch?.(() => {});
   } catch {}
 }
-addEventListener('pointerdown', ensureAudio, true);
-addEventListener('keydown', ensureAudio, true);
+/* ---------- iPhone/iPad (Safari, e ogni browser su iOS perché usano tutti WebKit) ----------
+   1. L'audio si sblocca solo dentro un tocco "vero": per WebKit è touchend/click/pointerup, NON pointerdown
+      (con il dito pointerdown non conta come gesto). Prima ascoltavamo solo pointerdown: l'audio restava muto.
+   2. Web Audio va anche "suonato" una volta nel tocco (un campione di silenzio), non basta resume().
+   3. La voce del dispositivo (speechSynthesis) è bloccata finché la prima speak() non avviene dentro un tocco:
+      le risposte arrivano dopo la rete, fuori dal tocco, e venivano scartate in silenzio. La sblocchiamo al
+      primo tocco con una frase muta.
+   4. Con l'interruttore silenzioso attivo iOS zittisce Web Audio (le voci cloud); dopo il riconoscimento vocale
+      l'audio resta in modalità "chiamata" (esce piano, dall'altoparlante dell'orecchio). Da iOS 17 si chiede
+      la modalità "riproduzione" (navigator.audioSession), e si torna ad 'auto' quando serve il microfono. */
+const iosAudio = { tts: false };
+function audioPlayback() {
+  try {
+    if (!navigator.audioSession || listening || barge.stream) return;
+    if (navigator.audioSession.type !== 'playback') navigator.audioSession.type = 'playback';
+  } catch {}
+}
+function audioForMic() { try { if (navigator.audioSession && navigator.audioSession.type !== 'auto') navigator.audioSession.type = 'auto'; } catch {} }
+function unlockAudio(e) {
+  const gesture = e.type !== 'pointerdown';   // con il dito pointerdown non sblocca nulla
+  if (gesture) audioPlayback();
+  ensureAudio();
+  if (!actx) return;
+  if (gesture && actx.state !== 'running') {
+    try { const b = actx.createBuffer(1, 1, actx.sampleRate), s = actx.createBufferSource(); s.buffer = b; s.connect(actx.destination); s.start(0); } catch {}
+  }
+  if (gesture && IOS && !iosAudio.tts && synth && !synth.speaking && !synth.pending && e.type !== 'pointerup') {
+    try {
+      const u = new SpeechSynthesisUtterance(' '); u.volume = 0; u.lang = S.lang || 'it-IT';
+      synth.speak(u); iosAudio.tts = true;
+    } catch {}
+  }
+}
+for (const ev of ['pointerdown', 'pointerup', 'touchend', 'click', 'keydown']) addEventListener(ev, unlockAudio, true);
+// tornando all'app iOS rimette l'audio in pausa: al prossimo tocco va risbloccato (anche la voce del dispositivo)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { iosAudio.tts = false; ensureAudio(); } });
+// ogni apertura del microfono (ascolto dei fischi, calibrazione, barge-in, registrazioni) riporta l'audio in 'auto'
+if (navigator.audioSession && navigator.mediaDevices?.getUserMedia) {
+  const gum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+  navigator.mediaDevices.getUserMedia = (c) => { if (c?.audio) audioForMic(); return gum(c); };
+}
 function audioLevel() {
   analyser.getByteTimeDomainData(levelBuf);
   let s = 0; for (let i = 0; i < levelBuf.length; i++) { const v = (levelBuf[i] - 128) / 128; s += v * v; }
@@ -63,7 +103,7 @@ const warmAge = () => warm.src && actx?.state === 'running' ? performance.now() 
 // tiene accesa l'uscita e, se si è appena accesa, aspetta che sia pronta (serve alla voce del dispositivo,
 // che non passa dall'orologio dell'audio e non può partire "con un margine")
 async function audioReady() {
-  audioWarm(); if (!actx) return;
+  audioPlayback(); audioWarm(); if (!actx) return;
   if (actx.state !== 'running') { try { await Promise.race([actx.resume(), new Promise(r => setTimeout(r, 800))]); } catch {} }
   const w = WARM_LEAD - warmAge();
   if (w > 0 && actx.state === 'running') await new Promise(r => setTimeout(r, w));
@@ -202,7 +242,7 @@ function playStream(job, gen, loud) {
     const srcs = new Set();
     let idx = 0, nextT = 0, started = false, fin = false, waitT = 0;
     const t0 = performance.now();
-    audioWarm();
+    audioPlayback(); audioWarm();
     const end = () => {
       if (fin) return; fin = true; job.onData = null; clearTimeout(waitT);
       for (const s of srcs) { try { s.onended = null; s.stop(); } catch {} }
