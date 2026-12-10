@@ -87,8 +87,10 @@ function pickVoice() {
 }
 
 let cancelCur = null;   // interrompe ciò che sta suonando ora
-const ttsRate = () => clamp(+S.rate * (persona().rate || 1), .5, 2);
-const ttsPitch = () => clamp(+S.pitch * (persona().pitch || 1), .3, 2);
+// valori non validi (impostazione mancante) farebbero fallire speak() e la voce non partirebbe mai
+const num = (v, d) => Number.isFinite(+v) && v !== '' && v != null ? +v : d;
+const ttsRate = () => clamp(num(S.rate, 1.05) * (persona().rate || 1), .5, 2);
+const ttsPitch = () => clamp(num(S.pitch, 1.25) * (persona().pitch || 1), .3, 2);
 
 // una frase con la voce del dispositivo; risolve con true se è stata davvero pronunciata
 function speakOne(text, onStart, emo, inten, loud) {
@@ -120,7 +122,9 @@ function speakOne(text, onStart, emo, inten, loud) {
     u.onend = () => end(true);
     u.onerror = () => end(started, true);
     // nell'app Android la prima frase può tardare (il motore vocale si sta caricando): si aspetta di più
-    wd = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, window.KAIROS_APP ? 9000 : 3500);
+    // su iPhone la prima frase può tardare anche lei (carica la voce): stessa pazienza
+    wd = setTimeout(() => { if (!started) { synth.cancel(); end(false); } }, window.KAIROS_APP || IOS ? 9000 : 3500);
+    speakOne.u = u;   // Safari (e Chrome) perdono gli eventi se la frase non resta referenziata: onend non arrivava più
     synth.speak(u);
     if (synth.paused) synth.resume();   // Chrome a volte resta in pausa
   });
