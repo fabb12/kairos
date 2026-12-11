@@ -5,7 +5,7 @@
    Richieste:   GET  /config                → quali servizi hanno una chiave + impostazioni predefinite per l'app
                 ANY  /<servizio>/<percorso>   → inoltrata a https://<api del servizio>/<percorso>
                 GET  /search?q=…&n=6          → ricerca web per l'agente di Kairos (Brave o Tavily se hanno la chiave,
-                                                altrimenti DuckDuckGo, gratis e senza chiave)
+                                                più Bing, DuckDuckGo, Google News e Wikipedia, gratis e in parallelo)
                 GET  /read?url=…              → testo leggibile di una pagina web (per leggere i risultati)
                 WS   /link?room=…             → canale in tempo reale tra Kairos (dialogo e riunione): una "stanza"
                                                 (Durable Object ROOMS, classe KairosRoom) inoltra i messaggi di
@@ -34,59 +34,129 @@ const PASS_HEADERS = ['content-type', 'accept', 'anthropic-version', 'anthropic-
 // impostazioni predefinite per chi apre l'app la prima volta: variabile del Worker → impostazione dell'app
 const DEFAULTS = { DEFAULT_PRESET: 'preset', DEFAULT_MODEL: 'model', DEFAULT_ENGINE: 'engine', DEFAULT_CARTESIA_VOICE: 'caVoice', DEFAULT_CARTESIA_MODEL: 'caModel', DEFAULT_ELEVEN_VOICE: 'elVoice', DEFAULT_GEMINI_VOICE: 'gmVoice', DEFAULT_PERSONALITY: 'personality' };
 
-/* ---------- agente di ricerca: cerca sul web e legge le pagine ---------- */
-const UA = 'Mozilla/5.0 (compatible; KairosAgent/1.0; +https://github.com/fabb12/kairos)';
-const decodeHtml = (s) => String(s || '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
-  .replace(/&#x27;|&#39;/g, "'").replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/\s+/g, ' ').trim();
+/* ---------- agente di ricerca: cerca sul web e legge le pagine ----------
+   Un solo motore gratuito non basta: dai server di Cloudflare DuckDuckGo spesso blocca (202, 522) e Google News
+   risponde "troppe richieste" (429, 503). Per questo i motori gratuiti partono tutti insieme, ognuno con un
+   tempo massimo, e i risultati si uniscono (senza doppioni): basta che ne risponda uno. Brave e Tavily, se hanno
+   la chiave, vengono prima. Le ricerche riuscite restano in memoria qualche minuto. */
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const BOT_UA = 'KairosAgent/1.1 (https://github.com/fabb12/kairos)';   // Wikipedia chiede un nome riconoscibile
+const ENGINE_MS = 6500;
+const tfetch = (u, opt = {}, ms = ENGINE_MS) => fetch(u, { ...opt, signal: AbortSignal.timeout(ms) });
+const decodeHtml = (s) => String(s || '').replace(/^<!\[CDATA\[|\]\]>$/g, '').replace(/<[^>]+>/g, '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"')
+  .replace(/&#x27;|&#39;|&apos;/g, "'").replace(/&nbsp;/g, ' ').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCharCode(parseInt(n, 16)))
+  .replace(/\s+/g, ' ').trim();
+const fmtDate = (d) => { const t = new Date(d); return isNaN(t) ? '' : t.toLocaleDateString('it-IT'); };
+// gli elementi di un feed RSS (Google News, Bing)
+function rssItems(xml) {
+  return xml.split(/<item>/).slice(1).map(it => {
+    const tag = (k) => decodeHtml(decodeHtml(((new RegExp(`<${k}[^>]*>([\\s\\S]*?)<\\/${k}>`, 'i').exec(it) || [])[1] || '')));
+    return { title: tag('title'), link: tag('link'), desc: tag('description'), date: tag('pubDate'), source: tag('source') || tag('News:Source') };
+  });
+}
 async function searchBrave(q, n, key) {
-  const r = await fetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${n}&search_lang=it&country=IT`, { headers: { 'x-subscription-token': key, accept: 'application/json' } });
+  const r = await tfetch(`https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(q)}&count=${n}&search_lang=it&country=IT`, { headers: { 'x-subscription-token': key, accept: 'application/json' } });
   if (!r.ok) throw new Error('Brave ' + r.status);
   const d = await r.json();
   return (d.web?.results || []).map(x => ({ title: decodeHtml(x.title), url: x.url, snippet: decodeHtml(x.description), date: x.age || '' }));
 }
 async function searchTavily(q, n, key) {
-  const r = await fetch('https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+  const r = await tfetch('https://api.tavily.com/search', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({ query: q, max_results: n, search_depth: 'basic' }) });
   if (!r.ok) throw new Error('Tavily ' + r.status);
   const d = await r.json();
   return (d.results || []).map(x => ({ title: x.title, url: x.url, snippet: x.content || '', text: x.content || '' }));
 }
+// Bing: il formato RSS è pensato per i programmi e non ha captcha
+async function searchBing(q, n) {
+  const r = await tfetch(`https://www.bing.com/search?format=rss&q=${encodeURIComponent(q)}&setlang=it-IT&cc=IT&mkt=it-IT&count=${n}`, { headers: { 'user-agent': UA, 'accept-language': 'it-IT,it;q=0.9' } });
+  if (!r.ok) throw new Error('Bing ' + r.status);
+  return rssItems(await r.text()).filter(x => x.title && /^https?:/.test(x.link)).slice(0, n)
+    .map(x => ({ title: x.title, url: x.link, snippet: x.desc, date: fmtDate(x.date) }));
+}
+async function searchBingNews(q, n) {
+  const r = await tfetch(`https://www.bing.com/news/search?format=rss&q=${encodeURIComponent(q)}&setlang=it-IT&cc=IT&mkt=it-IT`, { headers: { 'user-agent': UA, 'accept-language': 'it-IT,it;q=0.9' } });
+  if (!r.ok) throw new Error('Bing News ' + r.status);
+  return rssItems(await r.text()).map(x => {
+    // i link passano da bing.com/news/apiclick.aspx?…&url=<indirizzo vero>
+    let url = x.link; const m = /[?&]url=([^&]+)/i.exec(url); if (m) { try { url = decodeURIComponent(m[1]); } catch {} }
+    return { title: x.title, url, source: x.source, snippet: x.desc, date: fmtDate(x.date) };
+  }).filter(x => x.title && /^https?:/.test(x.url)).slice(0, n);
+}
+function ddgUrl(raw) {
+  let url = raw.replace(/&amp;/g, '&');
+  const u = /[?&]uddg=([^&]+)/.exec(url); if (u) url = decodeURIComponent(u[1]);
+  if (url.startsWith('//')) url = 'https:' + url;
+  return /^https?:\/\//.test(url) && !/duckduckgo\.com\/y\.js|ad_provider|ad_domain/.test(url) ? url : '';
+}
 async function searchDdg(q, n) {
-  const r = await fetch('https://html.duckduckgo.com/html/', { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA, 'accept-language': 'it-IT,it;q=0.9' },
-    body: 'q=' + encodeURIComponent(q) + '&kl=it-it' });
-  if (!r.ok || r.status === 202) throw new Error('DuckDuckGo ' + r.status);
-  const html = await r.text(), out = [];
-  // DuckDuckGo a volte blocca i server (pagina "anomaly"/captcha): lo segnaliamo, così si passa a Google News
-  if (/anomaly-modal|challenge-form|captcha/i.test(html) && !/result__a/.test(html)) throw new Error('DuckDuckGo ha bloccato la richiesta');
-  // ogni risultato: il link del titolo e, prima del risultato successivo, il suo estratto
-  const parts = html.split(/(?=<a[^>]+class="result__a")/).slice(1);
-  for (const part of parts) {
-    if (out.length >= n) break;
-    const m = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>(?:[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div|td)>)?/.exec(part);
-    if (!m) continue;
-    let url = m[1].replace(/&amp;/g, '&');
-    const u = /[?&]uddg=([^&]+)/.exec(url); if (u) url = decodeURIComponent(u[1]);
-    if (url.startsWith('//')) url = 'https:' + url;
-    if (!/^https?:\/\//.test(url) || /duckduckgo\.com\/y\.js|ad_provider/.test(url)) continue;
-    out.push({ title: decodeHtml(m[2]), url, snippet: decodeHtml(m[3] || '') });
+  const head = { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': UA, 'accept-language': 'it-IT,it;q=0.9' };
+  let r = await tfetch('https://html.duckduckgo.com/html/', { method: 'POST', headers: head, body: 'q=' + encodeURIComponent(q) + '&kl=it-it' }, 5000);
+  let html = r.ok && r.status !== 202 ? await r.text() : '';
+  const out = [];
+  if (/result__a/.test(html)) {
+    for (const part of html.split(/(?=<a[^>]+class="result__a")/).slice(1)) {
+      if (out.length >= n) break;
+      const m = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>(?:[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/(?:a|div|td)>)?/.exec(part);
+      const url = m && ddgUrl(m[1]); if (url) out.push({ title: decodeHtml(m[2]), url, snippet: decodeHtml(m[3] || '') });
+    }
+    return out;
   }
+  // la versione "lite" a volte risponde quando l'altra blocca
+  r = await tfetch('https://lite.duckduckgo.com/lite/', { method: 'POST', headers: head, body: 'q=' + encodeURIComponent(q) + '&kl=it-it' }, 4000);
+  html = r.ok && r.status !== 202 ? await r.text() : '';
+  for (const part of html.split(/(?=<a[^>]+class=['"]result-link['"])/).slice(1)) {
+    if (out.length >= n) break;
+    const m = /<a[^>]+href=['"]([^'"]+)['"][^>]*>([\s\S]*?)<\/a>(?:[\s\S]*?class=['"]result-snippet['"][^>]*>([\s\S]*?)<\/td>)?/.exec(part);
+    const url = m && ddgUrl(m[1]); if (url) out.push({ title: decodeHtml(m[2]), url, snippet: decodeHtml(m[3] || '') });
+  }
+  if (!out.length) throw new Error('DuckDuckGo ha bloccato la richiesta (' + r.status + ')');
   return out;
 }
 // Google News (RSS, gratis e senza chiave): ottimo per notizie, risultati, fatti recenti
 async function searchNews(q, n) {
-  const r = await fetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=it&gl=IT&ceid=IT:it`, { headers: { 'user-agent': UA } });
+  const r = await tfetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=it&gl=IT&ceid=IT:it`, { headers: { 'user-agent': UA } });
   if (!r.ok) throw new Error('Google News ' + r.status);
-  const xml = await r.text(), out = [];
-  for (const it of xml.split('<item>').slice(1)) {
-    if (out.length >= n) break;
-    const tag = (k) => decodeHtml(((new RegExp(`<${k}[^>]*>([\\s\\S]*?)<\\/${k}>`).exec(it) || [])[1] || '').replace(/^<!\[CDATA\[|\]\]>$/g, ''));
-    const title = tag('title'), url = tag('link'), src = tag('source'), date = tag('pubDate');
-    if (!title || !/^https?:/.test(url)) continue;
-    out.push({ title, url, source: src, snippet: `${title}${src ? ' (' + src + ')' : ''}`, text: `${title}${src ? ' — ' + src : ''}${date ? ', ' + date : ''}`, date: date ? new Date(date).toLocaleDateString('it-IT') : '' });
-  }
-  return out;
+  return rssItems(await r.text()).filter(x => x.title && /^https?:/.test(x.link)).slice(0, n).map(x => ({ title: x.title, url: x.link, source: x.source,
+    snippet: `${x.title}${x.source ? ' (' + x.source + ')' : ''}`, text: `${x.title}${x.source ? ' — ' + x.source : ''}${x.date ? ', ' + x.date : ''}`, date: fmtDate(x.date) }));
 }
-const NEWSY = /\b(notizi\w*|news|ultim[oaie]|oggi|ieri|stamattina|stasera|domani|risultat\w*|partit\w*|classifica|prezz\w*|quotazion\w*|borsa|elezion\w*|guerra|meteo|morto|mort[ae]|arrestat\w*|annunciat\w*|uscit[oa]|202\d)\b/i;
+// Wikipedia: sempre raggiungibile, utile per persone, luoghi, opere (non per le notizie del giorno)
+async function searchWiki(q, n) {
+  const r = await tfetch(`https://it.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=${Math.min(n, 3)}&prop=extracts|info&inprop=url&exintro=1&explaintext=1&exchars=1200`, { headers: { 'user-agent': BOT_UA } });
+  if (!r.ok) throw new Error('Wikipedia ' + r.status);
+  const d = await r.json();
+  return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).map(p => ({ title: p.title + ' — Wikipedia', url: p.fullurl, source: 'Wikipedia', snippet: p.extract || '', text: p.extract || '' }));
+}
+const NEWSY = /\b(notizi\w*|news|ultim[oaie]|nuov[oaie]|recent\w*|attual\w*|oggi|ieri|stamattina|stasera|domani|settimana|risultat\w*|partit\w*|classifica|prezz\w*|quotazion\w*|borsa|elezion\w*|guerra|meteo|morto|mort[ae]|arrestat\w*|annunciat\w*|uscit[oaie]|esce|escono|uscir\w*|in uscita|al cinema|202\d)\b/i;
+const urlKey = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, ''); } catch { return u; } };
+const recent = new Map();   // ricerche riuscite degli ultimi minuti (per isolato del Worker): meno richieste ai motori
+async function webSearch(q, n, env) {
+  const ck = q.toLowerCase() + '|' + n, hit = recent.get(ck);
+  if (hit && Date.now() - hit.t < 10 * 60000) return { ...hit.d, cached: true };
+  const errors = [], lists = [];
+  const run = async (name, fn) => { try { const r = await fn(); if (r.length) lists.push([name, r]); else errors.push(name + ': nessun risultato'); } catch (err) { errors.push(name + ': ' + (err.name === 'TimeoutError' ? 'troppo lento' : err.message)); } };
+  // 1. i motori con la chiave (più affidabili), uno dopo l'altro
+  if (env.BRAVE_API_KEY) await run('Brave', () => searchBrave(q, n, env.BRAVE_API_KEY));
+  if (!lists.length && env.TAVILY_API_KEY) await run('Tavily', () => searchTavily(q, n, env.TAVILY_API_KEY));
+  const newsy = NEWSY.test(q);
+  // 2. i motori gratuiti, tutti insieme (con la chiave solo quelli delle notizie, se la domanda è d'attualità)
+  const free = lists.length ? (newsy ? [['Bing News', searchBingNews], ['Google News', searchNews]] : [])
+    : [['Bing', searchBing], ['Bing News', searchBingNews], ['DuckDuckGo', searchDdg], ['Google News', searchNews], ['Wikipedia', searchWiki]];
+  await Promise.all(free.map(([name, fn]) => run(name, () => fn(q, n))));
+  // 3. si uniscono a turno (il primo di ogni motore, poi il secondo…), le notizie prima se la domanda è d'attualità
+  const order = newsy ? ['Brave', 'Tavily', 'Bing News', 'Google News', 'Bing', 'DuckDuckGo', 'Wikipedia'] : ['Brave', 'Tavily', 'Bing', 'DuckDuckGo', 'Wikipedia', 'Bing News', 'Google News'];
+  lists.sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0]));
+  const seen = new Set(), results = [], used = new Set(), max = Math.max(n, 8);
+  for (let i = 0; results.length < max && lists.some(([, r]) => i < r.length); i++)
+    for (const [name, r] of lists) {
+      const x = r[i]; if (!x || results.length >= max) continue;
+      const k = urlKey(x.url); if (seen.has(k)) continue;
+      seen.add(k); used.add(name); results.push({ ...x, engine: name });
+    }
+  const d = { engine: [...used].join(' + '), results, errors };
+  if (results.length) { recent.set(ck, { t: Date.now(), d }); if (recent.size > 80) recent.delete(recent.keys().next().value); }
+  return d;
+}
 
 // solo siti pubblici: niente indirizzi interni
 function publicUrl(raw) {
@@ -98,7 +168,9 @@ function publicUrl(raw) {
 }
 async function readPage(raw) {
   const u = publicUrl(raw); if (!u) throw new Error('indirizzo non permesso');
-  const r = await fetch(u, { headers: { 'user-agent': UA, accept: 'text/html,text/plain', 'accept-language': 'it-IT,it;q=0.9' }, redirect: 'follow', cf: { cacheTtl: 600 } });
+  // i link di Google News portano a una pagina che reindirizza con JavaScript: non si possono leggere
+  if (/(^|\.)news\.google\.com$/.test(u.hostname)) throw new Error('pagina non leggibile');
+  const r = await tfetch(u, { headers: { 'user-agent': UA, accept: 'text/html,text/plain', 'accept-language': 'it-IT,it;q=0.9' }, redirect: 'follow', cf: { cacheTtl: 600 } }, 7000);
   if (!r.ok) throw new Error('HTTP ' + r.status);
   const type = r.headers.get('content-type') || '';
   if (!/text\/html|text\/plain|xhtml/.test(type)) throw new Error('non è una pagina di testo');
@@ -107,9 +179,12 @@ async function readPage(raw) {
   while (html.length < 1500000) { const { done, value } = await reader.read(); if (done) break; html += dec.decode(value, { stream: true }); }
   try { reader.cancel(); } catch {}
   const title = decodeHtml((/<title[^>]*>([\s\S]*?)<\/title>/i.exec(html) || [])[1] || '');
+  // la descrizione della pagina: utile quando il testo vero è caricato con JavaScript
+  const meta = decodeHtml((/<meta[^>]+(?:name|property)=["'](?:og:)?description["'][^>]+content=["']([^"']*)/i.exec(html) || /<meta[^>]+content=["']([^"']*)["'][^>]+(?:name|property)=["'](?:og:)?description["']/i.exec(html) || [])[1] || '');
   const body = html.replace(/<head[\s\S]*?<\/head>/i, ' ').replace(/<(script|style|noscript|svg|nav|footer|header|aside|form|iframe)[\s\S]*?<\/\1>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<\/(p|div|li|h[1-6]|tr|br|section|article)>|<br\s*\/?>/gi, '\n');
-  const text = body.split('\n').map(decodeHtml).filter(l => l.length > 40).join('\n').slice(0, 12000);
+  let text = body.split('\n').map(decodeHtml).filter(l => l.length > 40).join('\n').slice(0, 12000);
+  if (meta && !text.includes(meta.slice(0, 60))) text = meta + '\n' + text;
   return { title, url: u.href, text };
 }
 
@@ -192,7 +267,7 @@ export default {
     if (url.pathname === '/' || url.pathname === '/config') {
       const defaults = {};
       for (const [envName, setting] of Object.entries(DEFAULTS)) if (env[envName]) defaults[setting] = env[envName];
-      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'DuckDuckGo', link: !!env.ROOMS }, 200, origin);
+      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS }, 200, origin);
     }
 
     // canale tra Kairos: la connessione passa alla stanza (un Durable Object per stanza)
@@ -213,20 +288,9 @@ export default {
       if (!(await dailyOk(env, 'agent'))) return json({ error: 'limite giornaliero delle ricerche raggiunto' }, 429, origin);
       try {
         if (url.pathname === '/read') return json(await readPage(url.searchParams.get('url') || ''), 200, origin);
-        const q = (url.searchParams.get('q') || '').slice(0, 200), n = Math.min(10, +url.searchParams.get('n') || 6);
+        const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 200), n = Math.min(10, +url.searchParams.get('n') || 6);
         if (!q) return json({ error: 'manca la domanda' }, 400, origin);
-        let results = [], engine = '';
-        const errors = [];
-        // per notizie e fatti recenti Google News prima; poi Brave/Tavily (se hanno la chiave), DuckDuckGo e di nuovo Google News come ripiego
-        const chain = [['Brave', env.BRAVE_API_KEY && (() => searchBrave(q, n, env.BRAVE_API_KEY))], ['Tavily', env.TAVILY_API_KEY && (() => searchTavily(q, n, env.TAVILY_API_KEY))],
-          ['DuckDuckGo', () => searchDdg(q, n)], ['Google News', () => searchNews(q, n)]];
-        if (NEWSY.test(q) && !env.BRAVE_API_KEY && !env.TAVILY_API_KEY) chain.unshift(chain.pop());
-        for (const [name, fn] of chain) {
-          if (!fn) continue;
-          try { results = await fn(); engine = name; if (results.length) break; errors.push(name + ': nessun risultato'); }
-          catch (err) { errors.push(name + ': ' + err.message); }
-        }
-        return json({ engine: results.length ? engine : '', results, errors }, 200, origin);
+        return json(await webSearch(q, n, env), 200, origin);
       } catch (err) { return json({ error: err.message }, 502, origin); }
     }
 

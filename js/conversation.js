@@ -297,7 +297,7 @@ async function send(text, opts = {}) {
   }
   // agente: risultati della ricerca (passo automatico) o ricerca chiesta direttamente ("cerca online…")
   let agentMsg = null, searched = opts.searchRes || null;
-  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && !wantImg ? detectSearch(text) : null;
+  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && !wantImg ? (detectSearch(text) || detectFresh(text)) : null;
   if (!searched && askSearch) {
     thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
     searched = await research(askSearch);   // non lancia mai errori e ha un tempo massimo

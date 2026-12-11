@@ -39,13 +39,30 @@ function markSounds(t) {
 }
 const stripSounds = (t) => t.replace(MK_RX, ' ').replace(/\s+/g, ' ').replace(/^\s*[,.]\s*/, '').trim();
 const soundsIn = (t) => [...t.matchAll(MK_RX)].map(m => m[1]);
+/* intercalari senza vocali ("Mmh", "Mh mh", "Hmm", "Pff"): le voci italiane li leggono lettera per lettera
+   ("emme emme acca"). Diventano un intercalare vero, seguito da una piccola pausa: "Uhm…" per la voce del
+   dispositivo (che legge solo parole con le vocali), "Hmm…" per le voci cloud (che lo rendono come un mugolio).
+   Non tocca "mm" dopo un numero (millimetri) né "m'" (m'ha). */
+const HUM_W = String.raw`(?:m{3,}|m+h+m*|h+m+)`;
+const HUM_RX = new RegExp(String.raw`(?<![\p{L}\p{N}'’])(${HUM_W}(?:[\s-]+${HUM_W})*)(?![\p{L}'’])(\s*)([.,!?…;:]*)`, 'giu');
+function sayHums(t, engine) {
+  const dev = engine === 'browser', w = dev ? 'uhm' : 'hmm';
+  return t.replace(HUM_RX, (all, h, sp, punct, at) => {
+    const n = Math.min(2, h.split(/[\s-]+/).length), cap = /^[A-Z]/.test(h);
+    let out = Array.from({ length: n }, () => w).join(', ');
+    if (cap) out = out[0].toUpperCase() + out.slice(1);
+    // una pausa dopo l'intercalare, se non c'è già la punteggiatura
+    const end = at + all.length >= t.length;
+    return out + (punct || (end ? '…' : ',')) + (sp || punct ? ' ' : '');
+  }).replace(/(^|[^\p{L}])p+f+(?![\p{L}])/giu, (_, p) => p + (dev || engine === 'cartesia' ? 'Uff' : 'Pff')).replace(/[ ]{2,}/g, ' ').trim();
+}
 // il testo da far pronunciare a questo motore
 function sayText(t, engine) {
-  if (!MK_RX.test(t)) return t;
+  if (!MK_RX.test(t)) return sayHums(t, engine);
   MK_RX.lastIndex = 0;
   const v3 = engine === 'eleven' && /v3/.test(S.elModel), ca3 = engine === 'cartesia' && !/sonic-2/.test(S.caModel) && !caPlain;
-  return t.replace(MK_RX, (_, n) => { const s = SOUNDS[n]; if (!s) return ' '; return ' ' + (v3 ? s.el3 : ca3 && s.ca3 ? s.ca3 : s.txt) + ' '; })
-    .replace(/\s+/g, ' ').replace(/([!?.…\]])\s*,/g, '$1').trim();
+  return sayHums(t.replace(MK_RX, (_, n) => { const s = SOUNDS[n]; if (!s) return ' '; return ' ' + (v3 ? s.el3 : ca3 && s.ca3 ? s.ca3 : s.txt) + ' '; })
+    .replace(/\s+/g, ' ').replace(/([!?.…\]])\s*,/g, '$1').trim(), engine);
 }
 // tono, velocità e volume per emozione (scalati con l'intensità)
 const EMO_PROS = { felice: [1.04, 1.06], divertito: [1.07, 1.1], entusiasta: [1.12, 1.14], stupito: [1.05, 1.15], sorpreso: [1.06, 1.14], innamorato: [.95, 1.05, .9],
