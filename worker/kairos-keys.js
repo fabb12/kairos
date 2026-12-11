@@ -7,7 +7,7 @@
                 GET  /search?q=…&n=6          → ricerca web per l'agente di Kairos (Brave o Tavily se hanno la chiave,
                                                 più Bing, DuckDuckGo, Google News e Wikipedia, gratis e in parallelo)
                 GET  /read?url=…              → testo leggibile di una pagina web (per leggere i risultati)
-                GET  /cover?q=…&media=movie   → copertine e locandine (film, album, libri, serie) da iTunes
+                GET  /cover?q=…&media=movie   → copertine e locandine (film, album, libri, serie) da iTunes, Deezer e Wikipedia
                 WS   /link?room=…             → canale in tempo reale tra Kairos (dialogo e riunione): una "stanza"
                                                 (Durable Object ROOMS, classe KairosRoom) inoltra i messaggi di
                                                 ognuno a tutti gli altri. Senza room: stanza della stessa rete
@@ -168,20 +168,64 @@ async function webSearch(q, n, env) {
 // copertine e locandine (film, album, libri, serie): l'archivio di iTunes le ha quasi tutte, gratis e senza chiave.
 // Wikipedia non basta: le locandine non sono immagini libere e le sue API normalmente non le restituiscono.
 const ITUNES_MEDIA = { movie: 'media=movie&entity=movie', music: 'media=music&entity=album', ebook: 'media=ebook&entity=ebook', tv: 'media=tvShow&entity=tvSeason' };
-async function searchCovers(q, media) {
+// Wikipedia con pilicense=any: dà anche le immagini non libere (locandine e copertine nelle pagine dei film e degli album)
+async function wikiCovers(lang, q, words) {
+  const r = await tfetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=4&prop=pageimages&piprop=thumbnail&pithumbsize=1000&pilicense=any`, { headers: { 'user-agent': BOT_UA } });
+  if (!r.ok) throw new Error('Wikipedia ' + r.status);
+  const d = await r.json();
+  return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)
+    .filter(p => p.thumbnail?.source && !/\.svg/i.test(p.thumbnail.source) && relevant({ title: p.title, snippet: '', url: '' }, words))
+    .map(p => ({ url: p.thumbnail.source, title: p.title, by: 'Wikipedia', year: '' }));
+}
+// Deezer: copertine degli album, gratis e senza chiave
+async function deezerCovers(q, words) {
+  const r = await tfetch(`https://api.deezer.com/search/album?q=${encodeURIComponent(q)}&limit=6`, { headers: { 'user-agent': UA } });
+  if (!r.ok) throw new Error('Deezer ' + r.status);
+  const d = await r.json();
+  return (d.data || []).filter(x => x.cover_xl && relevant({ title: x.title + ' ' + (x.artist?.name || ''), snippet: '', url: '' }, words))
+    .map(x => ({ url: x.cover_xl, title: x.title, by: x.artist?.name || '', year: '' }));
+}
+const WIKI_HINT = { movie: ' film', music: ' album', tv: ' serie televisiva', ebook: ' romanzo' }, WIKI_HINT_EN = { movie: ' film', music: ' album', tv: ' TV series', ebook: ' novel' };
+async function searchCovers(q, media, errors = []) {
+  const words = keyWords(q);
+  const tryIt = async (name, fn) => { try { const r = await fn(); if (!r.length) errors.push(name + ': nessun risultato'); return r; } catch (err) { errors.push(name + ': ' + err.message); return []; } };
+  // in parallelo: iTunes (spesso limita i server di Cloudflare), Deezer per la musica, Wikipedia in inglese e in italiano
+  const [it, dz, en, itw] = await Promise.all([
+    tryIt('iTunes', () => itunesCovers(q, media, errors)),
+    media === 'music' || !media ? tryIt('Deezer', () => deezerCovers(q, words)) : [],
+    tryIt('Wikipedia en', () => wikiCovers('en', q + (WIKI_HINT_EN[media] || ''), words)),
+    tryIt('Wikipedia it', () => wikiCovers('it', q + (WIKI_HINT[media] || ''), words))]);
+  // prima le pagine che sono proprio il film/album cercato e le immagini che sono locandine o copertine;
+  // in fondo elenchi, colonne sonore e pagine di altro tipo
+  const MEDIA_W = { movie: /\bfilm\b|\bmovie\b/, music: /\balbum\b/, tv: /\bseri[ea]\b|\bminiserie\b|\btv\b/, ebook: /\bromanzo\b|\bnovel\b|\blibro\b/ };
+  const nq = norm(q).replace(/\s+/g, ' ').trim();
+  const score = (x) => { const t = norm(x.title).replace(/\s+/g, ' ').trim(), f = decodeURIComponent(x.url).toLowerCase(); let v = 0;
+    if (t === nq || t.replace(/ \(.*$/, '') === nq) v += 3;
+    if (MEDIA_W[media]?.test(t)) v += 2;
+    if (/poster|locandin|cover|copertin|teaser/.test(f)) v += 2;
+    if (/^(list of|lista|elenco|filmografia|discografia)\b/.test(t)) v -= 6;
+    if (media !== 'music' && /soundtrack|colonna sonora|\bost\b/.test(t + ' ' + f)) v -= 3;
+    if (/logo|location|map|mappa|scene/.test(f)) v -= 2;
+    return v; };
+  const wiki = [...en, ...itw].map((x, i) => ({ x, i, s: score(x) })).sort((a, b) => b.s - a.s || a.i - b.i).map(o => o.x);
+  const seen = new Set();
+  return [...it, ...dz, ...wiki].filter(x => !seen.has(x.url) && seen.add(x.url)).slice(0, 6);
+}
+async function itunesCovers(q, media, errors = []) {
   const words = keyWords(q), out = [];
-  for (const m of media && ITUNES_MEDIA[media] ? [media] : ['movie', 'music', 'tv', 'ebook']) {
+  for (const m of media && ITUNES_MEDIA[media] ? [media] : ['movie', 'music']) {
     for (const country of ['IT', 'US']) {
       try {
-        const r = await tfetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=${country}&${ITUNES_MEDIA[m]}&limit=8`, { headers: { 'user-agent': UA } }, 6000);
-        if (!r.ok) continue;
+        const r = await tfetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=${country}&${ITUNES_MEDIA[m]}&limit=8`, { headers: { 'user-agent': UA } }, 3500);
+        if (!r.ok) { errors.push(`iTunes ${m} ${country}: ${r.status}`); if (r.status === 429 || r.status === 403) return out; continue; }
         const d = await r.json();
+        if (!d.results?.length) errors.push(`iTunes ${m} ${country}: nessun risultato`);
         for (const x of d.results || []) {
           const name = x.trackName || x.collectionName || '', art = x.artworkUrl100 || x.artworkUrl60;
           if (!art || !relevant({ title: name + ' ' + (x.artistName || ''), snippet: '', url: '' }, words)) continue;
           out.push({ url: art.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1000x1000bb.$2'), title: name, by: x.artistName || '', year: (x.releaseDate || '').slice(0, 4), media: m });
         }
-      } catch {}
+      } catch (err) { errors.push(`iTunes ${m} ${country}: ${err.message}`); }
       if (out.length) return out.slice(0, 4);
     }
   }
@@ -318,7 +362,7 @@ export default {
       if (!(await dailyOk(env, 'agent'))) return json({ error: 'limite giornaliero delle ricerche raggiunto' }, 429, origin);
       try {
         if (url.pathname === '/read') return json(await readPage(url.searchParams.get('url') || ''), 200, origin);
-        if (url.pathname === '/cover') return json({ results: await searchCovers((url.searchParams.get('q') || '').slice(0, 120), url.searchParams.get('media') || '') }, 200, origin);
+        if (url.pathname === '/cover') { const errors = []; return json({ results: await searchCovers((url.searchParams.get('q') || '').slice(0, 120), url.searchParams.get('media') || '', errors), errors }, 200, origin); }
         const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 200), n = Math.min(10, +url.searchParams.get('n') || 6);
         if (!q) return json({ error: 'manca la domanda' }, 400, origin);
         return json(await webSearch(q, n, env), 200, origin);
