@@ -215,7 +215,10 @@ async function send(text, opts = {}) {
     imgJob = (async () => { const r = prev ? await prev : null; return r || findImage(q); })();
     imgJob.then(r => { if (r && !imgDone && my === turnId) { imgDone = true; showImage(r); } });
   };
-  if (wantImg) askImage(wantImg);
+  // "la locandina dell'ultimo film Disney": il titolo non si sa ancora. Prima si cerca online, poi il modello
+  // scrive [immagine:locandina TITOLO] con il titolo trovato
+  const imgFresh = wantImg && !opts.internal && FRESH_IMG_RX.test(wantImg) ? wantImg.replace(COVER_RX, ' ').replace(/^\s*(?:di|del|dello|della|dei|degli|delle|dell'|d')\s*/, '').replace(/\s+/g, ' ').trim() : null;
+  if (wantImg && !imgFresh) askImage(wantImg);
   // azioni "durante" (urla, balla…) partono con la prima frase; quelle "dopo" (dormi, esci…) quando ha finito di parlare.
   // Se l'utente l'ha chiesta esplicitamente parte comunque, anche se il modello si dimentica il tag
   const endActs = [], doneActs = new Set();
@@ -297,7 +300,7 @@ async function send(text, opts = {}) {
   }
   // agente: risultati della ricerca (passo automatico) o ricerca chiesta direttamente ("cerca online…")
   let agentMsg = null, searched = opts.searchRes || null;
-  const askSearch = !opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && !wantImg ? (detectSearch(text) || detectFresh(text)) : null;
+  const askSearch = imgFresh || (!opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && !wantImg ? (detectSearch(text) || detectFresh(text)) : null);
   if (!searched && askSearch) {
     thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
     searched = await research(askSearch);   // non lancia mai errori e ha un tempo massimo
@@ -307,6 +310,7 @@ async function send(text, opts = {}) {
   if (searched) {
     agentMsg = chatHistory[chatHistory.length - 1];
     if (agentMsg?.role === 'user') agentMsg.content += searchNote(searched, Math.max(1, step));
+    if (imgFresh && agentMsg?.role === 'user') agentMsg.content += `\n(L'utente vuole vedere l'immagine: trova nei risultati il titolo esatto e scrivi [immagine:${COVER_RX.test(wantImg) ? COVER_RX.exec(wantImg)[1].toLowerCase() + ' ' : ''}TITOLO ESATTO], poi una frase brevissima con il titolo.)`;
   }
   // "che cellulare ho?", "quanta batteria?", "chi sei?": informazioni lette adesso dal dispositivo
   if (opts.sys || (!opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && detectSystem(text))) {
