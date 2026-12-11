@@ -115,7 +115,7 @@ async function searchDdg(q, n) {
 }
 // Google News (RSS, gratis e senza chiave): ottimo per notizie, risultati, fatti recenti
 async function searchNews(q, n) {
-  const r = await tfetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=it&gl=IT&ceid=IT:it`, { headers: { 'user-agent': UA } });
+  const r = await tfetch(`https://news.google.com/rss/search?q=${encodeURIComponent(q)}&hl=it&gl=IT&ceid=IT:it`, { headers: { 'user-agent': UA } }, 8000);
   if (!r.ok) throw new Error('Google News ' + r.status);
   return rssItems(await r.text()).filter(x => x.title && /^https?:/.test(x.link)).slice(0, n).map(x => ({ title: x.title, url: x.link, source: x.source,
     snippet: `${x.title}${x.source ? ' (' + x.source + ')' : ''}`, text: `${x.title}${x.source ? ' — ' + x.source : ''}${x.date ? ', ' + x.date : ''}`, date: fmtDate(x.date) }));
@@ -128,13 +128,19 @@ async function searchWiki(q, n) {
   return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).map(p => ({ title: p.title + ' — Wikipedia', url: p.fullurl, source: 'Wikipedia', snippet: p.extract || '', text: p.extract || '' }));
 }
 const NEWSY = /\b(notizi\w*|news|ultim[oaie]|nuov[oaie]|recent\w*|attual\w*|oggi|ieri|stamattina|stasera|domani|settimana|risultat\w*|partit\w*|classifica|prezz\w*|quotazion\w*|borsa|elezion\w*|guerra|meteo|morto|mort[ae]|arrestat\w*|annunciat\w*|uscit[oaie]|esce|escono|uscir\w*|in uscita|al cinema|202\d)\b/i;
+// un risultato serve solo se contiene almeno una parola importante della domanda (Bing a volte risponde con pagine a caso)
+const STOP = new Set('qual quale quali quando quanto quanti quante dove come cosa chi che sono stato stata della delle dello degli nella nelle negli sulla sulle sugli dalla dalle dagli alla alle agli questo questa quello quella ultimo ultima ultimi ultime nuovo nuova nuovi nuove oggi ieri adesso ancora sempre anche molto più fatto fare'.split(' '));
+const norm = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9 ]/g, ' ');
+const keyWords = (q) => [...new Set(norm(q).split(/\s+/).filter(w => w.length > 3 && !STOP.has(w)))];
+const relevant = (x, words) => { if (!words.length) return true; const t = norm(x.title + ' ' + x.snippet + ' ' + x.url); return words.some(w => t.includes(w.slice(0, Math.max(4, w.length - 2)))); };
 const urlKey = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/+$/, ''); } catch { return u; } };
 const recent = new Map();   // ricerche riuscite degli ultimi minuti (per isolato del Worker): meno richieste ai motori
 async function webSearch(q, n, env) {
   const ck = q.toLowerCase() + '|' + n, hit = recent.get(ck);
   if (hit && Date.now() - hit.t < 10 * 60000) return { ...hit.d, cached: true };
   const errors = [], lists = [];
-  const run = async (name, fn) => { try { const r = await fn(); if (r.length) lists.push([name, r]); else errors.push(name + ': nessun risultato'); } catch (err) { errors.push(name + ': ' + (err.name === 'TimeoutError' ? 'troppo lento' : err.message)); } };
+  const words = keyWords(q);
+  const run = async (name, fn) => { try { const all = await fn(), r = all.filter(x => relevant(x, words)); if (r.length) lists.push([name, r]); else errors.push(name + (all.length ? ': risultati non pertinenti' : ': nessun risultato')); } catch (err) { errors.push(name + ': ' + (err.name === 'TimeoutError' ? 'troppo lento' : err.message)); } };
   // 1. i motori con la chiave (più affidabili), uno dopo l'altro
   if (env.BRAVE_API_KEY) await run('Brave', () => searchBrave(q, n, env.BRAVE_API_KEY));
   if (!lists.length && env.TAVILY_API_KEY) await run('Tavily', () => searchTavily(q, n, env.TAVILY_API_KEY));
