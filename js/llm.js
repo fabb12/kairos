@@ -56,7 +56,8 @@ function systemPrompt() {
     `se nomina un servizio aggiungilo (es. [musica:lo-fi|YouTube]). Di' solo una frase brevissima (es. "Ecco, metto Vasco!"): l'app si apre da sola appena hai finito di parlare. ` +
     `Non dire mai che non puoi aprire app o mettere musica.\n` + FILE_RULE() + PHONE_RULE() + GEO_RULE() + SP_RULE() +
     `RICERCA ONLINE (agente): se ti serve un'informazione aggiornata o che non conosci con certezza (notizie, risultati, prezzi, orari, eventi, persone, ` +
-    `"cerca…", "trova…"), NON inventare: scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
+    `"cerca…", "trova…"), NON inventare: la tua conoscenza si ferma a una data passata, quindi per tutto ciò che è "ultimo", "nuovo", "attuale", "in uscita" o successo di recente ` +
+    `non fidarti della memoria. Scrivi solo [cerca:DOMANDA PRECISA] (es. [cerca:risultato Inter Milan ieri]) e una frase brevissima (es. "Controllo subito!"). ` +
     `L'app cerca sul web, legge le pagine e ti manda i risultati; se non bastano puoi cercare ancora. Poi rispondi con i fatti e la fonte. ` +
     `IMPORTANTE: non dire mai "cerco", "faccio una ricerca" o "ti faccio sapere" senza scrivere il tag [cerca:…] nella stessa risposta: senza il tag la ricerca non parte.\n` +
     `- La risposta verrà letta ad alta voce mentre la scrivi: comincia subito con una prima frase breve. ${lenCfg().rule} Niente markdown, elenchi, emoji o codice.`;

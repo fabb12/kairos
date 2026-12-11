@@ -126,8 +126,9 @@ function selfCard() {
    Funziona con qualsiasi cervello (anche quelli senza ricerca web propria, come OpenAI o Groq):
    1. il modello, quando gli serve un'informazione aggiornata o che non sa, scrive [cerca:DOMANDA] e una frase breve;
       oppure l'utente lo chiede direttamente ("cerca online…", "ultime notizie su…")
-   2. l'app cerca sul web (server delle chiavi: Brave o Tavily se hanno la chiave, altrimenti DuckDuckGo;
-      senza server: Wikipedia), legge le pagine migliori e ne estrae i passaggi utili
+      Per le domande su cose recenti ("qual è l'ultimo film Disney?") l'app cerca da sola, prima del modello (detectFresh)
+   2. l'app cerca sul web (server delle chiavi: Brave o Tavily se hanno la chiave, più Bing, DuckDuckGo, Google News e
+      Wikipedia in parallelo; senza server: Wikipedia), legge le pagine migliori e ne estrae i passaggi utili
    3. i risultati tornano al modello in un turno automatico; se non bastano può cercare ancora (fino a 3 passi),
       poi risponde citando le fonti. Nello storico resta solo un riassunto, per non consumare token. */
 const AGENT_MAX = 3;
@@ -140,6 +141,20 @@ function detectSearch(text) {
   const q = (m[1] || m[2] || m[3] || m[4] || (m[5] ? 'ultime notizie ' + m[5] : '') || '').replace(/[?!.…]+$/, '').replace(/\b(?:per favore|grazie|adesso|subito)\b/g, ' ').replace(/\s+/g, ' ').trim();
   return q || (/notizie|successo|news/.test(t) ? 'notizie di oggi Italia' : null);
 }
+/* domande su cose recenti ("qual è l'ultimo film Disney?", "chi ha vinto ieri?", "quando esce…"): la conoscenza del
+   modello si ferma a una data passata e spesso risponde sicuro ma sbagliato, senza cercare. Per queste l'app cerca
+   prima di chiedere al modello e gli passa i risultati. Niente ricerca per le domande sull'utente, sul telefono o su Kairos. */
+const ASK_RX = /^(?:e\s+|ma\s+|senti\s+|dimmi\s+|sai\s+|mi sai dire\s+|sapresti dirmi\s+)?(?:chi|cosa|che cosa|che|qual|quale|quali|quando|quanto|quanti|quante|dove|come mai|com'è|come è|com'era|c'è|ci sono|è uscit|esiste|hanno|ha)\b|\?\s*$/i;
+const FRESH_RX = /\b(?:ultim[oaie]|nuov[oaie]|recent\w*|attual\w*|in questo momento|adesso|oggi|ieri|stamattina|stasera|stanotte|domani|quest'anno|quest[oa] (?:settimana|mese|stagione)|l'anno scorso|in uscita|al cinema|in tv stasera|uscit[oaie]|esce|escono|uscirà|usciranno|appena|chi ha vinto|ha vinto|vincitor\w*|risultat\w*|classifica|punteggio|prezzo|costa|quotazion\w*|cambio|in carica|presidente|premier|sindaco|ceo|amministratore delegato|allenatore|campione|record|notizi\w*|novità|news|202[4-9]|20[3-9]\d)\b/i;
+const NOT_FRESH_RX = /\b(?:mi\b|mio|mia|miei|mie|ti\b|tuo|tua|tuoi|tue|te\b|kairos|telefono|cellulare|batteria|sveglia|timer|promemoria|appuntament\w*|calendario|agenda|contatt\w*|rubrica|messaggi\w*|chiamat\w*|foto|fotocamera|file|osservazione|canzone che|questa canzone|ho detto|abbiamo detto|hai detto|ore sono|che giorno è|che ora)\b/i;
+function detectFresh(text) {
+  const t = cmdText(text).replace(/[“”"«»]/g, '');
+  if (t.length < 12 || t.length > 220 || !ASK_RX.test(t) || !FRESH_RX.test(t) || NOT_FRESH_RX.test(t) || detectWeather(t)) return null;
+  return t.replace(/[?!.…]+$/, '').trim();
+}
+// la domanda ridotta alle parole che contano: è il secondo tentativo quando la frase intera non trova niente
+const STOP_IT = new Set('il lo la i gli le un uno una di a da in con su per tra fra e o ma che chi cosa qual quale quali quando quanto quanti quante dove come è e\' sono era ci c\' mi ti si sai dimmi mi puoi potresti sapresti dire del dello della dei degli delle al allo alla ai agli alle dal dallo dalla dai dagli dalle nel nello nella nei negli nelle sul sullo sulla sui sugli sulle l un\' quel quella quello questo questa'.split(' '));
+const keywordsOf = (q) => String(q).toLowerCase().replace(/[^\p{L}\p{N}' ]/gu, ' ').split(/\s+/).map(w => w.replace(/^(?:l|un|dell|all|dall|nell|sull|c|d)'/, '')).filter(w => w && !STOP_IT.has(w)).join(' ');
 function agentFetch(u, opt = {}) {
   // timeout vero anche sui browser senza AbortSignal.timeout (iPhone più vecchi): mai una richiesta appesa
   const ctrl = new AbortController(), t = setTimeout(() => ctrl.abort(), opt.ms || 9000);
@@ -149,16 +164,24 @@ const hostOf = (u) => { try { return new URL(u).hostname.replace(/^www\./, ''); 
 let searchSrv = null;   // il server delle chiavi sa cercare? (serve la versione aggiornata del Worker)
 async function srvSearch(q) {
   if (!proxyBase() || searchSrv === false) return null;
-  try {
-    const r = await agentFetch(proxyBase() + '/search?q=' + enc(q) + '&n=6', { headers: proxyHeaders() });
-    if (r.status === 404) { searchSrv = false; warn('agente', 'il server delle chiavi non sa ancora cercare: aggiorna il Worker'); return null; }
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    const d = await r.json(); searchSrv = true;
-    return { engine: d.engine || 'web', results: (d.results || []).filter(x => x.url) };
-  } catch (err) { warn('agente', 'ricerca dal server non riuscita', err.message); return null; }
+  // due tentativi: un errore di rete o un "troppe richieste" passeggero non deve far fallire la ricerca
+  for (let k = 0; k < 2; k++) {
+    try {
+      const r = await agentFetch(proxyBase() + '/search?q=' + enc(q) + '&n=6', { headers: proxyHeaders(), ms: 12000 });
+      if (r.status === 404) { searchSrv = false; warn('agente', 'il server delle chiavi non sa ancora cercare: aggiorna il Worker'); return null; }
+      if (r.status === 401 || r.status === 403) { warn('agente', 'il server delle chiavi rifiuta la ricerca', r.status); return null; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json(); searchSrv = true;
+      if (d.errors?.length) dbg('agente', 'motori non riusciti', d.errors.join('; '));
+      const res = { engine: d.engine || 'web', results: (d.results || []).filter(x => x.url) };
+      if (res.results.length || k) return res;
+    } catch (err) { warn('agente', 'ricerca dal server non riuscita', err.message); }
+    await new Promise(res => setTimeout(res, 700));
+  }
+  return null;
 }
 async function srvRead(url) {
-  if (!searchSrv) return null;
+  if (!searchSrv || /(^|\.)news\.google\.com$/.test(hostOf(url))) return null;   // i link di Google News non si leggono
   try {
     const r = await agentFetch(proxyBase() + '/read?url=' + enc(url), { headers: proxyHeaders(), ms: 8000 });
     if (!r.ok) return null;
@@ -200,15 +223,23 @@ async function research(q) {
 async function researchRun(q) {
   const t0 = performance.now();
   let res = await srvSearch(q);
-  if (!res || !res.results.length) { try { res = await wikiSearch(q); } catch (err) { warn('agente', 'Wikipedia non raggiungibile', err.message); } }
+  // niente? si riprova con le sole parole che contano ("qual è l'ultimo film Disney" → "ultimo film disney")
+  const kw = keywordsOf(q);
+  if ((!res || !res.results.length) && kw && kw !== q.toLowerCase()) res = await srvSearch(kw);
+  if (!res || !res.results.length) {
+    for (const wq of [q, kw].filter((x, i, a) => x && a.indexOf(x) === i)) {
+      try { res = await wikiSearch(wq); if (res.results.length) break; } catch (err) { warn('agente', 'Wikipedia non raggiungibile', err.message); }
+    }
+  }
   if (!res || !res.results.length) return { q, text: `Nessun risultato trovato per «${q}» (ricerca non disponibile o senza risultati). Dillo all'utente con sincerità.`, sources: [], failed: true };
-  const top = res.results.filter(r => hostOf(r.url)).slice(0, 5), srcOf = (r) => r.source || hostOf(r.url);
+  const top = res.results.filter(r => hostOf(r.url)).slice(0, 6), srcOf = (r) => r.source || hostOf(r.url);
   if (!top.length) return { q, text: `Nessun risultato utilizzabile per «${q}». Dillo all'utente con sincerità.`, sources: [], failed: true };
-  // legge le prime pagine in parallelo (solo con il server: il browser non può leggere gli altri siti)
-  const pages = await Promise.all(top.slice(0, 3).map(r => r.text ? null : srvRead(r.url)));
+  // legge in parallelo le prime 3 pagine leggibili (solo con il server: il browser non può leggere gli altri siti)
+  const toRead = new Set(top.filter(r => !r.text && !/(^|\.)news\.google\.com$/.test(hostOf(r.url))).slice(0, 3));
+  const pages = await Promise.all(top.map(r => toRead.has(r) ? srvRead(r.url) : null));
   const lines = top.map((r, i) => {
     const body = pages[i]?.text ? bestPassages(pages[i].text, q) : (r.text || r.snippet || '');
-    return `[${i + 1}] ${r.title}${r.date ? ' (' + r.date + ')' : ''} — ${srcOf(r)}\n${body.slice(0, i < 3 ? 1400 : 300)}`;
+    return `[${i + 1}] ${r.title}${r.date ? ' (' + r.date + ')' : ''} — ${srcOf(r)}\n${body.slice(0, pages[i]?.text || i < 3 ? 1400 : 300)}`;
   });
   bump('ricerca web', 'ricerche');
   dbg('agente', `ricerca «${q}» con ${res.engine}: ${top.length} risultati, ${pages.filter(Boolean).length} pagine lette (${Math.round(performance.now() - t0)} ms)`);
@@ -217,6 +248,7 @@ async function researchRun(q) {
 // il modello ha detto che cerca ("faccio una ricerca", "controllo online", "ti faccio sapere") ma senza [cerca:…]
 const SEARCH_PROMISE = /\b(?:(?:ora |adesso |subito )?(?:cerco|ricerco|controllo|verifico|guardo|vado a (?:vedere|cercare|controllare)|do un'occhiata|faccio (?:una |subito una )?(?:ricerca|verifica|controllo))(?: subito| un attimo| velocemente)?(?: (?:online|in rete|sul web|su internet|le ultime notizie|le informazioni|e ti (?:faccio sapere|dico)))?|lascia(?:mi)? (?:che )?(?:cerc|controll|verific)\w*|ti faccio sapere|un attimo che (?:cerco|controllo|verifico)|dammi un (?:attimo|secondo) (?:che|per) (?:cerc|controll|verific)\w*)\b/i;
 const searchNote = (r, step) => `\n(Risultati della ricerca online per «${r.q}», fatta adesso${r.engine ? ' con ' + r.engine : ''}:\n${r.text}\n` +
+  `Questi risultati sono più aggiornati di quello che sai: se non coincidono con i tuoi ricordi, hanno ragione loro. ` +
   `Rispondi alla domanda dell'utente usando questi risultati: dai i fatti precisi (numeri, date, nomi) e cita a voce la fonte principale in modo naturale (es. "secondo l'ANSA"). ` +
   (step < AGENT_MAX ? 'Se i risultati non bastano puoi cercare ancora scrivendo solo [cerca:ALTRA DOMANDA] e una frase brevissima.' : 'Non puoi più cercare: rispondi con quello che hai, e se non basta dillo onestamente.') + ')';
 
