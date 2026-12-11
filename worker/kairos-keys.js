@@ -7,6 +7,7 @@
                 GET  /search?q=…&n=6          → ricerca web per l'agente di Kairos (Brave o Tavily se hanno la chiave,
                                                 più Bing, DuckDuckGo, Google News e Wikipedia, gratis e in parallelo)
                 GET  /read?url=…              → testo leggibile di una pagina web (per leggere i risultati)
+                GET  /cover?q=…&media=movie   → copertine e locandine (film, album, libri, serie) da iTunes
                 WS   /link?room=…             → canale in tempo reale tra Kairos (dialogo e riunione): una "stanza"
                                                 (Durable Object ROOMS, classe KairosRoom) inoltra i messaggi di
                                                 ognuno a tutti gli altri. Senza room: stanza della stessa rete
@@ -164,6 +165,29 @@ async function webSearch(q, n, env) {
   return d;
 }
 
+// copertine e locandine (film, album, libri, serie): l'archivio di iTunes le ha quasi tutte, gratis e senza chiave.
+// Wikipedia non basta: le locandine non sono immagini libere e le sue API normalmente non le restituiscono.
+const ITUNES_MEDIA = { movie: 'media=movie&entity=movie', music: 'media=music&entity=album', ebook: 'media=ebook&entity=ebook', tv: 'media=tvShow&entity=tvSeason' };
+async function searchCovers(q, media) {
+  const words = keyWords(q), out = [];
+  for (const m of media && ITUNES_MEDIA[media] ? [media] : ['movie', 'music', 'tv', 'ebook']) {
+    for (const country of ['IT', 'US']) {
+      try {
+        const r = await tfetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&country=${country}&${ITUNES_MEDIA[m]}&limit=8`, { headers: { 'user-agent': UA } }, 6000);
+        if (!r.ok) continue;
+        const d = await r.json();
+        for (const x of d.results || []) {
+          const name = x.trackName || x.collectionName || '', art = x.artworkUrl100 || x.artworkUrl60;
+          if (!art || !relevant({ title: name + ' ' + (x.artistName || ''), snippet: '', url: '' }, words)) continue;
+          out.push({ url: art.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1000x1000bb.$2'), title: name, by: x.artistName || '', year: (x.releaseDate || '').slice(0, 4), media: m });
+        }
+      } catch {}
+      if (out.length) return out.slice(0, 4);
+    }
+  }
+  return out;
+}
+
 // solo siti pubblici: niente indirizzi interni
 function publicUrl(raw) {
   let u; try { u = new URL(raw); } catch { return null; }
@@ -288,12 +312,13 @@ export default {
     }
 
     // agente di ricerca (non usa le chiavi dei servizi a pagamento, salvo Brave/Tavily se impostate)
-    if (url.pathname === '/search' || url.pathname === '/read') {
+    if (url.pathname === '/search' || url.pathname === '/read' || url.pathname === '/cover') {
       const ip = request.headers.get('cf-connecting-ip') || 'x';
       if (!rateOk(ip + ':agent', +(env.RATE_PER_MINUTE || 120))) return json({ error: 'troppe richieste, riprova tra un minuto' }, 429, origin);
       if (!(await dailyOk(env, 'agent'))) return json({ error: 'limite giornaliero delle ricerche raggiunto' }, 429, origin);
       try {
         if (url.pathname === '/read') return json(await readPage(url.searchParams.get('url') || ''), 200, origin);
+        if (url.pathname === '/cover') return json({ results: await searchCovers((url.searchParams.get('q') || '').slice(0, 120), url.searchParams.get('media') || '') }, 200, origin);
         const q = (url.searchParams.get('q') || '').replace(/\s+/g, ' ').trim().slice(0, 200), n = Math.min(10, +url.searchParams.get('n') || 6);
         if (!q) return json({ error: 'manca la domanda' }, 400, origin);
         return json(await webSearch(q, n, env), 200, origin);

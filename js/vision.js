@@ -5,24 +5,59 @@
 /* ---------- immagini cercate online ----------
    "mostrami la Torre Eiffel", "fammi vedere una foto di un panda": l'immagine viene cercata su Wikipedia,
    poi su Wikimedia Commons e infine su Openverse (nessuna chiave richiesta) e mostrata da sola a tutto schermo.
+   Copertine e locandine ("fammi vedere la locandina di Inception") si cercano su iTunes e poi su Wikipedia.
    "ok, l'ho vista", "toglila" o un tocco la chiudono. Il modello può chiederne una con il tag [immagine:soggetto]. */
 const imgView = $('imgView'), imgViewImg = $('imgViewImg'), imgCredit = $('imgCredit');
 let imgShown = false;
-const IMG_WORD = String.raw`(?:immagin[ei]|foto(?:grafi[ae])?|figur[ae]|disegn[oi]|ritratt[oi]|picture|image|pic)`;
+const IMG_WORD = String.raw`(?:immagin[ei]|foto(?:grafi[ae])?|figur[ae]|disegn[oi]|ritratt[oi]|copertin[ae]|locandin[ae]|poster|cover|picture|image|pic)`;
 const IMG_RX = [
   // con la parola immagine/foto: "mostrami/cercami/trovami una foto di X", "voglio vedere un'immagine del X"
   new RegExp(String.raw`(?:mostr\w*|fa(?:mmi|i|mmelo)? vedere|vedere|cerc\w*|trov\w*|apri|metti)\s+(?:mi\s+)?(?:un[ao]?\s+|un'|l'|la\s+|le\s+|delle\s+|qualche\s+|altr[ae]\s+)*` + IMG_WORD + String.raw`\s+(?:di\s+|del\s+|dello\s+|della\s+|dei\s+|degli\s+|delle\s+|dell'|d')?(.+)`, 'i'),
   // senza: "mostrami la Torre Eiffel", "fammi vedere un koala" (ma non "fammi vedere come balli")
-  /(?:^|\b)(?:mostrami|mostraci|fammi vedere|facci vedere|voglio vedere|fai vedere)\s+(?!come\b|cosa\b|che\b|se\b|quanto\b|quando\b|dove\b|chi\b|perch)(.+)/i
+  /(?:^|\b)(?:mostrami|mostrarmi|mostraci|fammi vedere|farmi vedere|facci vedere|voglio vedere|fai vedere|fammela vedere|fammelo vedere)\s+(?!come\b|cosa\b|che\b|se\b|quanto\b|quando\b|dove\b|chi\b|perch)(.+)/i
 ];
 function detectImage(text) {
   const t = cmdText(text);
   for (const re of IMG_RX) {
     const m = re.exec(t); if (!m) continue;
-    const q = cleanImgQuery(m[1]);
+    let q = cleanImgQuery(m[1]);
+    // "la copertina di…", "la locandina del film…": la parola resta nella ricerca, così si cercano le copertine
+    const cw = COVER_RX.exec(m[0]);
+    if (q && cw && !COVER_RX.test(q)) q = cw[1].toLowerCase() + ' ' + q;
     if (q) return q;
   }
   return null;
+}
+/* ---------- copertine e locandine ----------
+   Le locandine dei film e le copertine di album e libri non sono immagini libere: Wikipedia e Commons di solito
+   non le danno. Si cercano nell'archivio di iTunes (dal server delle chiavi, o direttamente se il browser può),
+   poi su Wikipedia includendo le immagini non libere. */
+const COVER_RX = /\b(copertin[ae]|locandin[ae]|poster|cover)\b/i;
+function coverOf(q) {
+  if (!COVER_RX.test(q)) return null;
+  const t = q.toLowerCase();
+  const media = /\b(album|disco|cd|vinile|canzone|singolo|ep)\b/.test(t) ? 'music' : /\b(libro|romanzo|fumetto|manga)\b/.test(t) ? 'ebook'
+    : /\bserie\b/.test(t) ? 'tv' : /\b(film|locandin\w*|poster)\b/.test(t) ? 'movie' : '';
+  let term = t.replace(COVER_RX, ' ').replace(/^\s*(?:di|del|dello|della|dei|degli|delle|dell'|d')\s*/, ' ')
+    .replace(/\b(?:del|dello|della|dell'|di|il|lo|la|l'|un|uno|una)?\s*(?:film|album|disco|cd|vinile|libro|romanzo|fumetto|manga|serie(?: tv)?|canzone|singolo)\b/g, ' ')
+    .replace(/^\s*(?:di|del|dello|della|dei|degli|delle|dell'|d')\s*/, '').replace(/\s+/g, ' ').trim();
+  // "Abbey Road dei Beatles" → "abbey road beatles" (solo per la musica: "Il signore degli anelli" resta intero)
+  if (media === 'music') term = term.replace(/\b(?:dei|degli|delle|di|del|della|dello)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  return term ? { term, media } : null;
+}
+const FRESH_IMG_RX = /\b(ultim[oaie]|nuov[oaie]|recent\w*|attual\w*|in uscita|appena uscit\w*|di quest'anno)\b/i;
+async function coverImages(c) {
+  const toImg = (x) => ({ url: x.url, credit: `Copertina · ${x.title}${x.by ? ' · ' + x.by : ''}${x.year ? ' (' + x.year + ')' : ''}` });
+  if (proxyBase()) {
+    try {
+      const r = await apiFetch(proxyBase() + '/cover?q=' + encodeURIComponent(c.term) + '&media=' + c.media, { headers: S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {}, signal: AbortSignal.timeout ? AbortSignal.timeout(15000) : undefined });
+      if (r.ok) { const d = await r.json(); if (d.results?.length) return d.results.map(toImg); }
+    } catch (err) { warn('img', 'copertine dal server non disponibili', err.message); }
+  }
+  // senza server (o con un server vecchio): iTunes direttamente, se il browser lo permette
+  const ent = { movie: 'media=movie&entity=movie', music: 'media=music&entity=album', ebook: 'media=ebook&entity=ebook', tv: 'media=tvShow&entity=tvSeason' }[c.media] || 'media=movie&entity=movie';
+  const d = await imgFetch(`https://itunes.apple.com/search?term=${encodeURIComponent(c.term)}&country=IT&${ent}&limit=4`);
+  return (d.results || []).filter(x => x.artworkUrl100).map(x => toImg({ url: x.artworkUrl100.replace(/\/\d+x\d+(bb)?\.(jpg|png)$/i, '/1000x1000bb.$2'), title: x.trackName || x.collectionName || '', by: x.artistName || '', year: (x.releaseDate || '').slice(0, 4) }));
 }
 function cleanImgQuery(q) {
   return (q || '').replace(/[?!.…]+$/, '').replace(/\b(per favore|grazie|su internet|online|in rete|dal web|sul web|adesso|ora)\b/g, ' ')
@@ -36,8 +71,9 @@ function imageDismiss(text) {
   return { hide: strong || soft, only: soft || (strong && t.split(' ').length <= 6 && !detectImage(text)) };
 }
 const imgFetch = (u) => apiFetch(u, { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined }).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); });
-async function wikiImages(lang, q) {
-  const d = await imgFetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1280`);
+async function wikiImages(lang, q, any) {
+  // any: anche le immagini non libere (locandine, copertine), che Wikipedia altrimenti non restituisce
+  const d = await imgFetch(`https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&generator=search&gsrsearch=${encodeURIComponent(q)}&gsrlimit=6&prop=pageimages&piprop=thumbnail&pithumbsize=1280${any ? '&pilicense=any' : ''}`);
   const pages = Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index).filter(p => p.thumbnail?.source);
   // prima le fotografie, poi loghi, mappe e disegni (SVG)
   pages.sort((a, b) => (/\.svg/i.test(a.thumbnail.source) - /\.svg/i.test(b.thumbnail.source)) || a.index - b.index);
@@ -56,7 +92,10 @@ async function openverseImages(q) {
 const preload = (url) => new Promise((res, rej) => { const im = new Image(); const to = setTimeout(() => rej(new Error('timeout')), 10000); im.onload = () => { clearTimeout(to); res(url); }; im.onerror = () => { clearTimeout(to); rej(new Error('non caricabile')); }; im.referrerPolicy = 'no-referrer'; im.src = url; });
 async function findImage(q) {
   const lang = (S.lang || 'it').slice(0, 2).toLowerCase();
-  const sources = [() => wikiImages(lang, q), () => commonsImages(q), ...(lang !== 'en' ? [() => wikiImages('en', q)] : []), () => openverseImages(q)];
+  const c = coverOf(q);
+  const sources = c
+    ? [() => coverImages(c), () => wikiImages('en', c.term + ({ movie: ' film', music: ' album', tv: ' TV series', ebook: ' novel' }[c.media] || ''), true), () => wikiImages(lang, c.term, true)]
+    : [() => wikiImages(lang, q), () => commonsImages(q), ...(lang !== 'en' ? [() => wikiImages('en', q)] : []), () => openverseImages(q)];
   for (const src of sources) {
     let list = [];
     try { list = await src(); } catch (err) { warn('img', 'ricerca non riuscita', err.message); continue; }

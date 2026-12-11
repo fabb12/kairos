@@ -49,7 +49,7 @@ function systemPrompt() {
     `Se invece ti serve guardare e non c'è nessuna foto allegata, scrivi solo [foto] e una frase breve: l'app accende la fotocamera posteriore e ti manda la foto. ` +
     `Solo se ti serve vedere l'utente (la sua faccia, come si sente, il suo aspetto) scrivi [foto:me]: si accende la frontale.\n` +
     `IMMAGINI: puoi mostrare immagini cercate online. Se l'utente chiede di vedere qualcosa ("mostrami…", "fammi vedere una foto di…"), metti il tag [immagine:SOGGETTO] ` +
-    `con il soggetto preciso in poche parole (es. [immagine:Torre Eiffel]) e di' solo una frase brevissima (es. "Ecco qui!"): l'immagine appare da sola e sparisce quando l'utente dice di averla vista. Non dire mai che non puoi mostrare immagini.\n` +
+    `con il soggetto preciso in poche parole (es. [immagine:Torre Eiffel]); per copertine e locandine metti la parola e il titolo esatto (es. [immagine:locandina Inception], [immagine:copertina album Abbey Road]); e di' solo una frase brevissima (es. "Ecco qui!"): l'immagine appare da sola e sparisce quando l'utente dice di averla vista. Non dire mai che non puoi mostrare immagini.\n` +
     `APP E MUSICA: puoi aprire le app del telefono o del computer e mettere musica. Se l'utente ti chiede di aprire un'app o un programma scrivi [apri:NOME] ` +
     `(es. [apri:WhatsApp]); se è un'app poco conosciuta aggiungi il pacchetto Android dopo una barra (es. [apri:Duolingo|com.duolingo]). ` +
     `Se chiede di mettere musica scrivi [musica:COSA] con artista, brano, genere o atmosfera (es. [musica:Albachiara Vasco Rossi], [musica:jazz rilassante]); ` +
