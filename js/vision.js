@@ -5,7 +5,8 @@
 /* ---------- immagini cercate online ----------
    "mostrami la Torre Eiffel", "fammi vedere una foto di un panda": l'immagine viene cercata su Wikipedia,
    poi su Wikimedia Commons e infine su Openverse (nessuna chiave richiesta) e mostrata da sola a tutto schermo.
-   Copertine e locandine ("fammi vedere la locandina di Inception") si cercano su iTunes e poi su Wikipedia.
+   Copertine e locandine ("fammi vedere la locandina di Inception") si cercano dal server delle chiavi (iTunes, Deezer e
+   Wikipedia con le immagini non libere), poi su iTunes e Wikipedia direttamente dal browser.
    "ok, l'ho vista", "toglila" o un tocco la chiudono. Il modello può chiederne una con il tag [immagine:soggetto]. */
 const imgView = $('imgView'), imgViewImg = $('imgViewImg'), imgCredit = $('imgCredit');
 let imgShown = false;
