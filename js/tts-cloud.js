@@ -160,7 +160,9 @@ function voiceSettings(emo, i) {
   const strong = S.elExpr && EXPRESSIVE.has(emo) && i >= .6;
   const st = persona().stab ?? .5;
   if (/v3/.test(S.elModel)) return { stability: strong ? 0 : .5, similarity_boost: .75, use_speaker_boost: true };   // v3 accetta solo 0 / 0,5 / 1
-  return { stability: strong ? Math.min(st, .3) : st, similarity_boost: .75, style: 0, use_speaker_boost: true };
+  const vs = { stability: strong ? Math.min(st, .3) : st, similarity_boost: .75, style: 0, use_speaker_boost: true };
+  if (dlgPace() !== 1) vs.speed = +clamp(dlgPace(), .7, 1.2).toFixed(2);   // dialogo tra Kairos: un po' più svelta
+  return vs;
 }
 const b64buf = (b64) => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 /* ElevenLabs in streaming: l'audio (PCM grezzo, niente decodifica) arriva a pezzi insieme ai tempi di ogni carattere
@@ -208,7 +210,7 @@ function elevenJob(text, emo, i, gen) {
   const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now(), vs = voiceSettings(emo, i);
-    const key = `https://kairos-tts.local/v3/${S.elVoice}/${S.elModel}/${vs.stability}/${fnv(text)}-${text.length}`;
+    const key = `https://kairos-tts.local/v3/${S.elVoice}/${S.elModel}/${vs.stability}${vs.speed ? '/s' + vs.speed : ''}/${fnv(text)}-${text.length}`;
     let cache = null, timer = 0;
     const ctrl = new AbortController();
     const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
@@ -362,7 +364,7 @@ const CA2_EMO = { felice: 'positivity', divertito: 'positivity:high', entusiasta
 let caPlain = false;   // il server ha rifiutato i controlli di emozione/velocità: da qui in poi niente extra
 const caHeaders = () => ({ 'X-API-Key': S.caKey.trim(), 'Cartesia-Version': CA_VER, 'content-type': 'application/json' });
 function caVoiceCfg(emo, i, loud) {
-  const speed = +clamp(persona().rate || 1, .7, 1.4).toFixed(2);
+  const speed = +clamp((persona().rate || 1) * dlgPace(), .7, 1.4).toFixed(2);
   // urlo (troppi tocchi): rabbia al massimo e volume doppio, anche con le emozioni della voce spente
   if (loud) return /sonic-2/.test(S.caModel) ? { v2: ['anger:highest'], speed: +clamp(speed * 1.08, .6, 1.5).toFixed(2) }
     : { emotion: 'outraged', speed: +clamp(speed * 1.1, .6, 1.5).toFixed(2), volume: 2 };
