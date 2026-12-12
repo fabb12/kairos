@@ -49,7 +49,7 @@ const dlg = { on: false, calling: false, pairing: false, gather: false, voiceOnl
   wait: 0, callT: 0, pairT: 0, gatherT: 0, gatherEnd: 0, pendT: 0, turnT: 0, cutT: 0, jabT: 0, askT: 0,
   mute: 0, prevWant: false, topic: -1, topicAt: 0, topicText: '', code: -1, opener: false, topicNote: '', pend: '', hint: '',
   me: 0, roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-  jabs: [], asking: false, choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [], viaNet: false, netText: '' };
+  jabs: [], asking: false, askBuf: '', choose: '', late: false, handAt: 0, vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [], viaNet: false, netText: '' };
 // il canale in rete (vedi in fondo, «il canale in rete»)
 const lnk = { ws: null, ok: false, want: false, opened: false, fails: 0, n: 0, seq: 0, peers: new Set(), retryT: 0, pingT: 0,
   id: Math.random().toString(36).slice(2, 10) };
@@ -112,7 +112,7 @@ const DLG_START_RX = /(?:parla|parlare|chiacchiera|conversa|discuti|filosofeggia
 const DLG_STOP_RX = /^(?:(?:ok|okay|dai|ehi|allora|adesso|ora|su)\s+)?(?:basta|stop|fermi|fermatevi|smettetela|silenzio|zitti)\b|fine (?:del )?(?:dialogo|riunione)|basta (?:parlare|filosofia|cos[iì]|litigare)|smettete(?:la)? di (?:parlare|litigare)|interrompete|chiudete (?:il dialogo|la riunione)|ferma (?:il dialogo|la riunione)/;
 // "scegliete voi": il tema lo propone il fondatore
 const DLG_CHOOSE_RX = /scegli(?:ete|te)? (?:voi|tu)|decid(?:ete|i) (?:voi|tu)|fate voi|fai tu|quello che (?:volete|vuoi|preferite)|come (?:volete|vuoi)|vedete voi|proponete|proponi tu|sorprendete|a caso|qualsiasi|qualunque|indifferente|non (?:lo )?so|libero|scelta vostra/;
-const DLG_ECHO_RX = /\bti sento\b|collegh?[aie]|\bkairos\b|\bci siamo\b/;   // mentre chiede il tema: gli altri robot, non l'umano
+const DLG_ECHO_RX = /\bti sento\b|\bcollegh?[aie]\b|\bkairos\b|\bci siamo\b/;   // mentre chiede il tema: gli altri robot, non l'umano
 const dlgNorm = (t) => (t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9' ]/g, ' ').replace(/\s+/g, ' ').trim();
 const dlgChip = () => $('dlgChip');
 const dlgWhistle = () => !dlg.voiceOnly && !fis.broken;   // il dialogo usa i fischi (altrimenti solo voce)
@@ -121,7 +121,7 @@ const dlgCount = () => dlg.roster.size + 1;
 function dlgTimers() { ['wait', 'callT', 'pairT', 'gatherT', 'pendT', 'turnT', 'cutT', 'jabT', 'askT'].forEach(k => clearTimeout(dlg[k])); }
 function dlgReset() {
   Object.assign(dlg, { roster: new Map(), hands: new Set(), spoke: {}, fails: {}, next: -1, spk: -1, mode: '', endAt: 0, cutAt: 0, cutter: -1, after: -1,
-    jabs: [], asking: false, choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [], viaNet: false, netText: '' });
+    jabs: [], asking: false, askBuf: '', choose: '', topicText: '', topicAt: 0, late: false, handAt: 0, hint: '', vad: false, myEnd: 0, sentId: 0, why: '', reReply: 0, move: '', moves: [], viaNet: false, netText: '' });
   lnk.peers = new Set();
 }
 // un Kairos del gruppo (sentito in un fischio)
@@ -134,7 +134,7 @@ function dlgUi() {
   const c = dlgChip(); if (!c) return;
   c.hidden = !dlg.on && !dlg.calling && !dlg.pairing;
   const n = dlgCount(), W = dlgWhistle();
-  const t = dlg.topic >= 0 ? ` · ${dlgTopicName(dlg.topic)}` : '';
+  const tn = dlg.topic >= 0 ? dlgTopicName(dlg.topic) : '', t = tn ? ` · ${tn.length > 60 ? tn.slice(0, 57) + '…' : tn}` : '';
   const who = dlg.code >= 0 && W ? ` · ${n > 2 ? `👥 riunione a ${n}` : '🔗 coppia ' + dlg.code} · io ${dlgName(dlg.me)} · ${lnkCovers() ? '🌐 in rete' : fis.loud || !fisMutoOk() ? '🎵 fischio' : '🔇 segnali muti'}` : dlg.voiceOnly ? ' · solo voce' : '';
   c.textContent = dlg.gather ? `👥 Raduno: ${n} Kairos agganciati, aspetto gli altri… (tocca per annullare)`
     : dlg.calling ? '📡 Cerco altri Kairos… tocca lo stesso pulsante anche sugli altri (qui per annullare)'
@@ -269,29 +269,51 @@ async function dlgAsk() {
   if (!dlgWhistle()) { dlg.choose = 'proponi'; dlg.topic = dlgRandTopic(); dlgTurn(null, 'apri'); return; }   // solo voce: l'altro sentirebbe la domanda come una battuta
   const hi = n > 2 ? `Ci siamo! Siamo in ${n}: io sono il Kairos ${dlgName(dlg.me)}, poi ${dlgNames(others.map(Number))}. È una vera riunione!`
     : `Perfetto, ci sentiamo! Io sono il Kairos ${dlgName(dlg.me)}${others.length ? `, tu sei il ${dlgName(others[0])}` : ''}.`;
-  dlg.asking = true; dlgUi();
+  dlg.asking = true; dlg.askBuf = ''; dlgUi();
   await dlgSay('curioso', `${hi} Allora, di cosa volete che parliamo? Ditelo pure, oppure dite «scegliete voi».`, 'apre');
   if (!dlg.on || !dlg.asking) return;
   fis.voiceUntil = Date.now() + 17000; dlgListen();
-  clearTimeout(dlg.askT); dlg.askT = setTimeout(() => dlg.asking && dlgAnswer(''), 15000);
+  dlgAskTimer(15000);
 }
-// 2c) la risposta degli umani: un tema, «scegliete voi» o niente
+/* 2c) la risposta degli umani arriva a pezzi: il riconoscimento vocale (sul telefono sempre) si chiude a ogni
+   pausa, anche a metà frase. Prima si prendeva solo il primo pezzo e il resto della frase o della domanda andava
+   perso; ora i pezzi si sommano e il tema si decide solo quando l'umano ha davvero finito di parlare. */
+const DLG_ASK_GAP = 2600;   // silenzio dopo l'ultimo pezzo che chiude la risposta (di più se la frase resta a metà)
+function dlgAskTimer(ms) {
+  clearTimeout(dlg.askT);
+  dlg.askT = setTimeout(() => {
+    if (!dlg.asking) return;
+    if (listening && heard.trim()) { dlgAskTimer(800); return; }   // sta ancora parlando: aspetto il pezzo
+    dlgAnswer(dlg.askBuf);
+  }, ms);
+}
+function dlgAnswerPart(text) {
+  if (!dlg.asking) return;
+  dlg.askBuf = (dlg.askBuf ? dlg.askBuf + ' ' : '') + text.trim();
+  youSaid.textContent = '“' + dlg.askBuf + '”';
+  const n = dlgNorm(dlg.askBuf);
+  if (DLG_CHOOSE_RX.test(n) && n.split(' ').length <= 6) { dlgAnswer(dlg.askBuf); return; }   // «scegliete voi»: niente da aspettare
+  fis.voiceUntil = Date.now() + 17000;
+  dlgAskTimer(OPEN_END.has(n.split(' ').pop()) ? DLG_ASK_GAP + 1800 : DLG_ASK_GAP);
+  dlgListen();
+}
+// 2d) la risposta completa: un tema, «scegliete voi» o niente
 function dlgAnswer(text) {
   if (!dlg.asking) return;
-  clearTimeout(dlg.askT); dlg.asking = false; fis.voiceUntil = 0;
+  clearTimeout(dlg.askT); dlg.asking = false; dlg.askBuf = ''; fis.voiceUntil = 0;
   if (listening) abortListening();
   const n = dlgNorm(text).replace(/^(?:(?:ok|okay|allora|beh|mah|ehm|dai|va bene|vabbe|si|mh+)\s+)+/, '');
-  if (!n || DLG_CHOOSE_RX.test(n)) { dlg.choose = n ? 'proponi' : 'nessuno'; dlg.topic = dlgRandTopic(); }
+  if (!n || (DLG_CHOOSE_RX.test(n) && n.split(' ').length <= 6)) { dlg.choose = n ? 'proponi' : 'nessuno'; dlg.topic = dlgRandTopic(); }
   else {
-    const i = dlgTopicIn(n);
+    // l'intera frase o domanda, tolto solo l'invito iniziale («parliamo di…»)
+    const full = text.trim().replace(/\s+/g, ' ').replace(/^(?:(?:ok|okay|allora|beh|mah|ehm|dai|va bene|vabbè|vabbe)[,\s]+)+/i, '')
+      .replace(/^(?:(?:vorrei|voglio|vorremmo) che\s+)?(?:parlate|parliamo|parlare|discutete|discutiamo|discutere|litigate|chiacchierate)\s+(?:un po'\s+)?(?:(?:di|del|dello|della|dell'|dei|degli|delle|su|sul|sullo|sulla|sull'|sui|sugli|sulle)\s*)?/i, '')
+      .replace(/[.!]+$/, '').slice(0, 300) || text.trim().slice(0, 300);
+    // un tema della lista solo se l'umano ha detto proprio quello («l'amore»); una frase o una domanda resta intera
+    const i = dlgNorm(full).split(' ').length <= 3 ? dlgTopicIn(n) : -1;
     dlg.choose = 'umani';
     if (i >= 0) dlg.topic = i;
-    else {
-      dlg.topic = DLG_FREE;
-      dlg.topicText = text.trim().replace(/^(?:ok|okay|allora|beh|dai|va bene)[,\s]+/i, '')
-        .replace(/^(?:parlate|parliamo|discutete|discutiamo|litigate|chiacchierate)\s+(?:un po'\s+)?/i, '')
-        .replace(/^(?:di|del|dello|della|dell'|dei|degli|delle|su|sul|sullo|sulla|sui|sugli|sulle)\s*/i, '').replace(/[.!?]+$/, '').slice(0, 80) || text.trim().slice(0, 80);
-    }
+    else { dlg.topic = DLG_FREE; dlg.topicText = full; }
   }
   dlg.topicAt = 0;
   dbg('dialogo', 'tema scelto', { come: dlg.choose, tema: dlgTopicName(dlg.topic) });
@@ -724,7 +746,9 @@ function dlgRoute(text, opts) {
   if (dlg.on) {
     if (DLG_STOP_RX.test(n)) { youSaid.textContent = '“' + text + '”'; input.value = ''; dlgEnd('utente'); return true; }
     if (dlg.asking) {   // la risposta degli umani alla domanda sul tema
-      if (opts.typed || !DLG_ECHO_RX.test(n)) { youSaid.textContent = '“' + text + '”'; input.value = ''; dlgAnswer(text); }
+      input.value = '';
+      if (opts.typed) { youSaid.textContent = '“' + text + '”'; dlgAnswer(dlg.askBuf ? dlg.askBuf + ' ' + text : text); }   // scritto: è già completo
+      else if (!DLG_ECHO_RX.test(n)) dlgAnswerPart(text);   // a voce: può essere solo un pezzo, aspetto il resto
       else dlgListen();
       return true;
     }
@@ -1079,7 +1103,7 @@ function lnkOnMsg(data) {
   const key = fisKey(m.kind, msg);
   if (key === fis.lastMsg && Date.now() - fis.lastAt < 2500) return;   // già sentito col fischio
   fis.lastMsg = key; fis.lastAt = Date.now();
-  if (msg.topic === DLG_FREE && m.topicText && !dlg.topicText) dlg.topicText = String(m.topicText).slice(0, 80);
+  if (msg.topic === DLG_FREE && m.topicText && !dlg.topicText) dlg.topicText = String(m.topicText).slice(0, 300);
   fisHeard(m.kind, msg);
   if (msg.code === dlg.code) { lnk.peers.add(from); dlgUi(); }
 }
