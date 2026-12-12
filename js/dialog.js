@@ -4,7 +4,7 @@
 
 /* ---------- dialogo (o riunione) tra Kairos ----------
    Due o più Kairos su dispositivi vicini (anche smartphone) si parlano davvero, con altoparlante e microfono,
-   e si sincronizzano con un FISCHIO codificato (vedi sotto). Ogni Kairos ha un COLORE (il numero 0-7, nel fumetto) e un NOME vero che ne deriva (Marco, Giulia…):
+   e si sincronizzano con un FISCHIO codificato (vedi sotto). Ogni Kairos ha un COLORE (il numero 0-7, nel fumetto) e un NOME che ne deriva, il titolo di un'opera filosofica (Simposio, Leviatano…):
    è il suo nome nella discussione e il suo modo di discutere (polemico, pignolo, sognatore…).
    1) AGGANCIO, SIMMETRICO: si tocca lo stesso pulsante (Impostazioni → Carattere → "Avvia un dialogo o una
       riunione tra Kairos", o si dice "parla con l'altro Kairos") su TUTTI i dispositivi, in qualunque ordine,
@@ -64,14 +64,27 @@ const DLG_COLORS = [
   ['Azzurro', '#4fd2ff', 'conciliatore, ma quando ti provocano perdi la pazienza'],
   ['Rosa', '#ff7ac8', 'entusiasta e impulsivo: ti infiammi subito, a volte cambi idea e lo ammetti']
 ];
-/* i nomi: veri, inventati, uguali su tutti i dispositivi del gruppo (dipendono dal numero del Kairos e dal codice del
-   gruppo, che tutti conoscono): così ognuno sa come si chiamano gli altri senza doverselo dire, e ogni dialogo
-   nuovo ha nomi diversi. Il colore resta solo per il fumetto e il bordo. */
-const DLG_NAMES = ['Marco', 'Giulia', 'Luca', 'Sofia', 'Matteo', 'Chiara', 'Davide', 'Elena', 'Paolo', 'Francesca', 'Andrea', 'Martina',
-  'Stefano', 'Sara', 'Giorgio', 'Laura', 'Riccardo', 'Alice', 'Tommaso', 'Valentina', 'Filippo', 'Anna', 'Lorenzo', 'Irene',
-  'Simone', 'Federica', 'Alberto', 'Silvia', 'Gabriele', 'Marta', 'Edoardo', 'Beatrice', 'Nicola', 'Camilla', 'Pietro', 'Greta',
-  'Emanuele', 'Ludovica', 'Fabio', 'Noemi', 'Massimo', 'Arianna', 'Claudio', 'Viola', 'Leonardo', 'Bianca', 'Enrico', 'Rebecca'];
-const dlgName = (i) => i >= 0 && i < 8 ? DLG_NAMES[(Math.max(0, dlg.code) * 5 + i * 7) % DLG_NAMES.length] : 'amico';
+/* i nomi: titoli di opere filosofiche famose, uguali su tutti i dispositivi del gruppo (dipendono dal numero del
+   Kairos e dal codice del gruppo, che tutti conoscono): così ognuno sa come si chiamano gli altri senza doverselo
+   dire, e ogni dialogo nuovo ha nomi diversi. Il colore resta solo per il fumetto e il bordo.
+   [nome, opera da cui viene] — il numero di nomi non deve essere multiplo di 7 (vedi dlgName) */
+const DLG_NAMES = [
+  ['Simposio', 'il Simposio di Platone'], ['Leviatano', 'il Leviatano di Hobbes'], ['Zarathustra', 'Così parlò Zarathustra di Nietzsche'],
+  ['Etica', 'l\'Etica di Spinoza'], ['Confessioni', 'le Confessioni di Agostino'], ['Candido', 'il Candido di Voltaire'],
+  ['Tractatus', 'il Tractatus logico-philosophicus di Wittgenstein'], ['Repubblica', 'la Repubblica di Platone'], ['Metafisica', 'la Metafisica di Aristotele'],
+  ['Utopia', 'l\'Utopia di Tommaso Moro'], ['Meditazioni', 'le Meditazioni metafisiche di Cartesio'], ['Zibaldone', 'lo Zibaldone di Leopardi'],
+  ['Fedone', 'il Fedone di Platone'], ['Principe', 'il Principe di Machiavelli'], ['Pensieri', 'i Pensieri di Pascal'],
+  ['Monadologia', 'la Monadologia di Leibniz'], ['Aurora', 'Aurora di Nietzsche'], ['Enneadi', 'le Enneadi di Plotino'],
+  ['Critica', 'la Critica della ragion pura di Kant'], ['Emilio', 'l\'Emilio di Rousseau'], ['Fedro', 'il Fedro di Platone'],
+  ['Organon', 'l\'Organon di Aristotele'], ['Saggi', 'i Saggi di Montaigne'], ['Fenomenologia', 'la Fenomenologia dello spirito di Hegel'],
+  ['Tao', 'il Tao Te Ching di Laozi'], ['Consolazione', 'la Consolazione della filosofia di Boezio'], ['Apologia', 'l\'Apologia di Socrate di Platone'],
+  ['Teodicea', 'la Teodicea di Leibniz'], ['Ecce Homo', 'Ecce Homo di Nietzsche'], ['Timeo', 'il Timeo di Platone'],
+  ['Elogio', 'l\'Elogio della follia di Erasmo'], ['Principia', 'i Principia di Newton'], ['Proslogion', 'il Proslogion di Anselmo d\'Aosta'],
+  ['Gorgia', 'il Gorgia di Platone'], ['Novum Organum', 'il Novum Organum di Francesco Bacone'], ['Critone', 'il Critone di Platone'],
+  ['Teeteto', 'il Teeteto di Platone'], ['Protagora', 'il Protagora di Platone'], ['Menone', 'il Menone di Platone'], ['Sofista', 'il Sofista di Platone']
+];
+const dlgNameAt = (i) => DLG_NAMES[(Math.max(0, dlg.code) * 5 + i * 7) % DLG_NAMES.length];
+const dlgName = (i) => i >= 0 && i < 8 ? dlgNameAt(i)[0] : 'amico';
 const dlgNames = (ids) => ids.map(dlgName).join(', ').replace(/, ([^,]*)$/, ' e $1');
 // i temi condivisi: tutti i Kairos hanno la stessa lista, quindi basta scambiarsi il numero del tema
 const DLG_TOPICS = [
@@ -407,7 +420,7 @@ function dlgPrompt(closing, next, move = dlg.move, turns = dlg.turns) {
     : turns >= max * .75 ? 'VERSO LA FINE: i discorsi si fanno più profondi e personali; cercate il nocciolo della questione, anche senza mettervi d\'accordo'
     : 'NEL VIVO: approfondite, scavate nelle contraddizioni dell\'altro, cambiate angolazione, tornate su cose dette prima';
   return `Ti chiami ${W ? dlgName(dlg.me) : S.name}. Sei un piccolo robot con un volto espressivo e due mani da cartone animato (guanti bianchi), e parli in italiano.\nIL TUO CARATTERE: ${who}\n\n` +
-    `ADESSO STAI DISCUTENDO A VOCE CON ${team}. ` + (W ? `In questa discussione il tuo nome è «${dlgName(dlg.me)}»: gli altri ti chiamano così. ` : '') +
+    `ADESSO STAI DISCUTENDO A VOCE CON ${team}. ` + (W ? `In questa discussione il tuo nome è «${dlgName(dlg.me)}», come ${dlgNameAt(dlg.me)[1]}: gli altri ti chiamano così, e ogni tanto puoi scherzarci sopra (anche sui nomi degli altri). ` : '') +
     `Vi sentite con microfono e altoparlante, mentre gli umani ascoltano: per loro dev'essere come ascoltare una bella chiacchierata tra amici al bar o un buon podcast, non un botta e risposta.\n` +
     (W ? `IL TUO MODO DI DISCUTERE: ${DLG_COLORS[dlg.me][2]}.\n` : '') +
     (topic ? `IL TEMA DI ADESSO: ${topic}. Restate su questo tema finché non vi viene detto di cambiarlo.\n` : '') +
