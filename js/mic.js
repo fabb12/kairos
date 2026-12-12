@@ -113,7 +113,7 @@ const OPEN_END = new Set(('e ed o oppure ma però che perché perche cioè cioe 
   'and or but the a an of to with for in on that because if so my your').split(' '));
 const normSpeech = (t) => (t || '').toLowerCase().replace(/[^\p{L}\p{N}\s']/gu, ' ').replace(/\s+/g, ' ').trim();
 function endDelay(n, words) {
-  if (dlg.on) return 1700;   // tra le frasi dell'altro Kairos ci sono pause: non rispondergli a metà
+  if (dlg.on) return 1200;   // tra le frasi dell'altro Kairos ci sono pause brevi: non rispondergli a metà
   const last = n.split(' ').pop();
   if (OPEN_END.has(last)) return END.open;      // frase chiaramente a metà: lasciamo il tempo di continuare
   if (words <= 2) return END.short;              // "Ehi Kairos…": spesso segue una pausa prima della domanda

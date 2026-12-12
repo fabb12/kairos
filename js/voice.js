@@ -106,7 +106,7 @@ function pickVoice() {
 let cancelCur = null;   // interrompe ciò che sta suonando ora
 // valori non validi (impostazione mancante) farebbero fallire speak() e la voce non partirebbe mai
 const num = (v, d) => Number.isFinite(+v) && v !== '' && v != null ? +v : d;
-const ttsRate = () => clamp(num(S.rate, 1.05) * (persona().rate || 1), .5, 2);
+const ttsRate = () => clamp(num(S.rate, 1.05) * (persona().rate || 1) * dlgPace(), .5, 2);   // dlgPace: più svelta nel dialogo tra Kairos
 const ttsPitch = () => clamp(num(S.pitch, 1.25) * (persona().pitch || 1), .3, 2);
 
 // una frase con la voce del dispositivo; risolve con true se è stata davvero pronunciata
