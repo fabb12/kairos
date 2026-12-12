@@ -615,22 +615,39 @@
         </select>
       </label>
     </div>
-    <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (voce del dispositivo; senza voce il testo scorre e basta)</label>
+    <label class="check"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
+    <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
+    <label class="sym-field">Voci
+      <select id="symEngine"></select>
+    </label>
+    <p class="hint" id="symEngineHint"></p>
+    <details class="sym-voices">
+      <summary>🔊 Voci del dispositivo · <span id="symVoiceSum"></span></summary>
+      <p class="hint">Un nome maschile parla con una voce maschile e un nome femminile con una femminile. Il genere di ogni voce si indovina dal nome:
+        se è sbagliato correggilo qui (▶ per ascoltarla). Se mancano voci di un genere, Kairos alza o abbassa il tono.</p>
+      <ul class="sym-vlist" id="symVoiceList"></ul>
+    </details>
     <p class="hint">Ogni esperto riceve un nome, un colore e un temperamento (a caso o scelto da te). Il simposio usa il modello impostato in Impostazioni → Assistente:
       ogni intervento è una richiesta, più una ogni 6 interventi per l'osservatore.</p>
     <button type="button" class="sym-go" id="symGo">🏛️ Apri il simposio</button>
   </section>
 
-  <section class="sym-live" id="symLive" hidden>
-    <div class="sym-thesis" id="symThesis"></div>
-    <div class="sym-table" id="symTable"></div>
-    <nav class="sym-tabs" role="tablist">
-      <button type="button" role="tab" data-tab="live" aria-selected="true">💬 Discussione</button>
-      <button type="button" role="tab" data-tab="obs" aria-selected="false">🔭 Osservatorio</button>
-      <label class="sym-privsw"><input type="checkbox" id="symPriv"> 🤫 pensieri privati</label>
-    </nav>
-    <div class="sym-log" id="symLog" role="log" aria-live="polite"></div>
-    <div class="sym-obs" id="symObs" hidden></div>
+  <section class="sym-live" id="symLive" data-tab="live" hidden>
+    <div class="sym-main">
+      <div class="sym-thesis" id="symThesis" title="Tocca per leggere tutta la tesi"></div>
+      <div class="sym-stage">
+        <div class="sym-table" id="symTable"></div>
+        <button type="button" class="sym-mini sym-stagebtn" id="symStageBtn" aria-label="Tavolo rotondo o compatto">▤</button>
+      </div>
+      <div class="sym-now idle" id="symNow" aria-live="off"><small></small><p></p></div>
+      <nav class="sym-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="live" aria-selected="true">💬 Discussione</button>
+        <button type="button" role="tab" data-tab="obs" aria-selected="false">🔭 Osservatorio</button>
+        <label class="sym-privsw"><input type="checkbox" id="symPriv"> 🤫 pensieri privati</label>
+      </nav>
+      <div class="sym-log" id="symLog" role="log"></div>
+    </div>
+    <aside class="sym-side" aria-label="Osservatorio"><h3 class="sym-sidehead">🔭 Osservatorio</h3><div class="sym-obs" id="symObs"></div></aside>
     <form class="sym-say" id="symSay" autocomplete="off">
       <input type="text" id="symSayIn" placeholder="Intervieni dal pubblico… (chiama un esperto per nome per fargli una domanda)" maxlength="400">
       <button type="submit" class="sym-btn">Invia</button>
