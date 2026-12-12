@@ -1,7 +1,7 @@
-const CACHE = 'kairos-v81';   // aggiornala insieme ad APP_VERSION in js/core.js
+const CACHE = 'kairos-v82';   // aggiornala insieme ad APP_VERSION in js/core.js
 const SHELL = ['./', 'index.html',
-  'css/base.css', 'css/layout.css', 'css/face.css', 'css/panels.css', 'css/overlays.css', 'manifest.webmanifest',
-  'js/android.js', 'js/core.js', 'js/emotions.js', 'js/face.js', 'js/actions.js', 'js/render.js', 'js/hands.js', 'js/fx.js', 'js/interaction.js', 'js/llm.js', 'js/voice.js', 'js/mic.js', 'js/tts-cloud.js', 'js/vision.js', 'js/agent.js', 'js/apps.js', 'js/files.js', 'js/phone.js', 'js/spotify.js', 'js/geo.js', 'js/contacts.js', 'js/conversation.js', 'js/dialog.js', 'js/props.js', 'js/ui.js', 'js/main.js',
+  'css/base.css', 'css/layout.css', 'css/face.css', 'css/panels.css', 'css/overlays.css', 'css/symposium.css', 'manifest.webmanifest',
+  'js/android.js', 'js/core.js', 'js/emotions.js', 'js/face.js', 'js/actions.js', 'js/render.js', 'js/hands.js', 'js/fx.js', 'js/interaction.js', 'js/llm.js', 'js/voice.js', 'js/mic.js', 'js/tts-cloud.js', 'js/vision.js', 'js/agent.js', 'js/apps.js', 'js/files.js', 'js/phone.js', 'js/spotify.js', 'js/geo.js', 'js/contacts.js', 'js/conversation.js', 'js/dialog.js', 'js/symposium.js', 'js/props.js', 'js/ui.js', 'js/main.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 
 self.addEventListener('install', (e) => {

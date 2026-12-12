@@ -19,6 +19,7 @@
 <link rel="stylesheet" href="css/face.css">
 <link rel="stylesheet" href="css/panels.css">
 <link rel="stylesheet" href="css/overlays.css">
+<link rel="stylesheet" href="css/symposium.css">
 </head>
 <body>
 <div id="ambient"></div>
@@ -233,6 +234,13 @@
         <p class="hint">Scrivi lo <b>stesso</b> codice (lettere, numeri e trattini, es. <i>casa-rossi</i>) su tutti i Kairos se sono su reti diverse
           (uno in Wi-Fi e uno con i dati) o lontani. Serve il server delle chiavi con il canale attivo (vedi worker/README.md).</p>
         <button type="button" class="ghost" id="btnDialog">🤖💬🤖 Avvia un dialogo o una riunione tra Kairos</button>
+      </section>
+      <section>
+        <h3>Simposio di esperti (su questo dispositivo)</h3>
+        <p class="hint">Una riunione da 2 a 10 esperti, <b>senza altri dispositivi</b>: scegli tu le discipline (psicologa, antropologo, filosofo…
+          o una qualunque scritta a mano), il tema e l'obiettivo. Discutono a voce attorno a un tavolo, ognuno con il suo volto, la sua voce e il suo temperamento;
+          nell'<b>Osservatorio</b> vedi consenso, polarizzazione, alleanze, cambi d'idea e i comportamenti emergenti. Puoi anche dire "avvia un simposio".</p>
+        <button type="button" class="ghost" id="btnSymposium">🏛️ Apri il simposio di esperti</button>
       </section>
       <section>
         <h3>Risposte e memoria</h3>
@@ -546,6 +554,90 @@
 </aside>
 <div class="scrim" id="scrim"></div>
 <div class="fs-hint" id="fsHint">Tocca per parlare · doppio tocco per i comandi</div>
+<!-- simposio: riunione di esperti su questo dispositivo (js/symposium.js) -->
+<div class="sym" id="sym" hidden role="dialog" aria-modal="true" aria-label="Simposio di esperti">
+  <header class="sym-top">
+    <b>🏛️ Simposio</b>
+    <span class="sym-status" id="symStatus" role="status"></span>
+    <button type="button" class="sym-btn" id="symPause" hidden>⏸ Pausa</button>
+    <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto">🏁 Concludi</button>
+    <button type="button" class="sym-btn" id="symStop" hidden>⏹ Ferma</button>
+    <button type="button" class="sym-btn" id="symNew" hidden>＋ Nuovo</button>
+    <button type="button" class="sym-btn" id="symExport" hidden>📄 Esporta</button>
+    <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
+  </header>
+
+  <section class="sym-setup" id="symSetup">
+    <h3>Chi siede al tavolo? <small id="symCount">0/10</small></h3>
+    <div class="sym-roles" id="symRoles"></div>
+    <div class="sym-row">
+      <input type="text" id="symCustom" placeholder="Un altro esperto… (es. criminologa, chef stellato, astronauta)" maxlength="60" autocomplete="off">
+      <button type="button" class="sym-btn" id="symAdd">Aggiungi</button>
+      <button type="button" class="sym-btn" id="symRandom" title="Un tavolo a sorpresa">🎲</button>
+    </div>
+    <ul class="sym-seats" id="symSeats"></ul>
+    <label class="sym-field">Tema o domanda
+      <textarea id="symTopic" rows="2" maxlength="400" placeholder="Es. Perché crediamo alle teorie del complotto? (vuoto = lo sceglie il moderatore)"></textarea>
+    </label>
+    <div class="sym-grid">
+      <label class="sym-field">Obiettivo
+        <select id="symGoal">
+          <option value="libera">Discussione libera</option>
+          <option value="consenso">Cercare il consenso</option>
+          <option value="problema">Risolvere un problema</option>
+          <option value="brainstorm">Brainstorming</option>
+          <option value="scontro">Dibattito a fazioni</option>
+        </select>
+      </label>
+      <label class="sym-field">Interventi
+        <select id="symLen">
+          <option value="breve">Brevi</option>
+          <option value="media">Medi</option>
+          <option value="lunga">Lunghi</option>
+        </select>
+      </label>
+      <label class="sym-field">Durata
+        <select id="symMax">
+          <option value="12">12 interventi</option>
+          <option value="24">24 interventi</option>
+          <option value="30">30 interventi</option>
+          <option value="40">40 interventi</option>
+          <option value="60">60 interventi</option>
+          <option value="999">Finché non dico basta</option>
+        </select>
+      </label>
+      <label class="sym-field">Velocità della voce
+        <select id="symSpeed">
+          <option value="0.9">Lenta</option>
+          <option value="1">Normale</option>
+          <option value="1.15">Svelta</option>
+          <option value="1.3">Molto svelta</option>
+        </select>
+      </label>
+    </div>
+    <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (voce del dispositivo; senza voce il testo scorre e basta)</label>
+    <p class="hint">Ogni esperto riceve un nome, un colore e un temperamento (a caso o scelto da te). Il simposio usa il modello impostato in Impostazioni → Assistente:
+      ogni intervento è una richiesta, più una ogni 6 interventi per l'osservatore.</p>
+    <button type="button" class="sym-go" id="symGo">🏛️ Apri il simposio</button>
+  </section>
+
+  <section class="sym-live" id="symLive" hidden>
+    <div class="sym-thesis" id="symThesis"></div>
+    <div class="sym-table" id="symTable"></div>
+    <nav class="sym-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="live" aria-selected="true">💬 Discussione</button>
+      <button type="button" role="tab" data-tab="obs" aria-selected="false">🔭 Osservatorio</button>
+      <label class="sym-privsw"><input type="checkbox" id="symPriv"> 🤫 pensieri privati</label>
+    </nav>
+    <div class="sym-log" id="symLog" role="log" aria-live="polite"></div>
+    <div class="sym-obs" id="symObs" hidden></div>
+    <form class="sym-say" id="symSay" autocomplete="off">
+      <input type="text" id="symSayIn" placeholder="Intervieni dal pubblico… (chiama un esperto per nome per fargli una domanda)" maxlength="400">
+      <button type="submit" class="sym-btn">Invia</button>
+    </form>
+  </section>
+</div>
+
 <div class="toast" id="toast" role="status"></div>
 <button type="button" class="tl-badge" id="tlBadge" hidden aria-label="Osservazione in corso: apri le impostazioni">◉ <b>Osservo</b> · <span></span></button>
 <div class="cam-view" id="camView" hidden><video id="camVideo" playsinline muted autoplay></video><div class="cam-flash" id="camFlash"></div><p class="cam-label">Sto guardando…</p></div>
@@ -576,6 +668,7 @@
 <script src="js/contacts.js"></script>
 <script src="js/conversation.js"></script>
 <script src="js/dialog.js"></script>
+<script src="js/symposium.js"></script>
 <script src="js/props.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>
