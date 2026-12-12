@@ -203,14 +203,15 @@ function bytesB64(parts) {
   let str = ''; for (let k = 0; k < all.length; k += 0x8000) str += String.fromCharCode.apply(null, all.subarray(k, k + 0x8000));
   return btoa(str);
 }
-function elevenJob(text, emo, i, gen) {
+function elevenJob(text, emo, i, gen, loud, vo) {   // vo: voce diversa da quella impostata (simposio)
+  const VOICE = vo || S.elVoice;
   const job = { sr: EL_SR, chunks: [], raw: [], tl: [], al: { c: [], s: [], e: [] }, alignEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
   // la frase è pronta solo quando c'è davvero audio (o è finita): prima la bocca resta chiusa
   const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now(), vs = voiceSettings(emo, i);
-    const key = `https://kairos-tts.local/v3/${S.elVoice}/${S.elModel}/${vs.stability}${vs.speed ? '/s' + vs.speed : ''}/${fnv(text)}-${text.length}`;
+    const key = `https://kairos-tts.local/v3/${VOICE}/${S.elModel}/${vs.stability}${vs.speed ? '/s' + vs.speed : ''}/${fnv(text)}-${text.length}`;
     let cache = null, timer = 0;
     const ctrl = new AbortController();
     const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
@@ -231,7 +232,7 @@ function elevenJob(text, emo, i, gen) {
       const body = { text, model_id: S.elModel, voice_settings: vs };
       if (/v2_5/.test(S.elModel)) body.language_code = (S.lang || 'it').slice(0, 2).toLowerCase();
       guard(12000);   // tempo massimo per il primo pezzo di audio
-      const res = await apiFetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}/stream/with-timestamps?output_format=pcm_${EL_SR}`, {
+      const res = await apiFetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(VOICE)}/stream/with-timestamps?output_format=pcm_${EL_SR}`, {
         method: 'POST', headers: { 'xi-api-key': S.elKey, 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal
       });
       if (!res.ok) {
@@ -395,7 +396,8 @@ function addWords(job, wt) {
     job.wEnd = e;
   }
 }
-function cartesiaJob(text, emo, i, gen, loud) {
+function cartesiaJob(text, emo, i, gen, loud, vo) {   // vo: voce diversa da quella impostata (simposio)
+  const VOICE = vo || S.caVoice;
   const vc = caVoiceCfg(emo, i, loud);
   const job = { sr: CA_SR, chunks: [], raw: [], tl: estTimeline(text, vc.speed), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
@@ -403,7 +405,7 @@ function cartesiaJob(text, emo, i, gen, loud) {
   const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
   job.finished = (async () => {
     const t0 = performance.now();
-    const key = `https://kairos-tts.local/ca1/${S.caVoice}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}${vc.volume ? '/v' + vc.volume : ''}/${fnv(text)}-${text.length}`;
+    const key = `https://kairos-tts.local/ca1/${VOICE}/${S.caModel}/${vc.emotion || vc.v2 || '-'}/${vc.speed}${vc.volume ? '/v' + vc.volume : ''}/${fnv(text)}-${text.length}`;
     let cache = null, timer = 0;
     const ctrl = new AbortController();
     const guard = (ms) => { clearTimeout(timer); timer = setTimeout(() => ctrl.abort(), ms); };
@@ -422,7 +424,7 @@ function cartesiaJob(text, emo, i, gen, loud) {
         } catch {}
       }
       const lang = (S.lang || 'it').slice(0, 2).toLowerCase();
-      const body = { model_id: S.caModel, transcript: text, voice: { mode: 'id', id: S.caVoice }, language: lang,
+      const body = { model_id: S.caModel, transcript: text, voice: { mode: 'id', id: VOICE }, language: lang,
         output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: CA_SR }, add_timestamps: true };
       const extras = !caPlain;
       if (extras && vc.v2) body.voice.__experimental_controls = { emotion: vc.v2 };
@@ -591,7 +593,8 @@ function gmCooldown(msg, d) {
 // a Gemini va SOLO la frase, così com'è: nessuna istruzione di stile o di emozione davanti,
 // perché il modello a volte la leggeva ad alta voce ("Say in Italian, cheerfully: …").
 // Il tono lo ricava da sé dal testo (punteggiatura, parole).
-function geminiJob(text, emo, i, gen, loud) {
+function geminiJob(text, emo, i, gen, loud, vo) {   // vo: voce diversa da quella impostata (simposio)
+  const VOICE = vo || S.gmVoice;
   const job = { sr: GM_SR, chunks: [], raw: [], tl: estTimeline(text, 1), est: true, wEnd: 0, dur: 0, carry: null, done: false, err: null, onData: null };
   let readyRes; job.ready = new Promise(r => readyRes = r);
   const notify = () => { if (job.chunks.length || job.done) readyRes(job); job.onData?.(); };
@@ -603,7 +606,7 @@ function geminiJob(text, emo, i, gen, loud) {
     try {
       model = await gmModel();
       // gm2: gli audio della vecchia versione (gm1) potevano contenere l'istruzione detta a voce
-      const key = `https://kairos-tts.local/gm2/${model}/${S.gmVoice}/${fnv(text)}-${text.length}`;
+      const key = `https://kairos-tts.local/gm2/${model}/${VOICE}/${fnv(text)}-${text.length}`;
       if (S.gmCache && 'caches' in window) {
         try {
           cache = await caches.open('kairos-tts');
@@ -629,7 +632,7 @@ function geminiJob(text, emo, i, gen, loud) {
       };
       for (let attempt = 0; attempt < 1 && !job.chunks.length; attempt++) {
         const body = { contents: [{ role: 'user', parts: [{ text }] }],
-          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: S.gmVoice } } } } };
+          generationConfig: { responseModalities: ['AUDIO'], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE } } } } };
         const stream = !gm.noStream;
         guard(20000);
         const res = await apiFetch(`${GEM_BASE}/models/${encodeURIComponent(model)}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`,
@@ -666,7 +669,7 @@ function geminiJob(text, emo, i, gen, loud) {
       if (job.est && job.tl.length) { const o = job.onset || 0, f = Math.max(.1, job.dur - o) / Math.max(.1, job.tl[job.tl.length - 1].e - o); for (const x of job.tl) { x.s = o + (x.s - o) * f; x.e = o + (x.e - o) * f; } }
       job.est = false;
       addUsage(text.length, 'gemini'); bump('gemini', 'frasi voce'); bump('gemini', 'caratteri voce', text.length);
-      dbg('tts', `Gemini: audio completo in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s)`, { modello: model, voce: S.gmVoice });
+      dbg('tts', `Gemini: audio completo in ${Math.round(performance.now() - t0)} ms (${job.dur.toFixed(1)} s)`, { modello: model, voce: VOICE });
       if (cache) { try { await cache.put(key, new Response(JSON.stringify({ pcm: bytesB64(job.raw), tl: job.tl }), { headers: { 'content-type': 'application/json' } })); } catch {} }
     } catch (err) {
       if (!job.chunks.length) job.err = err.name === 'AbortError' && gen === speakGen ? new Error('Gemini non risponde') : err;

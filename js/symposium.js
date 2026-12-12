@@ -9,15 +9,23 @@
    1) APERTURA: il moderatore (una chiamata al modello) trasforma il tema in una TESI precisa. Serve a misurare le
       posizioni: ognuno, a ogni intervento, dice quanto è d'accordo (da -2 a +2).
    2) GIRO DI TAVOLO: ognuno espone la sua posizione, in ordine casuale.
-   3) DIBATTITO LIBERO: chi parla dopo non è fisso. Conta chi è stato chiamato in causa, chi è stato contraddetto,
-      chi parla da meno, il temperamento (il timido parla meno, l'ambizioso di più) e l'umano che interviene.
-      Mentre uno parla, il modello scrive già l'intervento del prossimo: la riunione scorre senza pause.
+   3) DIBATTITO LIBERO, COME TRA PERSONE: chi parla dopo dipende da chi è stato chiamato in causa o contraddetto,
+      da chi parla da meno e dal temperamento. Ci si INTERROMPE: chi ha fretta di rispondere (polemici, ambiziosi,
+      chi è stato appena contraddetto) attacca a metà frase dell'altro, che si ferma, e poi spesso protesta
+      («Fammi finire!») e riprende il punto. Chi ascolta COMMENTA mentre l'altro parla («Esatto!», «Ma figurati!»).
+      Con una voce cloud le voci si sovrappongono davvero; quelle del dispositivo parlano una alla volta
+      (il browser non ne fa suonare due insieme), quindi interruzioni e commenti arrivano subito dopo.
+      La regia lavora in anticipo: mentre uno parla, il prossimo intervento è già scritto (e, con le voci cloud,
+      già sintetizzato) e quello dopo si sta scrivendo. Così la riunione scorre senza pause.
    4) CHIUSURA: quando si arriva al limite di interventi (o tocchi «Concludi») c'è un ultimo giro di dichiarazioni finali.
-   5) OSSERVATORIO: ogni intervento porta una scheda nascosta (META) con la posizione detta, quella vera (privata),
+   5) VOCI: un nome maschile parla con una voce maschile, un nome femminile con una femminile. Il genere delle voci
+      del dispositivo si indovina dal nome e si può correggere nell'impostazione; le voci cloud hanno il genere noto.
+      Se mancano voci di un genere, il tono si abbassa o si alza.
+   6) OSSERVATORIO: ogni intervento porta una scheda nascosta (META) con la posizione detta, quella vera (privata),
       con chi è d'accordo o no, l'idea nuova, l'idea ripresa da altri, il cambio d'idea, il pensiero che non dice.
       Da qui si calcolano consenso, polarizzazione, conformismo (dire una cosa e pensarne un'altra), alleanze,
-      influenza, contagio delle idee. Ogni 6 interventi un osservatore (un'altra chiamata al modello) legge la
-      discussione e segnala i COMPORTAMENTI EMERGENTI; alla fine scrive il rapporto, che si può esportare in Markdown. */
+      influenza, interruzioni, contagio delle idee. Ogni 6 interventi un osservatore (un'altra chiamata al modello)
+      legge la discussione e segnala i COMPORTAMENTI EMERGENTI; alla fine scrive il rapporto, esportabile in Markdown. */
 const SYM_MAX_EXPERTS = 10;
 // [maschile, femminile, emoji, la lente della disciplina]
 const SYM_ROLES = [
@@ -82,12 +90,23 @@ const SYM_PHEN = {
   distensione: ['Distensione', '🕊️'], idea_emergente: ['Idea emergente', '💡'], deriva: ['Deriva del tema', '🧭'], ruolo: ['Ruolo emergente', '🎬'], stallo: ['Stallo', '⏸️']
 };
 
+// reazioni brevi di chi ascolta, mentre l'altro parla: d'accordo, contro, neutre
+const SYM_BC = {
+  si: ['Esatto!', 'Giusto.', 'Sì, sì.', 'Ecco!', 'Verissimo.', 'Appunto.', 'Sono d\'accordo.', 'Certo!'],
+  no: ['Ma dai!', 'Ma figurati!', 'Non è vero!', 'Eh no…', 'Questo è da vedere.', 'Ma che dici?', 'Mah…', 'Ma per favore!'],
+  boh: ['Interessante.', 'Davvero?', 'Uhm, vediamo.', 'Ah, però.', 'Vai avanti.']
+};
+// nomi propri per indovinare il genere delle voci (dispositivo, ElevenLabs, Cartesia)
+const SYM_VF = 'elsa alice federica paola carla isabella bianca giorgia chiara francesca emma silvia lucia nicoletta vittoria elena giulia carlotta laura sara anna marta irene valeria ilaria nora fiamma palmira pierina imelda calogera serena sofia martina aurora greta beatrice ginevra camilla gaia elisa'.split(' ');
+const SYM_VM = 'cosimo diego luca giorgio roberto pietro riccardo giuseppe marco paolo andrea lorenzo fabio benigno gianni rinaldo matteo davide stefano alberto franco tommaso enrico bruno ettore alessandro leonardo francesco antonio giovanni mario carlo'.split(' ');
+
 const sym = {
   open: false, on: false, paused: false, ending: false, closing: false, gen: 0,
-  setup: store.get('kairos.sym', null) || { seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1 },
-  experts: [], log: [], turn: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '',
-  hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '',
-  ctrl: new Set(), speakingId: -1, wake: null, prevWant: false, showPriv: false, tab: 'live', waitResume: null, err: ''
+  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto' }, store.get('kairos.sym', {}) || {}),
+  experts: [], log: [], script: [], turn: 0, decided: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '', clima: '',
+  hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0,
+  ctrl: new Set(), pend: new Set(), players: new Set(), speakingId: -1, wake: null, prevWant: false, showPriv: false, tab: 'live',
+  waitResume: null, err: '', uid: 0, lastCut: -9, cloudWarned: false
 };
 const symEl = (id) => document.getElementById(id);
 const symSave = () => store.set('kairos.sym', sym.setup);
@@ -96,6 +115,7 @@ const symNorm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[
 const symSleep = (ms) => new Promise(r => setTimeout(r, ms));
 const symRand = (a) => a[Math.floor(Math.random() * a.length)];
 const symShuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+const symWide = () => matchMedia('(min-width: 1000px)').matches;
 const SYM_START_RX = /\b(?:simposio|tavola rotonda|riunione di esperti|panel di esperti|gruppo di (?:esperti|discussione))\b/;
 
 /* ---------- i posti al tavolo (impostazione) ---------- */
@@ -105,8 +125,7 @@ function symRoleOf(seat) {
 }
 function symNewSeat(role, custom) {
   const used = new Set(sym.setup.seats.map(s => s.first));
-  const g = Math.random() < .5 ? 'f' : 'm';
-  const seat = { role, custom: custom || '', g, temper: 'casuale' };
+  const seat = { role, custom: custom || '', g: Math.random() < .5 ? 'f' : 'm', temper: 'casuale' };
   symNameSeat(seat, used);
   return seat;
 }
@@ -128,20 +147,179 @@ function symRenderSetup() {
     const r = symRoleOf(s);
     return `<li style="--c:${SYM_COLORS[i % 8]}"><span class="sym-dot${i >= 8 ? ' dash' : ''}"></span>
       <span class="sym-who"><b>${symEsc(symSeatName(s))}</b><small>${r.emoji} ${symEsc(r.label)}</small></span>
-      <button type="button" class="sym-mini" data-g="${i}" title="Cambia nome e genere" aria-label="Cambia nome e genere">${s.g === 'f' ? '♀' : '♂'}</button>
-      <select data-t="${i}" aria-label="Temperamento di ${symEsc(symSeatName(s))}"><option value="casuale">🎲 temperamento a caso</option>${SYM_TEMPERS.map(t => `<option value="${t[0]}"${s.temper === t[0] ? ' selected' : ''}>${t[0]}</option>`).join('')}</select>
+      <button type="button" class="sym-mini" data-g="${i}" title="Cambia genere (e nome)" aria-label="Cambia genere e nome">${s.g === 'f' ? '♀' : '♂'}</button>
+      <select data-t="${i}" aria-label="Temperamento di ${symEsc(symSeatName(s))}"><option value="casuale">🎲 a caso</option>${SYM_TEMPERS.map(t => `<option value="${t[0]}"${s.temper === t[0] ? ' selected' : ''}>${t[0]}</option>`).join('')}</select>
       <button type="button" class="sym-mini" data-x="${i}" aria-label="Togli dal tavolo">✕</button></li>`;
   }).join('') : '<li class="sym-empty">Nessuno al tavolo: tocca le discipline qui sopra (almeno 2, al massimo 10).</li>';
   symEl('symCount').textContent = `${st.seats.length}/${SYM_MAX_EXPERTS}`;
   symEl('symTopic').value = st.topic || '';
   symEl('symGoal').value = st.goal; symEl('symLen').value = st.len; symEl('symMax').value = String(st.max);
-  symEl('symVoice').checked = !!st.voice; symEl('symSpeed').value = String(st.speed);
+  symEl('symVoice').checked = !!st.voice; symEl('symSpeed').value = String(st.speed); symEl('symReal').checked = !!st.real;
+  symRenderEngines(); symRenderVoices();
   symEl('symGo').disabled = st.seats.length < 2;
 }
 function symAddSeat(role, custom) {
   if (sym.setup.seats.length >= SYM_MAX_EXPERTS) { toast(`Al massimo ${SYM_MAX_EXPERTS} esperti al tavolo.`); return; }
   sym.setup.seats.push(symNewSeat(role, custom)); symSave(); symRenderSetup();
 }
+
+/* ---------- le voci ----------
+   motori: 'device' (voce del dispositivo, gratis) oppure una voce cloud configurata in Kairos (gemini, eleven, cartesia) */
+const SYM_ENG_INFO = {
+  device: ['Voci del dispositivo (gratis)', 'Il telefono fa parlare una voce alla volta: interruzioni e commenti arrivano subito dopo, senza sovrapporsi.'],
+  gemini: ['Voci Gemini (gratis, poche richieste al minuto)', 'Voci maschili e femminili diverse per ognuno. Il piano gratuito concede poche richieste: quando finiscono si passa alla voce del dispositivo. I commenti di chi ascolta restano scritti.'],
+  eleven: ['Voci ElevenLabs (consuma crediti)', 'Voci realistiche che si parlano sopra davvero. Ogni intervento consuma crediti (i commenti brevi si riusano dalla cache).'],
+  cartesia: ['Voci Cartesia (consuma crediti)', 'Voci realistiche che si parlano sopra davvero. Ogni intervento consuma crediti (i commenti brevi si riusano dalla cache).']
+};
+const symCloudOk = (eng) => eng !== 'device' && !!CLOUD[eng]?.ok?.();
+function symRenderEngines() {
+  const sel = symEl('symEngine'); if (!sel) return;
+  const avail = ['device', ...['gemini', 'eleven', 'cartesia'].filter(symCloudOk)];
+  if (!avail.includes(sym.setup.engine)) sym.setup.engine = 'device';
+  sel.innerHTML = avail.map(k => `<option value="${k}">${SYM_ENG_INFO[k][0]}</option>`).join('');
+  sel.value = sym.setup.engine;
+  symEl('symEngineHint').textContent = SYM_ENG_INFO[sym.setup.engine][1] + (avail.length === 1 ? ' Per voci che si sovrappongono davvero configura una voce cloud in Impostazioni → Voce.' : '');
+}
+// genere di una voce dal nome o dalla descrizione: 'f', 'm' o '' (non si sa)
+function symGuessG(label) {
+  const l = symNorm(label), w = l.split(' ');
+  if (/\b(?:femminil\w*|female|feminine|woman|donna|ragazza|signora)\b/.test(l)) return 'f';
+  if (/\b(?:maschil\w*|male|masculine|man|uomo|ragazzo|signore)\b/.test(l)) return 'm';
+  if (/google italiano/.test(l)) return 'f';
+  if (w.some(x => SYM_VF.includes(x))) return 'f';
+  if (w.some(x => SYM_VM.includes(x))) return 'm';
+  return '';
+}
+const symVoiceG = () => store.get('kairos.symVoiceG', {});
+function symDeviceVoices() {
+  const all = window.speechSynthesis?.getVoices?.() || [], lang = (S.lang || 'it-IT').slice(0, 2).toLowerCase(), fix = symVoiceG();
+  return all.filter(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith(lang))
+    .map(v => ({ id: v.voiceURI, label: v.name, v, g: fix[v.voiceURI] ?? symGuessG(v.name), guessed: !(v.voiceURI in fix) }));
+}
+function symPool(eng) {
+  if (eng === 'gemini') return GM_VOICES.map(([id, n]) => ({ id, label: n, g: /femminil/.test(n) ? 'f' : /maschil/.test(n) ? 'm' : '' })).filter(x => x.g);
+  if (eng === 'eleven') return [...EL_VOICES, ...myVoices.filter(v => !EL_VOICES.some(e => e[0] === v[0]))].map(([id, n]) => ({ id, label: n, g: symGuessG(n) }));
+  if (eng === 'cartesia') return caVoices.map(([id, n]) => ({ id, label: n, g: symGuessG(n) }));
+  return symDeviceVoices();
+}
+// le voci del dispositivo, con il genere da correggere e una prova d'ascolto
+function symRenderVoices() {
+  const box = symEl('symVoiceList'); if (!box) return;
+  const vs = symDeviceVoices();
+  const nf = vs.filter(x => x.g === 'f').length, nm = vs.filter(x => x.g === 'm').length;
+  symEl('symVoiceSum').textContent = vs.length ? `${vs.length} voci italiane: ${nf} femminili, ${nm} maschili${vs.length - nf - nm ? `, ${vs.length - nf - nm} da riconoscere` : ''}` : 'nessuna voce italiana trovata';
+  box.innerHTML = vs.length ? vs.map((x, i) => `<li><span>${symEsc(x.label)}</span>
+    <select data-vg="${i}" aria-label="Genere della voce ${symEsc(x.label)}"><option value="f"${x.g === 'f' ? ' selected' : ''}>♀ femminile</option><option value="m"${x.g === 'm' ? ' selected' : ''}>♂ maschile</option><option value=""${!x.g ? ' selected' : ''}>? non so</option></select>
+    <button type="button" class="sym-mini" data-vt="${i}" aria-label="Prova la voce">▶</button></li>`).join('')
+    : '<li class="sym-empty">Il browser non ha voci italiane: gli esperti parleranno con la voce predefinita, con il tono alzato o abbassato.</li>';
+}
+function symCast(experts) {
+  const eng = sym.setup.voice ? sym.setup.engine : 'mute';
+  const pool = eng === 'mute' ? [] : symPool(eng), dev = symDeviceVoices(), use = {};
+  const take = (list, g) => {
+    const c = list.filter(x => x.g === g);
+    if (!c.length) return null;
+    c.sort((a, b) => (use[a.id] || 0) - (use[b.id] || 0) || Math.random() - .5);
+    use[c[0].id] = (use[c[0].id] || 0) + 1;
+    return c[0];
+  };
+  experts.forEach(e => {
+    e.eng = 'device'; e.voiceId = ''; e.voice = null; e.voiceName = '';
+    let x = eng !== 'device' && eng !== 'mute' ? take(pool, e.g) : null;
+    if (x) { e.eng = eng; e.voiceId = x.id; e.voiceName = x.label; }
+    else {
+      // dispositivo (o voce cloud del genere giusto mancante): voce del genere giusto, altrimenti una a caso con il tono spostato
+      x = take(dev, e.g);
+      const any = x || dev.filter(v => !v.g).sort((a, b) => (use[a.id] || 0) - (use[b.id] || 0))[0] || dev[0] || null;
+      if (any && !x) use[any.id] = (use[any.id] || 0) + 1;
+      e.voice = any?.v || null; e.voiceName = any?.label || 'voce predefinita';
+      const same = any ? use[any.id] - 1 : 0, match = !!x;
+      // chi condivide la voce si distingue per il tono; senza una voce del genere giusto il tono fa da genere
+      const base = match ? 1 : e.g === 'f' ? 1.28 : .7;
+      e.pitch = clamp(base + (same % 2 ? -1 : 1) * Math.min(.18, .07 * Math.ceil(same / 2)) + (/bambin/.test(e.role) ? .3 : 0), .5, 1.9);
+    }
+    if (eng === 'mute') e.eng = 'mute';
+    e.rate = clamp(1 + (Math.random() - .5) * .12 + (e.temper === 'entusiasta' || e.temper === 'polemico' ? .05 : e.temper === 'timido' || e.temper === 'metodico' ? -.05 : 0), .85, 1.2);
+  });
+  dbg('simposio', 'voci', experts.map(e => `${e.first} (${e.g}): ${e.eng} ${e.voiceName}`));
+}
+// una frase con la voce del dispositivo dell'esperto; risolve quando è finita (o subito se la voce non parte)
+function symSayOne(e, text, opts = {}) {
+  return new Promise((resolve) => {
+    const synth = window.speechSynthesis, speed = (sym.setup.speed || 1) * (opts.rate || 1);
+    if (e.eng === 'mute' || !synth) { setTimeout(resolve, (700 + text.length * 52) / speed); return; }
+    let fin = false, wd = 0, started = false;
+    const end = () => { if (fin) return; fin = true; clearTimeout(wd); resolve(); };
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = S.lang || 'it-IT'; if (e.voice) u.voice = e.voice;
+    u.rate = clamp((e.rate || 1) * speed, .5, 2); u.pitch = e.pitch || 1; u.volume = opts.vol ?? 1;
+    u.onstart = () => { started = true; opts.onStart?.(); clearTimeout(wd); wd = setTimeout(() => { try { synth.cancel(); } catch {} end(); }, 4000 + text.length * 120 / u.rate); };
+    u.onend = end; u.onerror = end;
+    // la voce non parte: si lascia il tempo di leggere la frase e si va avanti
+    wd = setTimeout(() => { if (!started) { try { synth.cancel(); } catch {} setTimeout(end, (500 + text.length * 50) / speed); } }, window.KAIROS_APP || IOS ? 9000 : 4000);
+    (symSayOne.us = symSayOne.us || []).push(u); if (symSayOne.us.length > 6) symSayOne.us.shift();   // Safari e Chrome perdono gli eventi se la frase non resta referenziata
+    synth.speak(u);
+    if (synth.paused) synth.resume();
+  });
+}
+function symHush() { try { window.speechSynthesis?.cancel(); } catch {} }
+// audio di una voce cloud, preparato in anticipo
+function symJob(e, text, emo) {
+  if (!e || e.eng === 'device' || e.eng === 'mute' || !text) return null;
+  if (!symCloudOk(e.eng)) { symCloudDown(e.eng); return null; }
+  try { ensureAudio(); return CLOUD[e.eng].job(text, emo || 'sereno', .7, speakGen, false, e.voiceId); } catch (err) { warn('simposio', 'voce cloud', err.message); return null; }
+}
+function symCloudDown(eng) {
+  sym.experts.forEach(x => { if (x.eng === eng) { x.eng = 'device'; } });
+  if (!sym.cloudWarned) { sym.cloudWarned = true; toast(`${CLOUD[eng]?.name || 'La voce cloud'} non è disponibile: continuo con le voci del dispositivo.`); }
+  symCast2Device();
+}
+// gli esperti passati alla voce del dispositivo ricevono una voce del loro genere
+function symCast2Device() {
+  const dev = symDeviceVoices();
+  sym.experts.filter(x => x.eng === 'device' && !x.voice).forEach((x, k) => {
+    const c = dev.filter(v => v.g === x.g); const v = c[k % Math.max(1, c.length)] || dev[k % Math.max(1, dev.length)];
+    x.voice = v?.v || null; x.pitch = c.length ? 1 : x.g === 'f' ? 1.28 : .7;
+  });
+}
+/* suona l'audio di una voce cloud su un canale tutto suo (Web Audio): più voci possono suonare insieme.
+   P.now() = secondi dall'inizio; P.stop(fade) sfuma e chiude. */
+function symPlay(job, gain = 1) {
+  ensureAudio();
+  const P = { started: false, ended: false, stopped: false, t0: 0 };
+  let resolveDone; P.done = new Promise(r => resolveDone = r);
+  if (!actx) { P.ended = true; resolveDone(); return P; }
+  const out = actx.createGain(); out.gain.value = gain; out.connect(actx.destination);
+  const srcs = new Set(); let idx = 0, nextT = 0;
+  P.now = () => P.started ? Math.max(0, actx.currentTime - P.t0) : 0;
+  const finish = () => { if (P.ended) return; P.ended = true; job.onData = null; sym.players.delete(P); setTimeout(() => { try { out.disconnect(); } catch {} }, 500); resolveDone(); };
+  const check = () => { if (job.done && idx >= job.chunks.length && !srcs.size) finish(); };
+  const feed = () => {
+    if (P.stopped || P.ended) return;
+    if (job.done && !job.chunks.length) { P.failed = true; finish(); return; }
+    while (idx < job.chunks.length) {
+      const f = job.chunks[idx++], b = actx.createBuffer(1, f.length, job.sr || 24000);
+      if (b.copyToChannel) b.copyToChannel(f, 0); else b.getChannelData(0).set(f);
+      const s = actx.createBufferSource(); s.buffer = b; s.connect(out);
+      const now = actx.currentTime;
+      if (!P.started) { P.started = true; nextT = now + .04; P.t0 = nextT; }
+      else if (nextT < now + .01) { const sh = now + .02 - nextT; nextT += sh; P.t0 += sh; }   // la rete è rimasta indietro
+      s.start(nextT); nextT += b.duration; srcs.add(s);
+      s.onended = () => { srcs.delete(s); check(); };
+    }
+    check();
+  };
+  P.stop = (fade = .3) => {
+    if (P.ended || P.stopped) return; P.stopped = true;
+    const t = actx.currentTime;
+    try { out.gain.cancelScheduledValues(t); out.gain.setValueAtTime(out.gain.value, t); out.gain.linearRampToValueAtTime(0, t + fade); } catch {}
+    setTimeout(() => { srcs.forEach(s => { try { s.onended = null; s.stop(); } catch {} }); srcs.clear(); finish(); }, fade * 1000 + 40);
+  };
+  sym.players.add(P);
+  job.onData = feed; feed();
+  return P;
+}
+
 function symSetupEvents() {
   symEl('symRoles').addEventListener('click', (e) => {
     const b = e.target.closest('[data-role]'); if (!b) return;
@@ -172,9 +350,20 @@ function symSetupEvents() {
     symShuffle(SYM_ROLES.map((_, i) => i)).slice(0, n).forEach(i => sym.setup.seats.push(symNewSeat(i)));
     symSave(); symRenderSetup();
   });
-  const bind = (id, key, conv = (v) => v) => symEl(id).addEventListener('change', (e) => { sym.setup[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); symSave(); });
-  bind('symGoal', 'goal'); bind('symLen', 'len'); bind('symMax', 'max', Number); bind('symVoice', 'voice'); bind('symSpeed', 'speed', Number);
+  const bind = (id, key, conv = (v) => v) => symEl(id).addEventListener('change', (e) => { sym.setup[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); symSave(); if (key === 'engine') symRenderEngines(); });
+  bind('symGoal', 'goal'); bind('symLen', 'len'); bind('symMax', 'max', Number); bind('symVoice', 'voice'); bind('symSpeed', 'speed', Number); bind('symReal', 'real'); bind('symEngine', 'engine');
   symEl('symTopic').addEventListener('input', (e) => { sym.setup.topic = e.target.value; symSave(); });
+  symEl('symVoiceList').addEventListener('change', (e) => {
+    const s = e.target.closest('[data-vg]'); if (!s) return;
+    const v = symDeviceVoices()[+s.dataset.vg]; if (!v) return;
+    const fix = symVoiceG(); fix[v.id] = s.value; store.set('kairos.symVoiceG', fix); symRenderVoices();
+  });
+  symEl('symVoiceList').addEventListener('click', (e) => {
+    const b = e.target.closest('[data-vt]'); if (!b) return;
+    const v = symDeviceVoices()[+b.dataset.vt]; if (!v) return;
+    symHush(); symSayOne({ eng: 'device', voice: v.v, pitch: 1, rate: 1 }, 'Buongiorno a tutti, sono una delle voci del simposio.');
+  });
+  if (window.speechSynthesis) speechSynthesis.addEventListener?.('voiceschanged', () => { if (!symEl('symSetup')?.hidden) symRenderVoices(); });
   symEl('symGo').addEventListener('click', symStart);
 }
 
@@ -208,10 +397,11 @@ function symView(which) {
 }
 function symTab(which) {
   sym.tab = which;
-  document.querySelectorAll('#sym .sym-tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === which)));
-  symEl('symLog').hidden = which !== 'live'; symEl('symObs').hidden = which !== 'obs';
-  if (which === 'obs') symRenderObs();
+  symEl('symLive').dataset.tab = which;
+  document.querySelectorAll('#sym .sym-tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === which)));
+  symRenderObs();
 }
+const symObsShown = () => !symEl('symLive').hidden && (symWide() || sym.tab === 'obs');
 function symButtons() {
   const live = !symEl('symLive').hidden;
   symEl('symPause').hidden = !sym.on; symEl('symPause').textContent = sym.paused ? '▶ Riprendi' : '⏸ Pausa';
@@ -219,59 +409,17 @@ function symButtons() {
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
-
-/* ---------- le voci: voce del dispositivo, una diversa (o almeno un tono diverso) per ogni esperto ---------- */
-function symVoices() {
-  const all = (window.speechSynthesis?.getVoices?.() || []), lang = (S.lang || 'it-IT').slice(0, 2).toLowerCase();
-  const mine = all.filter(v => (v.lang || '').toLowerCase().replace('_', '-').startsWith(lang));
-  const gOf = (v) => /female|donna|femmin|elsa|alice|federica|paola|carla|isabella|bianca|giorgia|chiara|francesca|emma|silvia|lucia|nicoletta|vittoria/i.test(v.name) ? 'f'
-    : /\bmale\b|uomo|maschi|cosimo|diego|luca|giorgio|roberto|pietro|riccardo|giuseppe|marco|paolo|andrea/i.test(v.name) ? 'm' : '';
-  return mine.map(v => ({ v, g: gOf(v) }));
-}
-function symCast(experts) {
-  const vs = symVoices(), use = {};
-  experts.forEach((e, i) => {
-    // prima le voci del genere giusto, poi quelle neutre, cercando quella usata meno
-    const cand = [...vs.filter(x => x.g === e.g), ...vs.filter(x => !x.g)];
-    const list = cand.length ? cand : vs;
-    list.sort((a, b) => (use[a.v.voiceURI] || 0) - (use[b.v.voiceURI] || 0));
-    const pickV = list[0]?.v || null;
-    if (pickV) use[pickV.voiceURI] = (use[pickV.voiceURI] || 0) + 1;
-    const same = pickV ? use[pickV.voiceURI] - 1 : i;
-    // chi condivide la voce con altri si distingue per il tono (alternato sopra e sotto)
-    const jitter = (same % 2 ? -1 : 1) * Math.min(.3, .1 * Math.ceil(same / 2));
-    e.voice = pickV; e.pitch = clamp((e.g === 'f' ? 1.12 : .88) + jitter + (/bambin/.test(e.role) ? .35 : 0), .5, 1.8);
-    e.rate = clamp(1 + (Math.random() - .5) * .14 + (e.temper === 'entusiasta' || e.temper === 'polemico' ? .05 : e.temper === 'timido' || e.temper === 'metodico' ? -.05 : 0), .8, 1.25);
-  });
-}
-// una frase con la voce dell'esperto; risolve quando è finita (o subito se la voce non parte)
-function symSayOne(e, text) {
-  return new Promise((resolve) => {
-    const synth = window.speechSynthesis;
-    if (!sym.setup.voice || !synth) { setTimeout(resolve, (900 + text.length * 52) / (sym.setup.speed || 1)); return; }
-    let fin = false, wd = 0, started = false;
-    const end = () => { if (fin) return; fin = true; clearTimeout(wd); resolve(); };
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = S.lang || 'it-IT'; if (e.voice) u.voice = e.voice;
-    u.rate = clamp(e.rate * (sym.setup.speed || 1), .5, 2); u.pitch = e.pitch; u.volume = 1;
-    u.onstart = () => { started = true; clearTimeout(wd); wd = setTimeout(() => { try { synth.cancel(); } catch {} end(); }, 4000 + text.length * 120 / u.rate); };
-    u.onend = end; u.onerror = end;
-    // la voce non parte: si lascia il tempo di leggere la frase e si va avanti
-    wd = setTimeout(() => { if (!started) { try { synth.cancel(); } catch {} setTimeout(end, (600 + text.length * 50) / (sym.setup.speed || 1)); } }, window.KAIROS_APP || IOS ? 9000 : 4000);
-    symSayOne.u = u;   // Safari e Chrome perdono gli eventi se la frase non resta referenziata
-    synth.speak(u);
-    if (synth.paused) synth.resume();
-  });
-}
-function symHush() { try { window.speechSynthesis?.cancel(); } catch {} }
+// tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)
+function symStageMode() { const m = sym.setup.stage; return m === 'round' || m === 'compact' ? m : (innerWidth < 1000 || innerHeight < 760 ? 'compact' : 'round'); }
 
 /* ---------- avvio ---------- */
 async function symStart() {
   const st = sym.setup;
   if (st.seats.length < 2) { toast('Servono almeno due esperti al tavolo.'); return; }
   if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) { toast('Per il simposio serve il modello: inserisci la chiave in Impostazioni → Assistente.'); return; }
-  // la voce va sbloccata con il tocco (iPhone)
+  // voce e audio si sbloccano con il tocco (iPhone)
   if (st.voice && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} }
+  try { ensureAudio(); } catch {}
   const g = ++sym.gen;
   const used = new Set();
   sym.experts = st.seats.map((s, i) => {
@@ -281,16 +429,17 @@ async function symStart() {
     used.add(temper);
     const T = SYM_TEMPERS.find(t => t[0] === temper) || SYM_TEMPERS[0];
     return { id: i, name: symSeatName(s), first: s.first, g: s.g, role: r.label, emoji: r.emoji, lens: r.lens, temper, temperText: T[1], talk: T[2],
-      color: SYM_COLORS[i % 8], dash: i >= 8, emo: 'sereno', pub: [], priv: [], spoke: 0, lastTurn: -99, cited: 0, ideas: 0, adopted: 0, thought: '' };
+      color: SYM_COLORS[i % 8], dash: i >= 8, emo: 'sereno', pub: [], priv: [], spoke: 0, lastTurn: -99, cited: 0, ideas: 0, adopted: 0, thought: '', cuts: 0, cutBy: 0 };
   });
   symCast(sym.experts);
-  Object.assign(sym, { on: true, paused: false, ending: false, closing: false, log: [], turn: 0, queue: [], summary: '', hist: [], phen: [], events: [],
-    rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', speakingId: -1, err: '', topic: st.topic.trim(), title: '', thesis: '', question: '' });
+  Object.assign(sym, { on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
+    rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
+    topic: st.topic.trim(), title: '', thesis: '', question: '' });
   try { sym.wake = await navigator.wakeLock?.request('screen'); } catch {}
-  symView('live'); symTab('live'); symRenderTable(); symRenderLog();
+  symView('live'); symTab('live'); symEl('symTable').dataset.k = ''; symRenderTable(); symRenderLog(); symNow(null);
   symEl('symThesis').innerHTML = '<span class="sym-muted">Il moderatore prepara la tesi…</span>';
   symStatus('🏛️ Il moderatore apre il simposio…');
-  dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper})`), tema: sym.topic, obiettivo: st.goal });
+  dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper})`), tema: sym.topic, obiettivo: st.goal, voci: st.engine, realistica: st.real });
   await symFrame(g);
   if (g !== sym.gen || !sym.on) return;
   sym.queue = symShuffle(sym.experts.map(e => e.id)).map(id => ({ id, phase: 'apertura' }));
@@ -310,21 +459,19 @@ async function symFrame(g) {
   sym.title = String(j?.titolo || sym.topic || 'Simposio').slice(0, 90);
   sym.question = String(j?.domanda || sym.topic || '').slice(0, 300);
   sym.thesis = String(j?.tesi || sym.topic || 'Il tema in discussione').slice(0, 300);
-  symRenderThesis();
-  sym.log.push({ kind: 'mod', text: `${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, turn: 0 });
-  symRenderLog();
-}
-function symRenderThesis() {
   symEl('symThesis').innerHTML = `<b>${symEsc(sym.title)}</b><span>Tesi: «${symEsc(sym.thesis)}»</span>`;
+  const mod = { kind: 'mod', text: `${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
+  sym.log.push(mod); sym.script.push(mod);
+  symRenderLog();
 }
 
 /* ---------- il modello ---------- */
-async function symLLM(messages, system, maxTokens) {
-  const ctrl = new AbortController(); sym.ctrl.add(ctrl);
+async function symLLM(messages, system, maxTokens, ctrl = new AbortController()) {
+  sym.ctrl.add(ctrl);
   try { return await callLLM(messages, { system, maxTokens, signal: ctrl.signal }); }
   finally { sym.ctrl.delete(ctrl); }
 }
-function symAbortAll() { sym.ctrl.forEach(c => { try { c.abort(); } catch {} }); sym.ctrl.clear(); }
+function symAbortAll() { sym.ctrl.forEach(c => { try { c.abort(); } catch {} }); sym.ctrl.clear(); sym.pend.clear(); }
 function symJson(text) {
   const s = String(text || ''), a = s.indexOf('{'), b = s.lastIndexOf('}');
   if (a < 0 || b <= a) return null;
@@ -344,11 +491,14 @@ const symNum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? cla
 
 function symPhaseText(spec) {
   const max = sym.setup.max >= 999 ? 0 : sym.setup.max;
+  const v = symById(spec.victim);
   if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.';
   if (spec.phase === 'chiusura') return `DICHIARAZIONE FINALE: in poche frasi (al massimo 50 parole) di' dove sei arrivato, se e perché hai cambiato idea, e la cosa più importante che porti via da questo confronto${sym.setup.goal === 'consenso' ? '; se c\'è una posizione comune, dilla' : sym.setup.goal === 'problema' ? '; indica la proposta che sostieni' : ''}. Non fare domande.`;
-  const late = max && sym.turn >= max * .7;
+  if (spec.phase === 'taglio') return `INTERROMPI ${v?.first || 'chi parla'}: sta ancora parlando (l'ultimo intervento è rimasto a metà) e tu non ce la fai ad aspettare. Gli parli sopra come in una discussione accesa tra persone vere: attacca con «No, no, aspetta…», «Scusa ma…», «Ma no!», «Fermati un attimo…» o simili, chiamalo per nome e dì la tua con foga. LUNGHEZZA: tra 12 e 35 parole.`;
+  if (spec.phase === 'tagliato') return `${symById(spec.cutter)?.first || 'Qualcuno'} ti ha appena interrotto mentre parlavi. Stavi per dire: «${spec.rest || '…'}». Reagisci come una persona vera: fagli notare che non ti ha lasciato finire («Fammi finire!», «Scusa, non avevo finito…») o rispondi a tono, poi riprendi in breve il tuo punto alla luce di quello che ha detto.`;
+  const late = max && sym.decided >= max * .7;
   return (late ? 'VERSO LA FINE: cercate il nocciolo della questione; si possono formare posizioni comuni o restare divisi, ma senza ripetervi. ' : 'DIBATTITO: ') +
-    'rispondi a quello che è stato appena detto o riprendi un punto di qualcuno chiamandolo per nome; porta un argomento, un dato, un caso o un concetto NUOVO della tua disciplina.';
+    'rispondi a quello che è stato appena detto o riprendi un punto di qualcuno chiamandolo per nome; porta un argomento, un dato, un caso o un concetto NUOVO della tua disciplina. Puoi anche cominciare con una reazione a caldo («Ah, no, qui ti fermo», «Bello, ma…»).';
 }
 function symPrompt(e) {
   const others = sym.experts.filter(x => x.id !== e.id).map(x => `${x.name} (${x.role})`).join('; ');
@@ -357,20 +507,23 @@ function symPrompt(e) {
     `IL TUO TEMPERAMENTO: ${e.temperText}.\n` +
     `GLI ALTRI AL TAVOLO: ${others}.\n` +
     `OBIETTIVO DEL SIMPOSIO: ${SYM_GOALS[sym.setup.goal]?.[1] || SYM_GOALS.libera[1]}.\n` +
-    `COME PARLARE: italiano parlato, come in un vero dibattito dal vivo: frasi di lunghezza varia, qualche intercalare, ironia se ti viene. Chiama gli altri per nome di battesimo. ` +
+    `COME PARLARE: come una persona vera in un dibattito dal vivo, non come un testo scritto: frasi di lunghezza diversa, intercalari («guarda», «cioè», «aspetta», «no, anzi»), autocorrezioni, ` +
+    `pause con i puntini, ironia, qualche reazione di pancia. Chiama gli altri per nome di battesimo. ` +
     `Non sei un assistente: non essere accomodante per forza, non riassumere tutto, non ripetere cose già dette. Puoi allearti con qualcuno, contraddire, provocare, ` +
     `e puoi cambiare idea, ma solo se un argomento ti ha convinto davvero (e allora dillo). Niente markdown, elenchi o emoji.\n` +
-    `LUNGHEZZA: ${SYM_LEN[sym.setup.len]?.[0] || SYM_LEN.media[0]}.\n` +
+    `LUNGHEZZA: ${SYM_LEN[sym.setup.len]?.[0] || SYM_LEN.media[0]}, salvo diversa indicazione.\n` +
     `FORMATO DELLA RISPOSTA:\n[emo:EMOZIONE] e poi il tuo intervento parlato (EMOZIONE tra: ${SYM_EMOS.join(', ')}; puoi cambiarla a metà con un altro tag).\n` +
     `Poi, su una riga a parte, la tua scheda per l'osservatore, che il pubblico non sente:\n` +
     `META {"posizione": numero da -2 a 2 (quanto il tuo intervento sostiene la tesi), "convinzione": numero da -2 a 2 (cosa pensi davvero, in privato: può essere diverso), ` +
     `"daccordo_con": ["Nome"], "in_disaccordo_con": ["Nome"], "idea": "l'idea nuova che porti, in max 6 parole, o vuoto", "ripresa_da": "Nome di chi ha avuto l'idea che riprendi o sviluppi, o vuoto", ` +
     `"cambio_idea": true o false, "pensiero": "quello che pensi davvero e non dici, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}`;
 }
-function symTranscript(maxItems = 14) {
-  const items = sym.log.filter(l => l.kind !== 'mod');
+// la discussione già decisa (detta o in arrivo): è quella che conosce chi parla dopo
+function symTranscript(maxItems = 14, list = sym.script) {
+  const items = list.filter(l => l.kind !== 'mod');
   const head = items.length > maxItems ? `(… ${items.length - maxItems} interventi prima, vedi la sintesi)\n` : '';
-  return head + items.slice(-maxItems).map(l => l.kind === 'human' ? `[UN UMANO DEL PUBBLICO]: ${l.text}` : `${symById(l.id)?.name} (${symById(l.id)?.role}): ${l.text}`).join('\n\n');
+  return head + items.slice(-maxItems).map(l => l.kind === 'human' ? `[UN UMANO DEL PUBBLICO]: ${l.text}`
+    : `${symById(l.id)?.name} (${symById(l.id)?.role})${l.cut ? ' [interrotto]' : ''}: ${l.text}`).join('\n\n');
 }
 function symAsk(spec) {
   const max = sym.setup.max >= 999 ? 'senza limite' : `circa ${sym.setup.max}`;
@@ -378,12 +531,12 @@ function symAsk(spec) {
   if (sym.summary) s += `\nSINTESI DELLA DISCUSSIONE FINORA (dall'osservatore): ${sym.summary}\n`;
   const tr = symTranscript();
   s += tr ? `\nGLI ULTIMI INTERVENTI:\n${tr}\n` : '\nNessuno ha ancora parlato: apri tu.\n';
-  s += `\nORA TOCCA A TE (intervento ${sym.turn + 1}, ${max} in tutto). ${symPhaseText(spec)}`;
+  s += `\nORA TOCCA A TE (intervento ${sym.decided + 1}, ${max} in tutto). ${symPhaseText(spec)}`;
   if (spec.human) s += `\nUN UMANO DEL PUBBLICO È APPENA INTERVENUTO: «${spec.human}». Rispondigli o tienine conto, poi torna al confronto con gli altri.`;
   if (spec.callerId >= 0 && symById(spec.callerId)) s += `\n${symById(spec.callerId).first} ti ha chiamato in causa: rispondigli.`;
   return s;
 }
-// la risposta del modello: testo parlato diviso in pezzi con emozione, più la scheda META
+// la risposta del modello: frasi con la loro emozione, più la scheda META
 function symParse(raw) {
   let text = String(raw || ''), meta = null;
   const m = text.match(/(?:^|\n)\s*\**META\**\s*:?\s*(\{[\s\S]*\})\s*$/i) || text.match(/(?:^|\n)\s*(\{[\s\S]*"posizione"[\s\S]*\})\s*$/i);
@@ -394,45 +547,132 @@ function symParse(raw) {
   const pushText = (t) => { t = t.replace(/\[[^\]]{1,30}\]/g, ' ').replace(/\s+/g, ' ').trim(); if (t) parts.push({ emo, text: t }); };
   while ((mm = re.exec(text))) { pushText(text.slice(last, mm.index)); emo = SYM_EMOS.includes(mm[1].toLowerCase()) ? mm[1].toLowerCase() : emo; last = re.lastIndex; }
   pushText(text.slice(last));
-  return { parts, text: parts.map(p => p.text).join(' '), meta: meta || {} };
+  const sents = [];
+  parts.forEach(p => (p.text.match(/[^.!?…]+[.!?…]+["»”]?|[^.!?…]+$/g) || [p.text]).forEach(t => { t = t.trim(); if (t) sents.push({ emo: p.emo, text: t }); }));
+  return { sents, text: sents.map(p => p.text).join(' '), meta: meta || {} };
 }
-// prepara e fa partire la generazione di un intervento (la promessa si risolve con il testo diviso)
-function symGen(spec) {
-  const e = symById(spec.id), base = sym.log.length;
-  const p = (async () => {
+
+/* ---------- la regia: scrivere, decidere e preparare gli interventi in anticipo ----------
+   g = un intervento in lavorazione: il modello lo scrive (g.p), poi, quando chi parla prima ha cominciato (g.gate),
+   symPrepare lo mette nel copione, decide chi viene dopo (anche: chi lo interrompe e dove), prepara la voce e fa
+   partire la scrittura del successivo. Un intervento del pubblico rende vecchio tutto ciò che non è ancora stato detto. */
+function symGen(spec, gate = Promise.resolve()) {
+  const e = symById(spec.id), g = { spec, gate, hs: sym.humanSeq, ctrl: new AbortController(), next: null, seq: ++sym.uid };
+  sym.pend.add(g);
+  g.p = (async () => {
     let lastErr = null;
     for (let k = 0; k < 2; k++) {
       try {
-        const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), SYM_LEN[sym.setup.len]?.[1] || 520);
+        const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), spec.phase === 'taglio' ? 300 : SYM_LEN[sym.setup.len]?.[1] || 520, g.ctrl);
         const r = symParse(raw);
         if (r.text) return r;
         lastErr = new Error('risposta vuota');
-      } catch (err) { if (err?.name === 'AbortError') throw err; lastErr = err; }
+      } catch (err) { if (err?.name === 'AbortError' || g.ctrl.signal.aborted) throw err; lastErr = err; }
     }
     throw lastErr || new Error('il modello non risponde');
   })();
-  p.catch(() => {});
-  return { spec, base, p };
+  g.ready = g.p.then(r => symPrepare(g, r));
+  g.p.catch(() => {}); g.ready.catch(() => {});
+  return g;
 }
-
-/* ---------- chi parla dopo ---------- */
-function symPickNext(prev, meta) {
-  if (sym.queue.length) return sym.queue.shift();
+const symStale = (g) => !g || g.ctrl.signal.aborted || g.hs !== sym.humanSeq;
+async function symPrepare(g, r) {
+  await g.gate;
+  if (symStale(g) || !sym.on) return null;
+  sym.pend.delete(g);
+  const e = symById(g.spec.id);
+  const item = { kind: 'exp', id: e.id, sents: r.sents, text: r.text, meta: r.meta, phase: g.spec.phase, spec: g.spec, uid: ++sym.uid, bc: [], bcDone: [] };
+  let started; item.started = new Promise(res => started = res); item.start = started;
+  sym.script.push(item); sym.decided++;
+  e.lastTurn = sym.decided;
+  // chi chiude? al limite di interventi (meno il giro finale) parte l'ultimo giro
+  const max = sym.setup.max >= 999 ? Infinity : sym.setup.max;
+  if (!sym.closing && sym.decided >= max - sym.experts.length && !sym.queue.some(q => q.phase === 'apertura')) symBeginClosing();
+  const nextSpec = sym.closing && !sym.queue.length ? null : symPickNext(g.spec, r.meta, item);
+  if (!nextSpec) item.last = true;
+  symVoicePrep(item, nextSpec);
+  if (nextSpec) g.next = symGen(nextSpec, item.started);
+  return item;
+}
+// chi parla dopo; se è il caso, decide anche che interromperà chi sta parlando (item.cut)
+function symPickNext(prev, meta, item) {
+  if (sym.queue.length) return { ...sym.queue.shift(), human: sym.humanNote };
   if (sym.forceNext >= 0 && sym.forceNext !== prev?.id) { const id = sym.forceNext; sym.forceNext = -1; return { id, phase: 'dibattito', human: sym.humanNote }; }
+  // chi è stato interrotto di solito protesta e riprende il punto
+  if (prev?.phase === 'taglio' && prev.victim >= 0 && Math.random() < .75) {
+    const v = sym.script.slice().reverse().find(x => x.kind === 'exp' && x.id === prev.victim && x.cut);
+    return { id: prev.victim, phase: 'tagliato', cutter: prev.id, rest: v?.rest || '' };
+  }
   const called = symFind(meta?.prossimo), contra = symList(meta?.in_disaccordo_con).map(x => x.id), pro = symList(meta?.daccordo_con).map(x => x.id);
   const ids = sym.experts.map(e => e.id).filter(id => id !== prev?.id);
   const w = ids.map(id => {
-    const e = symById(id), wait = sym.turn - e.lastTurn;
+    const e = symById(id), wait = sym.decided - e.lastTurn;
     let x = (1 + Math.min(8, wait) * .55) * e.talk;
     if (called?.id === id) x += 5;
     if (contra.includes(id)) x += 2.5;
     if (pro.includes(id)) x += .6;
-    if (e.spoke === 0) x += 3;
+    if (e.spoke === 0 && e.lastTurn < 0) x += 3;
     return Math.max(.1, x);
   });
-  let r = Math.random() * w.reduce((a, b) => a + b, 0);
-  for (let i = 0; i < ids.length; i++) { r -= w[i]; if (r <= 0) return { id: ids[i], phase: 'dibattito', callerId: called?.id === ids[i] ? prev.id : -1 }; }
-  return { id: ids[ids.length - 1], phase: 'dibattito' };
+  let r = Math.random() * w.reduce((a, b) => a + b, 0), pickId = ids[ids.length - 1];
+  for (let i = 0; i < ids.length; i++) { r -= w[i]; if (r <= 0) { pickId = ids[i]; break; } }
+  const B = symById(pickId);
+  // interruzione: dipende dal temperamento di chi vuole parlare, da quanto è stato contraddetto, da quanto è lungo l'intervento
+  if (item && sym.setup.real && item.phase === 'dibattito' && item.sents.length >= 3 && sym.decided - sym.lastCut >= 2) {
+    let p = .2;
+    if (['polemico', 'ambizioso', 'entusiasta'].includes(B.temper)) p += .2;
+    if (B.temper === 'dogmatico' || B.temper === 'ironico') p += .08;
+    if (['timido', 'mediatore', 'conformista', 'metodico'].includes(B.temper)) p -= .14;
+    if (contra.includes(B.id)) p += .15;
+    const a = symNum(meta?.posizione), b = symCurPub(B);
+    if (a != null && b != null && Math.abs(a - b) >= 2) p += .1;
+    if (Math.random() < p) {
+      const si = 1 + Math.floor(Math.random() * (item.sents.length - 2));
+      const nw = item.sents[si].text.split(/\s+/).length;
+      item.cut = { si, words: clamp(3 + Math.floor(Math.random() * 4), 2, Math.max(2, nw - 1)) };
+      item.cutBy = B.id; sym.lastCut = sym.decided;
+      return { id: B.id, phase: 'taglio', victim: item.id };
+    }
+  }
+  return { id: B.id, phase: 'dibattito', callerId: called?.id === B.id ? prev.id : -1 };
+}
+// prepara la voce: frasi davvero dette (taglio compreso), audio cloud in anticipo, commenti di chi ascolta
+function symVoicePrep(item, nextSpec) {
+  const e = symById(item.id), B = item.cut ? symById(item.cutBy) : null;
+  let say = item.sents.slice(), over = '';
+  if (item.cut) {
+    const s = item.sents[item.cut.si], w = s.text.split(/\s+/);
+    over = w.slice(item.cut.words, item.cut.words + 8).join(' ');
+    say = [...item.sents.slice(0, item.cut.si), { emo: s.emo, text: w.slice(0, item.cut.words).join(' '), frag: true }];
+    item.rest = [w.slice(item.cut.words).join(' '), ...item.sents.slice(item.cut.si + 1).map(x => x.text)].join(' ').slice(0, 400);
+    item.text = say.map(x => x.text).join(' ') + '…';
+  }
+  item.say = say; item.over = over;
+  // sovrapposizione: possibile se almeno uno dei due non usa la voce del dispositivo (il browser ne suona una alla volta)
+  item.overlap = !!B && (e.eng !== 'device' || B.eng !== 'device') && e.eng !== 'mute';
+  const sayText = say.map(x => x.text).join(' ');
+  item.jobText = item.overlap && e.eng !== 'device' ? sayText + ' ' + over : sayText;
+  item.sayLen = sayText.length;
+  item.job = symJob(e, item.jobText, say[0]?.emo);
+  // commenti di chi ascolta: al massimo due per intervento, tra una frase e l'altra
+  if (sym.setup.real && item.phase !== 'apertura' && say.length >= 2) {
+    const pos = symNum(item.meta?.posizione);
+    const lim = item.cut ? item.cut.si : say.length - 1;
+    for (let i = 0; i < lim && item.bc.length < 2; i++) {
+      if (Math.random() > .2) continue;
+      const cands = sym.experts.filter(x => x.id !== e.id && x.id !== nextSpec?.id && !item.bc.some(b => b.id === x.id));
+      if (!cands.length) break;
+      const L = cands.sort(() => Math.random() - .5).sort((a, b) => b.talk - a.talk)[Math.floor(Math.random() * Math.min(3, cands.length))];
+      const lp = symCurPub(L);
+      const kind = pos == null || lp == null ? (Math.random() < .5 ? 'boh' : 'si') : Math.abs(pos - lp) <= 1 ? 'si' : Math.abs(pos - lp) >= 2 ? 'no' : 'boh';
+      let text = symRand(SYM_BC[kind]);
+      if (kind === 'si' && Math.random() < .3) text = e.g === 'f' ? 'Brava!' : 'Bravo!';
+      const b = { at: i, id: L.id, text, kind, emo: kind === 'si' ? 'felice' : kind === 'no' ? 'scettico' : 'pensieroso' };
+      // la voce del commento: cloud (si sovrappone) se possibile, tranne Gemini (poche richieste); altrimenti dispositivo
+      if (L.eng !== 'device' && L.eng !== 'gemini' && L.eng !== 'mute') b.job = symJob(L, text, b.emo);
+      item.bc.push(b);
+    }
+  }
 }
 // quando si chiude: un ultimo giro, chi ha parlato da più tempo comincia
 function symBeginClosing() {
@@ -442,57 +682,63 @@ function symBeginClosing() {
   dbg('simposio', 'giro finale');
   symButtons();
 }
+// tutto ciò che non è ancora stato detto va rifatto (un umano è intervenuto, o si chiude)
+function symInvalidate() {
+  sym.humanSeq++;
+  const cur = sym.script.findIndex(x => x.speaking);
+  const keep = cur >= 0 ? cur + 1 : sym.script.findIndex(x => x.kind === 'exp' && !x.shown);
+  const gone = keep >= 0 ? sym.script.splice(keep) : [];
+  // i turni del giro d'apertura o di chiusura tolti tornano in coda, nello stesso ordine
+  const back = [...gone.filter(x => x.kind === 'exp' && (x.phase === 'apertura' || x.phase === 'chiusura')).map(x => ({ id: x.id, phase: x.phase })),
+    ...[...sym.pend].filter(g => g.spec.phase === 'apertura' || g.spec.phase === 'chiusura').sort((a, b) => a.seq - b.seq).map(g => ({ id: g.spec.id, phase: g.spec.phase }))];
+  gone.forEach(x => { if (x.kind === 'exp') sym.decided--; });
+  sym.pend.forEach(g => { try { g.ctrl.abort(); } catch {} }); sym.pend.clear();
+  const seen = new Set(sym.queue.map(q => q.id + q.phase));
+  sym.queue.unshift(...back.filter(q => !seen.has(q.id + q.phase)));
+}
+function symRedoSpec(item) {
+  if (sym.queue.length) return { ...sym.queue.shift(), human: sym.humanNote };
+  if (sym.closing) return null;
+  if (item?.cut && item.cutBy >= 0) return { id: item.cutBy, phase: 'taglio', victim: item.id, human: sym.humanNote };
+  return symPickNext({ id: item?.id ?? -1, phase: item?.phase }, item?.meta, null);
+}
 
 /* ---------- il ciclo della riunione ---------- */
-async function symRun(g) {
-  const alive = () => g === sym.gen && sym.on;
+async function symRun(g0) {
+  const alive = () => g0 === sym.gen && sym.on;
   let cur = symGen(sym.queue.shift());
   while (alive()) {
     const e = symById(cur.spec.id);
-    symStatus(`💭 ${e.first} sta pensando…`); symThinking(e.id, true);
-    let r;
-    try { r = await cur.p; }
+    let item = null;
+    if (sym.speakingId < 0) { symStatus(`💭 ${e.first} sta pensando…`); symThinking(e.id, true); }
+    try { item = await cur.ready; }
     catch (err) {
-      if (!alive()) return;
       symThinking(e.id, false);
+      if (!alive()) return;
+      if (err?.name === 'AbortError' || cur.ctrl.signal.aborted) { const sp = symRedoSpec(sym.script.filter(x => x.kind === 'exp').pop()); if (!sp) { symFinish(); return; } cur = symGen(sp); continue; }
       sym.err = netMsg(err); warn('simposio', 'il modello non risponde', sym.err);
       sym.paused = true; symButtons(); symStatus(`⚠️ Il modello non risponde (${sym.err}). Tocca «Riprendi» per riprovare.`);
       await symUntilResumed(); if (!alive()) return;
       cur = symGen(cur.spec); continue;
     }
-    if (!alive()) return;
     symThinking(e.id, false);
-    // l'intervento entra nel verbale e nei numeri dell'osservatorio
-    sym.turn++;
-    const entry = { kind: 'exp', id: e.id, text: r.text, turn: sym.turn, phase: cur.spec.phase, meta: r.meta };
-    sym.log.push(entry);
-    symAbsorb(e, entry);
-    if (cur.spec.human) sym.humanNote = '';
-    symRenderLog(); symRenderTable(); if (sym.tab === 'obs') symRenderObs();
-    lastActivity = Date.now();
-    // si chiude: al limite di interventi (meno il giro finale) o quando il giro finale è finito
-    const max = sym.setup.max >= 999 ? Infinity : sym.setup.max;
-    if (!sym.closing && sym.turn >= max - sym.experts.length && !sym.queue.some(q => q.phase === 'apertura')) symBeginClosing();
-    const done = sym.closing && !sym.queue.length;
-    // mentre parla, il prossimo pensa già
-    let next = null;
-    if (!done) next = symGen(symPickNext(cur.spec, r.meta));
-    if (sym.turn - sym.obsAt >= 6 && !sym.closing) symObserve(g);
-    await symSpeak(e, r.parts, g);
     if (!alive()) return;
-    if (sym.paused) { symStatus('⏸ In pausa'); await symUntilResumed(); if (!alive()) return; }
-    if (done) { symFinish('fine'); return; }
-    // un umano è intervenuto (o si è passati al giro finale) mentre parlava: il prossimo intervento va ripensato
-    if (next.base !== sym.log.length || (sym.closing && next.spec.phase !== 'chiusura')) {
-      next.p.catch(() => {});
-      // il giro d'apertura non si salta: chi doveva aprire apre lo stesso, tenendo conto dell'umano
-      const spec = sym.closing && next.spec.phase !== 'chiusura' ? (sym.queue.shift() || null)
-        : next.spec.phase === 'dibattito' && sym.forceNext >= 0 ? symPickNext(cur.spec, null) : { ...next.spec, human: sym.humanNote || next.spec.human };
-      if (!spec) { symFinish('fine'); return; }
-      next = symGen(spec);
+    if (!item) { const sp = symRedoSpec(sym.script.filter(x => x.kind === 'exp').pop()); if (!sp) { symFinish(); return; } cur = symGen(sp); continue; }
+    const sp = symSpeakItem(item, alive);
+    await sp.handoff;
+    if (!alive()) return;
+    if (sym.paused) { await sp.done; if (!alive()) return; symStatus('⏸ In pausa'); await symUntilResumed(); if (!alive()) return; }
+    if (item.last) { await sp.done; if (alive()) symFinish(); return; }
+    let nx = cur.next;
+    if (!nx || symStale(nx)) {
+      try { nx?.ctrl.abort(); } catch {}
+      const spec = symRedoSpec(item);
+      if (!spec) { await sp.done; if (alive()) symFinish(); return; }
+      nx = symGen(spec);
     }
-    cur = next;
-    await symSleep(250 + Math.random() * 450);   // il respiro tra un intervento e l'altro
+    cur = nx;
+    // tra un intervento e l'altro un respiro, ma non quando ci si parla sopra
+    if (!sp.overlapped) await symSleep(sym.setup.real ? 80 + Math.random() * 380 : 300 + Math.random() * 400);
   }
 }
 function symUntilResumed() {
@@ -500,28 +746,122 @@ function symUntilResumed() {
   return new Promise(res => { sym.waitResume = res; });
 }
 function symResume() { sym.paused = false; symButtons(); const r = sym.waitResume; sym.waitResume = null; r?.(); }
-async function symSpeak(e, parts, g) {
-  sym.speakingId = e.id; symRenderTable();
-  symStatus(`🗣️ Parla ${e.name} · ${e.role} · intervento ${sym.turn}${sym.setup.max < 999 ? '/' + sym.setup.max : ''}`);
-  // le frasi una alla volta: Chrome taglia le frasi molto lunghe e così la pausa arriva a fine frase
-  const sentences = [];
-  parts.forEach(p => (p.text.match(/[^.!?…]+[.!?…]+["»”]?|[^.!?…]+$/g) || [p.text]).forEach(s => { s = s.trim(); if (s) sentences.push({ emo: p.emo, text: s }); }));
-  for (const s of sentences) {
-    if (g !== sym.gen || !sym.on) break;
-    e.emo = s.emo; symFace(e.id);
-    symCaption(e, s.text);
-    symMouth(e.id, true);
+
+/* ---------- la voce in scena ----------
+   symSpeakItem fa parlare un intervento. handoff si risolve quando può partire il prossimo (alla fine, o al punto
+   dell'interruzione: chi viene interrotto può continuare ancora un attimo sopra l'altro), done quando ha finito davvero. */
+function symSpeakItem(item, alive) {
+  const e = symById(item.id);
+  let handRes, doneRes;
+  const sp = { overlapped: false, handoff: new Promise(r => handRes = r), done: new Promise(r => doneRes = r) };
+  let handed = false;
+  const hand = (over) => { if (handed) return; handed = true; sp.overlapped = !!over; handRes(); };
+  // entra nel verbale e nei numeri
+  item.shown = true; item.speaking = true; item.turn = ++sym.turn;
+  sym.script.forEach(x => { if (x !== item) x.speaking = false; });
+  sym.log.push(item); symAbsorb(e, item);
+  if (item.spec?.human) sym.humanNote = '';
+  sym.speakingId = e.id; item.start();
+  symRenderLog(); symRenderTable(); symRenderObs();
+  lastActivity = Date.now();
+  if (sym.turn - sym.obsAt >= 6 && !sym.closing) symObserve(sym.gen);
+  const tag = item.phase === 'taglio' ? '⚡ interrompe' : item.phase === 'tagliato' ? '↩️ riprende' : '🗣️';
+  symStatus(`${tag} ${e.name} · ${e.role} · intervento ${sym.turn}${sym.setup.max < 999 ? '/' + sym.setup.max : ''}`);
+  (async () => {
+    try {
+      if (item.job) await symSpeakCloud(item, e, hand, alive);
+      else await symSpeakDevice(item, e, hand, alive);
+    } catch (err) { warn('simposio', 'voce', err?.message); }
+    hand(false);
+    item.speaking = false;
+    symMouth(e.id, false);
+    if (sym.speakingId === e.id) { sym.speakingId = -1; symRenderTable(); }
+    symMarkSent(item, -1);
+    doneRes();
+  })();
+  return sp;
+}
+function symSentSeg(item, i, e) {
+  const s = item.say[i]; if (!s) return;
+  e.emo = s.emo; symFace(e.id);
+  symNow(e, s.text + (s.frag ? '…' : '')); symMarkSent(item, i);
+}
+async function symSpeakDevice(item, e, hand, alive) {
+  for (let i = 0; i < item.say.length; i++) {
+    if (!alive()) return;
+    const s = item.say[i];
+    symSentSeg(item, i, e); symMouth(e.id, true);
+    if (s.frag && item.overlap) {
+      // interrotto da una voce cloud: continua a parlare un attimo sopra, poi si ferma
+      const est = (400 + s.text.length * 70) / ((e.rate || 1) * (sym.setup.speed || 1));
+      let t0 = performance.now();
+      const p = symSayOne(e, s.text + ' ' + item.over, { onStart: () => { t0 = performance.now(); } });
+      await Promise.race([p, symSleep(est + 1500)]);
+      const left = est - (performance.now() - t0);
+      if (left > 0) await Promise.race([p, symSleep(left)]);
+      hand(true);
+      await Promise.race([p, symSleep(1300)]);
+      symHush(); symMouth(e.id, false);
+      return;
+    }
     await symSayOne(e, s.text);
     symMouth(e.id, false);
-    if (sym.paused) break;
+    if (s.frag) { hand(true); symFlicker(e.id); return; }   // interrotto: il prossimo attacca subito
+    if (!alive()) return;
+    // commenti di chi ascolta dopo questa frase
+    for (const b of item.bc.filter(x => x.at === i)) await symBackchannel(b, false);
+    if (sym.paused && i < item.say.length - 1) { symStatus('⏸ In pausa'); await symUntilResumed(); }
   }
-  sym.speakingId = -1; symRenderTable();
+}
+async function symSpeakCloud(item, e, hand, alive) {
+  const job = item.job;
+  const ok = await Promise.race([job.ready.then(() => true), symSleep(16000).then(() => false)]);
+  if (!alive()) return;
+  if (!ok || (job.err && !job.chunks.length)) {
+    warn('simposio', 'voce cloud non pronta: uso il dispositivo', job.err?.message || 'tempo scaduto');
+    if (job.err && !symCloudOk(e.eng)) symCloudDown(e.eng); else { e.eng = 'device'; symCast2Device(); setTimeout(() => { if (sym.on && symCloudOk(sym.setup.engine)) e.eng = sym.setup.engine; }, 1000); }
+    return symSpeakDevice(item, e, hand, alive);
+  }
+  const P = symPlay(job);
+  // dove siamo nel testo: proporzione dei caratteri sulla durata (vera quando l'audio è tutto arrivato)
+  const total = item.jobText.length, bounds = []; let acc = 0;
+  item.say.forEach(s => { acc += s.text.length + 1; bounds.push(acc); });
+  const est = () => job.done ? job.dur : Math.max(job.dur, total / 14);
+  const bcs = item.bc.map(b => ({ ...b, frac: (bounds[b.at] - Math.min(18, item.say[b.at].text.length * .3)) / total, go: false }));
+  let si = -1, cutGone = false, leadOv = sym.setup.real && Math.random() < .45 ? .15 + Math.random() * .3 : 0;
+  symMouth(e.id, true);
+  await new Promise((res) => {
+    const tick = setInterval(() => {
+      if (!alive()) { P.stop(.2); clearInterval(tick); res(); return; }
+      const t = P.now(), d = est(), frac = d ? t / d : 0;
+      const ci = bounds.findIndex(b => frac * total < b);
+      const idx = ci < 0 ? item.say.length - 1 : ci;
+      if (idx !== si) { si = idx; symSentSeg(item, si, e); }
+      for (const b of bcs) if (!b.go && frac >= b.frac) { b.go = true; symBackchannel(b, true); }
+      if (item.cut && !cutGone && t >= d * item.sayLen / total) { cutGone = true; hand(true); setTimeout(() => P.stop(.45), 1200); }
+      if (!item.cut && leadOv && job.done && d - t <= leadOv) hand(true);
+      if (P.ended) { clearInterval(tick); res(); }
+    }, 60);
+  });
+  symMouth(e.id, false);
+}
+// il commento di chi ascolta: si vede sempre (fumetto sul suo posto); si sente se c'è una voce che può sovrapporsi
+async function symBackchannel(b, overlapping) {
+  const L = symById(b.id); if (!L || !sym.on) return;
+  L.emo = b.emo; symFace(L.id); symPop(L.id, b.text);
+  const item = sym.log[sym.log.length - 1];
+  if (item?.bcDone) { item.bcDone.push({ id: L.id, text: b.text }); symRenderEntry(item); }
+  if (L.eng === 'mute') return;
+  if (b.job && !b.job.err) { symMouth(L.id, true); const P = symPlay(b.job, .6); await (overlapping ? Promise.resolve() : P.done); P.done.then(() => symMouth(L.id, false)); return; }
+  if (L.eng === 'gemini') return;   // Gemini: niente richieste per i commenti, resta il fumetto
+  // voce del dispositivo: sopra una voce cloud si sente insieme; sopra un'altra voce del dispositivo arriva tra due frasi
+  if (overlapping || !b.job) { symMouth(L.id, true); const p = symSayOne(L, b.text, { rate: 1.12, vol: .9 }); if (!overlapping) await p; p.then(() => symMouth(L.id, false)); }
 }
 
 /* ---------- i numeri dell'osservatorio ---------- */
 function symAbsorb(e, entry) {
   const m = entry.meta || {}, t = entry.turn;
-  e.spoke++; e.lastTurn = t;
+  e.spoke++;
   const pub = symNum(m.posizione), priv = symNum(m.convinzione);
   const prevPub = e.pub.length ? e.pub[e.pub.length - 1].v : null;
   if (pub != null) e.pub.push({ t, v: pub });
@@ -535,6 +875,8 @@ function symAbsorb(e, entry) {
   if (idea && idea.length > 2) { e.ideas++; sym.events.push({ t, kind: 'idea', id: e.id, text: idea.slice(0, 80) }); entry.idea = idea.slice(0, 80); }
   const from = symFind(m.ripresa_da);
   if (from && from.id !== e.id) { from.adopted++; from.cited++; sym.events.push({ t, kind: 'ripresa', id: e.id, from: from.id, text: idea.slice(0, 80) }); }
+  // interruzione: è anche un piccolo conflitto
+  if (entry.phase === 'taglio' && entry.spec?.victim >= 0) { e.cuts++; const v = symById(entry.spec.victim); if (v) { v.cutBy++; symRel(e.id, v.id, -.5); } sym.events.push({ t, kind: 'taglio', id: e.id, from: entry.spec.victim }); }
   // cambio d'idea: dichiarato, o salto di almeno 2 punti nella posizione pubblica
   const jump = pub != null && prevPub != null && Math.abs(pub - prevPub) >= 2;
   if ((m.cambio_idea === true || m.cambio_idea === 'true' || jump) && prevPub != null && pub != null && pub !== prevPub) {
@@ -545,8 +887,8 @@ function symAbsorb(e, entry) {
   sym.hist.push({ t, ...symMetrics() });
 }
 function symRel(a, b, v) { const k = a < b ? `${a}-${b}` : `${b}-${a}`; sym.rel[k] = (sym.rel[k] || 0) + v; }
-const symCurPub = (e) => e.pub.length ? e.pub[e.pub.length - 1].v : null;
-const symCurPriv = (e) => e.priv.length ? e.priv[e.priv.length - 1].v : null;
+const symCurPub = (e) => e?.pub.length ? e.pub[e.pub.length - 1].v : null;
+const symCurPriv = (e) => e?.priv.length ? e.priv[e.priv.length - 1].v : null;
 function symMetrics() {
   const xs = sym.experts.map(symCurPub).filter(v => v != null);
   if (xs.length < 2) return { consenso: null, polar: null, conform: null };
@@ -576,9 +918,10 @@ const symInfluence = (e) => e.cited + e.adopted * 1.5;
 /* ---------- l'osservatore: legge la discussione e segnala i comportamenti emergenti ---------- */
 function symStatsText() {
   const m = sym.hist[sym.hist.length - 1] || {};
-  const pos = sym.experts.map(e => `${e.name}: detta ${symCurPub(e) ?? '?'}, privata ${symCurPriv(e) ?? '?'}, iniziale ${e.pub[0]?.v ?? '?'}${e.thought ? `, pensiero privato: «${e.thought}»` : ''}`).join('\n');
+  const pos = sym.experts.map(e => `${e.name}: detta ${symCurPub(e) ?? '?'}, privata ${symCurPriv(e) ?? '?'}, iniziale ${e.pub[0]?.v ?? '?'}, interventi ${e.spoke}, interruzioni fatte ${e.cuts} e subite ${e.cutBy}${e.thought ? `, pensiero privato: «${e.thought}»` : ''}`).join('\n');
   const rel = Object.entries(sym.rel).filter(([, v]) => v).map(([k, v]) => { const [a, b] = k.split('-').map(Number); return `${symById(a).first}–${symById(b).first}: ${v > 0 ? '+' : ''}${v}`; }).join(', ');
-  const ev = sym.events.slice(-12).map(x => x.kind === 'cambio' ? `t${x.t} ${symById(x.id).first} cambia idea (${x.a}→${x.b})` : x.kind === 'ripresa' ? `t${x.t} ${symById(x.id).first} riprende un'idea di ${symById(x.from).first}` : `t${x.t} ${symById(x.id).first} lancia l'idea «${x.text}»`).join('; ');
+  const ev = sym.events.slice(-14).map(x => x.kind === 'cambio' ? `t${x.t} ${symById(x.id).first} cambia idea (${x.a}→${x.b})` : x.kind === 'ripresa' ? `t${x.t} ${symById(x.id).first} riprende un'idea di ${symById(x.from).first}`
+    : x.kind === 'taglio' ? `t${x.t} ${symById(x.id).first} interrompe ${symById(x.from).first}` : `t${x.t} ${symById(x.id).first} lancia l'idea «${x.text}»`).join('; ');
   return `POSIZIONI SULLA TESI (da -2 a +2):\n${pos}\nCONSENSO ${Math.round((m.consenso ?? 0) * 100)}%, POLARIZZAZIONE ${Math.round((m.polar ?? 0) * 100)}%, CONFORMISMO (divario detto/pensato) ${Math.round((m.conform ?? 0) * 100)}%\n` +
     `RELAZIONI (accordi meno disaccordi): ${rel || 'nessuna'}\nEVENTI: ${ev || 'nessuno'}`;
 }
@@ -588,13 +931,13 @@ async function symObserve(g, final = false) {
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const seen = sym.phen.map(p => p.titolo).join(' | ');
   const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando.';
-  const base = `PARTECIPANTI: ${people}\nTESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24)}`;
+  const base = `PARTECIPANTI: ${people}\nTESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24, sym.log)}`;
   try {
     if (!final) {
       const ask = base + `\n\n${sym.summary ? `LA TUA SINTESI PRECEDENTE: ${sym.summary}\n` : ''}FENOMENI GIÀ SEGNALATI (non ripeterli): ${seen || 'nessuno'}\n\n` +
         'Rispondi SOLO con un JSON: {"sintesi": "dove è arrivata la discussione, 2-3 frasi", "clima": "una o due parole", ' +
         `"fenomeni": [{"tipo": uno tra ${Object.keys(SYM_PHEN).join(', ')}, "titolo": "max 7 parole", "descrizione": "cosa succede e perché è interessante, 1-2 frasi", "chi": ["Nome"], "prova": "breve citazione o dato"}]}\n` +
-        'Segnala al massimo 2 fenomeni NUOVI e solo se ci sono davvero (alleanze, leader spontanei, chi dice una cosa e ne pensa un\'altra, idee che passano da uno all\'altro, polarizzazione, convergenze inattese, ruoli che nascono da soli come il mediatore o il bersaglio, idee nate dall\'incrocio di discipline, cambi d\'idea, escalation, deriva del tema). Se non c\'è niente di nuovo: "fenomeni": [].';
+        'Segnala al massimo 2 fenomeni NUOVI e solo se ci sono davvero (alleanze, leader spontanei, chi interrompe chi e chi viene zittito, chi dice una cosa e ne pensa un\'altra, idee che passano da uno all\'altro, polarizzazione, convergenze inattese, ruoli che nascono da soli come il mediatore o il bersaglio, idee nate dall\'incrocio di discipline, cambi d\'idea, escalation, deriva del tema). Se non c\'è niente di nuovo: "fenomeni": [].';
       const j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 900));
       if (g !== sym.gen) return;
       if (j?.sintesi) sym.summary = String(j.sintesi).slice(0, 600);
@@ -610,11 +953,11 @@ async function symObserve(g, final = false) {
       symStatus('🔭 L\'osservatore scrive il rapporto…');
       const ask = base + `\n\nFENOMENI SEGNALATI DURANTE LA DISCUSSIONE: ${sym.phen.map(p => `${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n\n` +
         'Scrivi il RAPPORTO FINALE del simposio in Markdown (massimo 450 parole), con queste sezioni: ## Esito (si è arrivati a qualcosa?), ## Chi si è mosso (posizioni iniziali e finali, cambi d\'idea e per merito di chi), ' +
-        '## Comportamenti emergenti (alleanze, leader, conformismo, contagio delle idee, ruoli spontanei: solo ciò che è successo davvero, con le prove), ## Idee nate dal confronto (quelle che nessuno aveva all\'inizio), ## Cosa ci insegna. Niente premesse.';
+        '## Comportamenti emergenti (alleanze, leader, interruzioni e chi domina la parola, conformismo, contagio delle idee, ruoli spontanei: solo ciò che è successo davvero, con le prove), ## Idee nate dal confronto (quelle che nessuno aveva all\'inizio), ## Cosa ci insegna. Niente premesse.';
       sym.report = String(await symLLM([{ role: 'user', content: ask }], sys, 1800) || '').trim();
     }
   } catch (err) { if (err?.name !== 'AbortError') warn('simposio', 'l\'osservatore non risponde', netMsg(err)); }
-  finally { sym.obsBusy = false; if (sym.tab === 'obs') symRenderObs(); }
+  finally { sym.obsBusy = false; symRenderObs(); }
 }
 
 /* ---------- fine ---------- */
@@ -622,25 +965,27 @@ function symStop(why = 'utente') {
   if (!sym.on) return;
   sym.gen++; sym.on = false; sym.paused = false; sym.closing = false;
   symAbortAll(); symHush();
+  sym.players.forEach(P => { try { P.stop(.15); } catch {} });
   const r = sym.waitResume; sym.waitResume = null; r?.();
   sym.speakingId = -1;
   try { sym.wake?.release(); } catch {} sym.wake = null;
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
   symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.`);
-  symRenderTable(); symButtons();
+  symNow(null); symRenderTable(); symButtons();
 }
 async function symFinish() {   // fine naturale: dopo il giro finale
   const g = sym.gen;
-  sym.on = false; sym.ending = true; symButtons(); symRenderTable();
+  sym.on = false; sym.ending = true; sym.closing = false; symButtons(); symRenderTable(); symNow(null);
+  symAbortAll();
   try { sym.wake?.release(); } catch {} sym.wake = null;
   dbg('simposio', 'concluso', { interventi: sym.turn });
   if (sym.turn >= 3) {
-    symTab('obs');
+    if (!symWide()) symTab('obs'); else symRenderObs();
     await symObserve(g, true);
   }
   sym.ending = false;
   symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Rapporto nell'Osservatorio.`);
-  symButtons(); if (sym.tab === 'obs') symRenderObs();
+  symButtons(); symRenderObs();
 }
 
 /* ---------- intervento del pubblico (scritto) ---------- */
@@ -648,12 +993,14 @@ function symHuman(text) {
   text = text.trim(); if (!text) return;
   if (/^(?:basta|stop|fermi|fine)\b/i.test(text)) { symStop('utente'); return; }
   if (!sym.on) { toast('Il simposio non è in corso: avviane uno nuovo.'); return; }
-  sym.log.push({ kind: 'human', text: text.slice(0, 400), turn: sym.turn });
+  symInvalidate();
+  const h = { kind: 'human', text: text.slice(0, 400), turn: sym.turn, uid: ++sym.uid, shown: true };
+  sym.script.push(h); sym.log.push(h);
   sym.humanNote = text.slice(0, 400);
   const who = sym.experts.find(e => symNorm(text).split(' ').includes(symNorm(e.first)));
   sym.forceNext = who ? who.id : (sym.experts.slice().sort((a, b) => a.lastTurn - b.lastTurn)[0]?.id ?? -1);
   symRenderLog();
-  toast(who ? `Domanda per ${who.first}: risponderà dopo questo intervento.` : 'Intervento ricevuto: ne terranno conto dopo questo intervento.');
+  toast(who ? `Domanda per ${who.first}: risponde appena finisce chi sta parlando.` : 'Intervento ricevuto: ne terranno conto subito.');
 }
 
 /* ---------- disegno: il tavolo ---------- */
@@ -664,61 +1011,96 @@ function symFaceSvg(e) {
     `<g fill="${e.color}"><ellipse class="eye" cx="21" cy="31" rx="4" ry="5.5"/><ellipse class="eye" cx="39" cy="31" rx="4" ry="5.5"/></g>` +
     `<ellipse class="mouth" cx="30" cy="43" rx="7" ry="4" fill="${e.color}"/></svg>`;
 }
+const symSeatPos = (n) => Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return { x: 50 + 41 * Math.cos(a), y: 50 + 37 * Math.sin(a) }; });
 function symRenderTable() {
   const t = symEl('symTable'); if (!t) return;
-  const n = sym.experts.length;
+  const n = sym.experts.length, mode = symStageMode();
+  t.classList.toggle('compact', mode === 'compact'); t.classList.toggle('round', mode !== 'compact');
   if (!n) { t.innerHTML = ''; return; }
-  const pos = sym.experts.map((e, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return { x: 50 + 40 * Math.cos(a), y: 50 + 38 * Math.sin(a) }; });
-  if (t.dataset.n !== String(n) || t.dataset.gen !== String(sym.experts[0]?.name)) {
-    t.dataset.n = String(n); t.dataset.gen = String(sym.experts[0]?.name);
-    t.innerHTML = `<svg class="sym-net" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg><div class="sym-center" id="symCenter"><small></small><p></p></div>` +
-      sym.experts.map((e, i) => `<div class="sym-seat" id="symSeat${e.id}" style="left:${pos[i].x}%;top:${pos[i].y}%;--c:${e.color}" title="${symEsc(`${e.name}, ${e.role} (${e.temper})`)}">` +
-        `<div class="sym-face emo-sereno">${symFaceSvg(e)}</div><b>${symEsc(e.first)}</b><small>${e.emoji} ${symEsc(e.role)}</small></div>`).join('');
+  const pos = symSeatPos(n), key = sym.experts.map(e => e.name).join('|');
+  if (t.dataset.k !== key) {
+    t.dataset.k = key;
+    t.innerHTML = `<svg class="sym-net" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>` +
+      sym.experts.map((e, i) => `<div class="sym-seat" id="symSeat${e.id}" style="left:${pos[i].x}%;top:${pos[i].y}%;--c:${e.color}" title="${symEsc(`${e.name}, ${e.role} (${e.temper}) · voce: ${e.voiceName || '–'}`)}">` +
+        `<span class="sym-pop" aria-hidden="true"></span><div class="sym-face emo-sereno">${symFaceSvg(e)}</div><b>${symEsc(e.first)}</b><small>${e.emoji} ${symEsc(e.role)}</small></div>`).join('');
   }
   // le relazioni: linee blu per le alleanze, rosse per i conflitti; lo spessore è la forza
-  const net = t.querySelector('.sym-net');
-  net.innerHTML = Object.entries(sym.rel).filter(([, v]) => v).map(([k, v]) => {
-    const [a, b] = k.split('-').map(Number), ia = sym.experts.findIndex(e => e.id === a), ib = sym.experts.findIndex(e => e.id === b);
-    if (ia < 0 || ib < 0) return '';
-    return `<line x1="${pos[ia].x}" y1="${pos[ia].y}" x2="${pos[ib].x}" y2="${pos[ib].y}" stroke="${v > 0 ? '#338ced' : '#eb6263'}" stroke-width="${Math.min(6, 1 + Math.abs(v) * .9)}" stroke-opacity=".75" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
-  }).join('');
+  t.querySelector('.sym-net').innerHTML = mode === 'compact' ? '' : symNetLines(pos, 'non-scaling');
   sym.experts.forEach(e => {
     const s = symEl('symSeat' + e.id); if (!s) return;
     s.classList.toggle('speaking', e.id === sym.speakingId);
     s.classList.toggle('dim', sym.speakingId >= 0 && e.id !== sym.speakingId);
   });
-  const c = symEl('symCenter');
-  if (c && sym.speakingId < 0) { c.querySelector('small').textContent = sym.on ? '' : sym.turn ? 'fine' : ''; c.querySelector('p').textContent = ''; c.style.removeProperty('--c'); }
+  symEl('symStageBtn').textContent = mode === 'compact' ? '⭕' : '▤';
+  symEl('symStageBtn').title = mode === 'compact' ? 'Mostra il tavolo rotondo, con le alleanze' : 'Tavolo compatto: più spazio al testo';
+}
+function symNetLines(pos, scale) {
+  return Object.entries(sym.rel).filter(([, v]) => Math.abs(v) >= .5).map(([k, v]) => {
+    const [a, b] = k.split('-').map(Number), ia = sym.experts.findIndex(e => e.id === a), ib = sym.experts.findIndex(e => e.id === b);
+    if (ia < 0 || ib < 0) return '';
+    const w = Math.min(6, 1 + Math.abs(v) * .9);
+    return `<line x1="${pos[ia].x}" y1="${pos[ia].y}" x2="${pos[ib].x}" y2="${pos[ib].y}" stroke="${v > 0 ? '#338ced' : '#eb6263'}" stroke-width="${scale ? w : w * .35}" stroke-opacity=".75" stroke-linecap="round"${scale ? ' vector-effect="non-scaling-stroke"' : ''}><title>${symEsc(symById(a).first)} e ${symEsc(symById(b).first)}: ${v > 0 ? 'alleanza' : 'conflitto'} (${v > 0 ? '+' : ''}${v})</title></line>`;
+  }).join('');
 }
 function symFace(id) {
   const e = symById(id), f = symEl('symSeat' + id)?.querySelector('.sym-face'); if (!e || !f) return;
   f.className = 'sym-face emo-' + e.emo + (f.classList.contains('talk') ? ' talk' : '');
 }
-function symMouth(id, on) { symEl('symSeat' + id)?.querySelector('.sym-face')?.classList.toggle('talk', on); }
+function symMouth(id, on) {
+  symEl('symSeat' + id)?.querySelector('.sym-face')?.classList.toggle('talk', on);
+  symEl('symSeat' + id)?.classList.toggle('voicing', on);
+}
+function symFlicker(id) { symMouth(id, true); setTimeout(() => symMouth(id, false), 600); }   // l'interrotto si ferma un attimo dopo
 function symThinking(id, on) { symEl('symSeat' + id)?.classList.toggle('thinking', on); }
-function symCaption(e, text) {
-  const c = symEl('symCenter'); if (!c) return;
-  c.style.setProperty('--c', e.color);
-  c.querySelector('small').textContent = `${e.name} · ${e.role}`;
-  c.querySelector('p').textContent = text;
+function symPop(id, text) {
+  const p = symEl('symSeat' + id)?.querySelector('.sym-pop'); if (!p) return;
+  p.textContent = text; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
+}
+// la barra grande con la frase che si sta dicendo
+function symNow(e, text) {
+  const n = symEl('symNow'); if (!n) return;
+  if (!e) { n.classList.add('idle'); n.style.removeProperty('--c'); n.querySelector('small').textContent = sym.on ? '' : sym.turn ? 'Simposio concluso' : ''; n.querySelector('p').textContent = ''; return; }
+  n.classList.remove('idle'); n.style.setProperty('--c', e.color);
+  n.querySelector('small').textContent = `${e.emoji} ${e.name} · ${e.role}`;
+  n.querySelector('p').textContent = text;
 }
 
 /* ---------- disegno: il verbale ---------- */
+function symEntryHtml(l) {
+  if (l.kind === 'mod') return `<b>🎙️ Moderatore</b><p>${symEsc(l.text)}</p>`;
+  if (l.kind === 'human') return `<b>🙋 Dal pubblico</b><p>${symEsc(l.text)}</p>`;
+  const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
+  const sents = (l.say || l.sents).map((s, i) => `<span class="s" data-i="${i}">${symEsc(s.text)}${s.frag ? '…' : ''}</span>`).join(' ');
+  const by = l.cut ? symById(l.cutBy) : null, vic = l.phase === 'taglio' ? symById(l.spec?.victim) : null;
+  const tags = [p != null ? `<span class="sym-tag" title="Posizione sulla tesi, da -2 a +2">tesi ${p > 0 ? '+' : ''}${p}</span>` : '',
+    l.idea ? `<span class="sym-tag idea" title="Idea nuova">💡 ${symEsc(l.idea)}</span>` : '',
+    by ? `<span class="sym-tag cut">✂️ interrotto da ${symEsc(by.first)}</span>` : '',
+    vic ? `<span class="sym-tag cut">⚡ interrompe ${symEsc(vic.first)}</span>` : '',
+    l.phase === 'tagliato' ? '<span class="sym-tag">↩️ riprende</span>' : '',
+    l.phase === 'chiusura' ? '<span class="sym-tag">finale</span>' : '',
+    ...(l.bcDone || []).map(b => `<span class="sym-tag bc" style="--c:${symById(b.id)?.color}">💬 ${symEsc(symById(b.id)?.first)}: ${symEsc(b.text)}</span>`)].join('');
+  const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato ${q > 0 ? '+' : ''}${q}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
+  return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)} · #${l.turn}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
+}
 function symRenderLog() {
   const box = symEl('symLog'); if (!box) return;
-  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 40;
-  box.innerHTML = sym.log.map(l => {
-    if (l.kind === 'mod') return `<div class="sym-msg mod"><b>🎙️ Moderatore</b><p>${symEsc(l.text)}</p></div>`;
-    if (l.kind === 'human') return `<div class="sym-msg human"><b>🙋 Dal pubblico</b><p>${symEsc(l.text)}</p></div>`;
-    const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
-    const tags = [p != null ? `<span class="sym-tag" title="Posizione sulla tesi, da -2 a +2">tesi ${p > 0 ? '+' : ''}${p}</span>` : '',
-      l.idea ? `<span class="sym-tag idea" title="Idea nuova">💡 ${symEsc(l.idea)}</span>` : '',
-      l.phase === 'chiusura' ? '<span class="sym-tag">finale</span>' : ''].join('');
-    const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato ${q > 0 ? '+' : ''}${q}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
-    return `<div class="sym-msg" style="--c:${e.color}"><b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)} · #${l.turn}</small></b><p>${symEsc(l.text)}</p><div class="sym-tags">${tags}</div>${priv}</div>`;
-  }).join('');
+  const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
+  box.innerHTML = sym.log.map(l => `<div class="sym-msg${l.kind !== 'exp' ? ' ' + l.kind : ''}${l.speaking ? ' live' : ''}" id="symMsg${l.uid}"${l.kind === 'exp' ? ` style="--c:${symById(l.id).color}"` : ''}>${symEntryHtml(l)}</div>`).join('');
   if (stick) box.scrollTop = box.scrollHeight;
   symButtons();
+}
+function symRenderEntry(l) {
+  const d = symEl('symMsg' + l.uid); if (!d) return;
+  const box = symEl('symLog'), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
+  d.innerHTML = symEntryHtml(l); symMarkSent(l, l.cur ?? -1);
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+function symMarkSent(l, i) {
+  l.cur = i;
+  const d = symEl('symMsg' + l.uid); if (!d) return;
+  d.classList.toggle('live', i >= 0);
+  d.querySelectorAll('.s').forEach(s => s.classList.toggle('on', +s.dataset.i === i));
+  if (i >= 0) { const box = symEl('symLog'); if (box.scrollTop + box.clientHeight >= box.scrollHeight - 160) box.scrollTop = box.scrollHeight; }
 }
 
 /* ---------- disegno: l'osservatorio ---------- */
@@ -729,35 +1111,47 @@ function symTrend(key) {
   return Math.abs(d) < .03 ? '<i title="stabile negli ultimi interventi">→</i>' : d > 0 ? '<i title="in salita negli ultimi interventi">↑</i>' : '<i title="in discesa negli ultimi interventi">↓</i>';
 }
 function symRenderObs() {
-  const box = symEl('symObs'); if (!box || box.hidden) return;
+  const box = symEl('symObs'); if (!box || !symObsShown()) return;
+  const keep = box.scrollTop;
   const m = sym.hist[sym.hist.length - 1] || {};
-  const ideas = sym.events.filter(x => x.kind === 'idea').length;
+  const ideas = sym.events.filter(x => x.kind === 'idea').length, cuts = sym.events.filter(x => x.kind === 'taglio').length;
   const tiles = [['Consenso', symPct(m.consenso), symTrend('consenso'), 'Quanto sono vicine le posizioni dette sulla tesi'],
     ['Polarizzazione', symPct(m.polar), symTrend('polar'), 'Coppie di esperti su fronti opposti e lontani'],
     ['Conformismo', symPct(m.conform), symTrend('conform'), 'Distanza media tra ciò che dicono e ciò che pensano in privato'],
+    ['Interruzioni', String(cuts), '', 'Quante volte qualcuno ha parlato sopra un altro'],
     ['Idee nuove', String(ideas), '', 'Idee nuove dichiarate dagli esperti']];
   const coal = symCoalitions();
   const top = [...sym.experts].sort((a, b) => symInfluence(b) - symInfluence(a));
   const maxInf = Math.max(1, ...top.map(symInfluence));
-  const evs = sym.events.filter(x => x.kind !== 'idea').slice(-10).reverse();
+  const evs = sym.events.filter(x => x.kind !== 'idea').slice(-12).reverse();
+  const evTxt = (x) => x.kind === 'cambio' ? `#${x.t} <b>${symEsc(symById(x.id).first)}</b> cambia posizione (${x.a > 0 ? '+' : ''}${x.a} → ${x.b > 0 ? '+' : ''}${x.b})${x.from >= 0 ? ` dopo ${symEsc(symById(x.from).first)}` : ''}`
+    : x.kind === 'taglio' ? `#${x.t} ⚡ <b>${symEsc(symById(x.id).first)}</b> interrompe <b>${symEsc(symById(x.from)?.first)}</b>`
+    : `#${x.t} <b>${symEsc(symById(x.id).first)}</b> riprende un'idea di <b>${symEsc(symById(x.from).first)}</b>${x.text ? `: ${symEsc(x.text)}` : ''}`;
   box.innerHTML =
-    (sym.summary ? `<section class="sym-card"><h4>📝 A che punto sono${sym.clima ? ` <small>· clima: ${symEsc(sym.clima)}</small>` : ''}</h4><p>${symEsc(sym.summary)}</p></section>` : '') +
-    `<div class="sym-tiles">${tiles.map(t => `<div class="sym-tile" title="${symEsc(t[3])}"><small>${t[0]}</small><b>${t[1]} ${t[2]}</b></div>`).join('')}</div>` +
-    `<section class="sym-card"><h4>Clima nel tempo</h4>${symLineChart()}</section>` +
-    `<section class="sym-card"><h4>Posizioni sulla tesi <small>○ inizio · ● ora${sym.showPriv ? ' · ◆ in privato' : ''}</small></h4>${symDotPlot()}</section>` +
-    `<section class="sym-card"><h4>Influenza <small>accordi ricevuti, idee riprese, chiamate in causa</small></h4>${top.map(e => `<div class="sym-bar"><span>${symEsc(e.first)}</span><i style="width:${Math.max(2, symInfluence(e) / maxInf * 100)}%"></i><b>${Math.round(symInfluence(e) * 10) / 10}</b></div>`).join('')}</section>` +
-    `<section class="sym-card"><h4>🧩 Alleanze <small>linee blu e rosse sul tavolo</small></h4>${coal.length ? coal.map(g => `<p>🤝 ${g.map(e => symEsc(e.first)).join(' · ')}</p>`).join('') : '<p class="sym-muted">Nessuna alleanza stabile, per ora.</p>'}` +
-    `<p class="sym-legend"><span class="ln blue"></span> alleanza <span class="ln red"></span> conflitto · più spessa = più forte</p></section>` +
-    `<section class="sym-card"><h4>🔭 Comportamenti emergenti</h4>${sym.phen.length ? sym.phen.slice().reverse().map(p => {
+    (sym.summary ? `<section class="sym-card wide"><h4>📝 A che punto sono${sym.clima ? ` <small>· clima: ${symEsc(sym.clima)}</small>` : ''}</h4><p>${symEsc(sym.summary)}</p></section>` : '') +
+    `<div class="sym-tiles wide">${tiles.map(t => `<div class="sym-tile" title="${symEsc(t[3])}"><small>${t[0]}</small><b>${t[1]} ${t[2]}</b></div>`).join('')}</div>` +
+    (sym.report ? `<section class="sym-card report wide"><h4>📄 Rapporto finale dell'osservatore</h4>${symMd(sym.report)}</section>` : sym.ending ? '<section class="sym-card wide"><p class="sym-muted">L\'osservatore sta scrivendo il rapporto finale…</p></section>' : '') +
+    `<section class="sym-card wide"><h4>🔭 Comportamenti emergenti</h4>${sym.phen.length ? sym.phen.slice().reverse().map(p => {
       const [lab, ic] = SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente;
       return `<div class="sym-phen"><b>${ic} ${symEsc(p.titolo)}</b><small>${symEsc(lab)} · intervento ${p.t}${p.chi.length ? ' · ' + p.chi.map(id => symEsc(symById(id)?.first)).join(', ') : ''}</small><p>${symEsc(p.descrizione)}</p>${p.prova ? `<q>${symEsc(p.prova)}</q>` : ''}</div>`;
     }).join('') : `<p class="sym-muted">L'osservatore legge la discussione ogni 6 interventi${sym.obsBusy ? ' (sta leggendo ora…)' : ''}.</p>`}</section>` +
-    `<section class="sym-card"><h4>🔄 Cambi d'idea e contagi</h4>${evs.length ? evs.map(x => x.kind === 'cambio'
-      ? `<p>#${x.t} <b>${symEsc(symById(x.id).first)}</b> cambia posizione (${x.a > 0 ? '+' : ''}${x.a} → ${x.b > 0 ? '+' : ''}${x.b})${x.from >= 0 ? ` dopo ${symEsc(symById(x.from).first)}` : ''}</p>`
-      : `<p>#${x.t} <b>${symEsc(symById(x.id).first)}</b> riprende un'idea di <b>${symEsc(symById(x.from).first)}</b>${x.text ? `: ${symEsc(x.text)}` : ''}</p>`).join('') : '<p class="sym-muted">Nessuno ha ancora cambiato idea.</p>'}</section>` +
-    (sym.showPriv ? `<section class="sym-card"><h4>🤫 Retroscena <small>cosa pensano e non dicono</small></h4>${sym.experts.filter(e => e.thought).map(e => `<p><b>${symEsc(e.first)}</b>: «${symEsc(e.thought)}»</p>`).join('') || '<p class="sym-muted">Ancora niente.</p>'}</section>` : '') +
-    (sym.report ? `<section class="sym-card report"><h4>📄 Rapporto finale dell'osservatore</h4>${symMd(sym.report)}</section>` : sym.ending ? '<section class="sym-card"><p class="sym-muted">L\'osservatore sta scrivendo il rapporto finale…</p></section>' : '');
+    `<section class="sym-card"><h4>Clima nel tempo</h4>${symLineChart()}</section>` +
+    `<section class="sym-card"><h4>Posizioni sulla tesi <small>○ inizio · ● ora${sym.showPriv ? ' · ◆ in privato' : ''}</small></h4>${symDotPlot()}</section>` +
+    `<section class="sym-card"><h4>🕸️ Mappa delle relazioni</h4>${symNetMap()}<p class="sym-legend"><span class="ln blue"></span> alleanza <span class="ln red"></span> conflitto (interruzioni comprese) · più spessa = più forte</p>` +
+    `${coal.length ? coal.map(g => `<p>🤝 ${g.map(e => symEsc(e.first)).join(' · ')}</p>`).join('') : '<p class="sym-muted">Nessuna alleanza stabile, per ora.</p>'}</section>` +
+    `<section class="sym-card"><h4>Influenza <small>accordi ricevuti, idee riprese, chiamate in causa</small></h4>${top.map(e => `<div class="sym-bar"><span>${symEsc(e.first)}</span><i style="width:${Math.max(2, symInfluence(e) / maxInf * 100)}%"></i><b>${Math.round(symInfluence(e) * 10) / 10}</b></div>`).join('')}` +
+    `<h4>Chi prende la parola <small>interventi · ⚡ interruzioni fatte · ✂️ subite</small></h4>${[...sym.experts].sort((a, b) => b.spoke - a.spoke).map(e => `<p class="sym-row2"><span>${symEsc(e.first)}</span><span>${e.spoke} · ⚡${e.cuts} · ✂️${e.cutBy}</span></p>`).join('')}</section>` +
+    `<section class="sym-card"><h4>🔄 Cambi d'idea, interruzioni e contagi</h4>${evs.length ? evs.map(x => `<p>${evTxt(x)}</p>`).join('') : '<p class="sym-muted">Ancora niente.</p>'}</section>` +
+    (sym.showPriv ? `<section class="sym-card"><h4>🤫 Retroscena <small>cosa pensano e non dicono</small></h4>${sym.experts.filter(e => e.thought).map(e => `<p><b>${symEsc(e.first)}</b>: «${symEsc(e.thought)}»</p>`).join('') || '<p class="sym-muted">Ancora niente.</p>'}</section>` : '');
+  box.scrollTop = keep;
   symChartHover();
+}
+// la mappa delle relazioni: gli esperti in cerchio, linee blu (alleanze) e rosse (conflitti)
+function symNetMap() {
+  const n = sym.experts.length; if (!n) return '';
+  const pos = symSeatPos(n).map(p => ({ x: 50 + (p.x - 50) * .82, y: 50 + (p.y - 50) * 1.02 }));
+  return `<svg viewBox="0 0 100 100" class="sym-netmap" role="img" aria-label="Mappa delle alleanze e dei conflitti">${symNetLines(pos, '')}` +
+    sym.experts.map((e, i) => `<circle cx="${pos[i].x}" cy="${pos[i].y}" r="3.2" fill="${e.color}" stroke="#0d0a22" stroke-width=".8"/><text x="${pos[i].x}" y="${pos[i].y + (pos[i].y < 50 ? -5 : 8)}" text-anchor="middle" class="nm">${symEsc(e.first)}</text>`).join('') + '</svg>';
 }
 // Markdown minimo per il rapporto (titoli, elenchi, grassetto)
 function symMd(md) {
@@ -828,16 +1222,23 @@ function symMarkdown() {
   const d = new Date(), m = sym.hist[sym.hist.length - 1] || {};
   const lines = [`# Simposio: ${sym.title || 'senza titolo'}`, '', `*${d.toLocaleDateString('it-IT')} · ${sym.turn} interventi · obiettivo: ${SYM_GOALS[sym.setup.goal]?.[0]}*`, '',
     `**Domanda:** ${sym.question || '–'}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', '## Al tavolo', '',
-    ...sym.experts.map(e => `- **${e.name}**, ${e.role} — temperamento ${e.temper}; posizione iniziale ${e.pub[0]?.v ?? '–'}, finale ${symCurPub(e) ?? '–'}, in privato ${symCurPriv(e) ?? '–'}`), '',
+    ...sym.experts.map(e => `- **${e.name}**, ${e.role} — temperamento ${e.temper}; posizione iniziale ${e.pub[0]?.v ?? '–'}, finale ${symCurPub(e) ?? '–'}, in privato ${symCurPriv(e) ?? '–'}; ${e.spoke} interventi, ${e.cuts} interruzioni fatte e ${e.cutBy} subite`), '',
     '## Numeri finali', '', `- Consenso: ${symPct(m.consenso)}`, `- Polarizzazione: ${symPct(m.polar)}`, `- Conformismo (divario detto/pensato): ${symPct(m.conform)}`,
-    `- Idee nuove: ${sym.events.filter(x => x.kind === 'idea').length}`, `- Alleanze: ${symCoalitions().map(g => g.map(e => e.first).join(' + ')).join('; ') || 'nessuna'}`, ''];
+    `- Interruzioni: ${sym.events.filter(x => x.kind === 'taglio').length}`, `- Idee nuove: ${sym.events.filter(x => x.kind === 'idea').length}`,
+    `- Alleanze: ${symCoalitions().map(g => g.map(e => e.first).join(' + ')).join('; ') || 'nessuna'}`, ''];
   if (sym.phen.length) lines.push('## Comportamenti emergenti osservati', '', ...sym.phen.map(p => `- **${p.titolo}** (${(SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente)[0]}, intervento ${p.t}): ${p.descrizione}${p.prova ? ` — «${p.prova}»` : ''}`), '');
   if (sym.report) lines.push('## Rapporto dell\'osservatore', '', sym.report.replace(/^##\s/gm, '### '), '');
   lines.push('## Verbale', '');
   sym.log.forEach(l => {
     if (l.kind === 'mod') lines.push(`**Moderatore:** ${l.text}`, '');
     else if (l.kind === 'human') lines.push(`**Dal pubblico:** ${l.text}`, '');
-    else { const e = symById(l.id), p = symNum(l.meta?.posizione); lines.push(`**${e.name}** (${e.role}, #${l.turn}${p != null ? `, tesi ${p}` : ''}): ${l.text}`, ''); if (l.thought) lines.push(`> pensiero privato: ${l.thought}`, ''); }
+    else {
+      const e = symById(l.id), p = symNum(l.meta?.posizione);
+      const note = [p != null ? `tesi ${p}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : ''].filter(Boolean).join(', ');
+      lines.push(`**${e.name}** (${e.role}, #${l.turn}${note ? ', ' + note : ''}): ${l.text}`, '');
+      (l.bcDone || []).forEach(b => lines.push(`> ${symById(b.id)?.first} commenta: ${b.text}`, ''));
+      if (l.thought) lines.push(`> pensiero privato di ${e.first}: ${l.thought}`, '');
+    }
   });
   return lines.join('\n');
 }
@@ -847,7 +1248,7 @@ async function symExport() {
   const name = `simposio-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${slug}.md`;
   const blob = new Blob([symMarkdown()], { type: 'text/markdown' });
   try { const r = await saveFile(name, blob, true); rememberSaved(r, blob); toast(`📄 Salvato ${r.where}: ${r.name}`); }
-  catch (err) { fsDownload(name, blob); toast('📄 Verbale scaricato: ' + name); }
+  catch { fsDownload(name, blob); toast('📄 Verbale scaricato: ' + name); }
 }
 
 /* ---------- pulsanti ---------- */
@@ -859,14 +1260,21 @@ function symInit() {
     if (!sym.on) return;
     if (sym.paused) symResume(); else { sym.paused = true; symButtons(); symStatus('⏸ In pausa alla fine della frase…'); }
   });
-  symEl('symEnd').addEventListener('click', () => { if (sym.on) { symBeginClosing(); toast('Ultimo giro: ognuno fa la sua dichiarazione finale.'); if (sym.paused) symResume(); } });
+  symEl('symEnd').addEventListener('click', () => {
+    if (!sym.on) return;
+    symBeginClosing(); symInvalidate();   // quello che era già pronto lascia il posto al giro finale
+    toast('Ultimo giro: ognuno fa la sua dichiarazione finale.'); if (sym.paused) symResume();
+  });
   symEl('symStop').addEventListener('click', () => symStop('utente'));
-  symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; symEl('symTable').dataset.n = ''; symView('setup'); symRenderSetup(); });
+  symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; sym.script = []; symEl('symTable').dataset.k = ''; symView('setup'); symRenderSetup(); });
   symEl('symExport').addEventListener('click', symExport);
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
-  document.querySelectorAll('#sym .sym-tabs button').forEach(b => b.addEventListener('click', () => symTab(b.dataset.tab)));
+  symEl('symStageBtn').addEventListener('click', () => { sym.setup.stage = symStageMode() === 'compact' ? 'round' : 'compact'; symSave(); symRenderTable(); });
+  symEl('symThesis').addEventListener('click', () => symEl('symThesis').classList.toggle('open'));
+  document.querySelectorAll('#sym .sym-tabs [data-tab]').forEach(b => b.addEventListener('click', () => symTab(b.dataset.tab)));
   symEl('symSay').addEventListener('submit', (e) => { e.preventDefault(); const i = symEl('symSayIn'); symHuman(i.value); i.value = ''; });
   $('btnSymposium')?.addEventListener('click', symOpen);
   addEventListener('keydown', (e) => { if (e.key === 'Escape' && sym.open && !sym.on) symClose(); });
+  matchMedia('(min-width: 1000px)').addEventListener?.('change', () => { if (sym.open) { symRenderObs(); symRenderTable(); } });
 }
 symInit();

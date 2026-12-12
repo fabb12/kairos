@@ -28,7 +28,7 @@ caricati da `index.html` con normali `<script>`, **in quest'ordine**:
 | 20 | `contacts.js` | Rubrica di Kairos ("chiama mamma") |
 | 21 | `conversation.js` | Nome dell'utente, "cancella la memoria", il turno di conversazione (`send`) |
 | 22 | `dialog.js` | Dialogo e riunione tra Kairos (aggancio, scelta del tema, mosse di conversazione, turni e interruzioni con il fischio, canale in rete tramite il server delle chiavi) |
-| 23 | `symposium.js` | Simposio di esperti su un solo dispositivo: scelta degli esperti, turni, voci, Osservatorio dei comportamenti emergenti, esportazione |
+| 23 | `symposium.js` | Simposio di esperti su un solo dispositivo: scelta degli esperti, turni, voci, interruzioni e voci sovrapposte, voci per genere, Osservatorio dei comportamenti emergenti, esportazione |
 | 24 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
 | 25 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
 | 26 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
