@@ -102,7 +102,7 @@ const SYM_VM = 'cosimo diego luca giorgio roberto pietro riccardo giuseppe marco
 
 const sym = {
   open: false, on: false, paused: false, ending: false, closing: false, gen: 0,
-  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto' }, store.get('kairos.sym', {}) || {}),
+  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto', view: 'meet' }, store.get('kairos.sym', {}) || {}),
   experts: [], log: [], script: [], turn: 0, decided: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '', clima: '',
   hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0,
   ctrl: new Set(), pend: new Set(), players: new Set(), speakingId: -1, wake: null, prevWant: false, showPriv: false, tab: 'live',
@@ -401,12 +401,13 @@ function symTab(which) {
   document.querySelectorAll('#sym .sym-tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === which)));
   symRenderObs();
 }
-const symObsShown = () => !symEl('symLive').hidden && (symWide() || sym.tab === 'obs');
+const symObsShown = () => !symEl('symLive').hidden && !symMeetView() && (symWide() || sym.tab === 'obs');
 function symButtons() {
   const live = !symEl('symLive').hidden;
   symEl('symPause').hidden = !sym.on; symEl('symPause').textContent = sym.paused ? '▶ Riprendi' : '⏸ Pausa';
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
+  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').textContent = symMeetView() ? '☰ Dettagli' : '▦ Riunione';
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
 // tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)
@@ -438,6 +439,7 @@ async function symStart() {
   try { sym.wake = await navigator.wakeLock?.request('screen'); } catch {}
   symView('live'); symTab('live'); symEl('symTable').dataset.k = ''; symRenderTable(); symRenderLog(); symNow(null);
   symEl('symThesis').innerHTML = '<span class="sym-muted">Il moderatore prepara la tesi…</span>';
+  symEl('symMeetTitle').textContent = 'Il moderatore prepara la tesi…'; symEl('symGallery').dataset.k = '';
   symStatus('🏛️ Il moderatore apre il simposio…');
   dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper})`), tema: sym.topic, obiettivo: st.goal, voci: st.engine, realistica: st.real });
   await symFrame(g);
@@ -460,6 +462,7 @@ async function symFrame(g) {
   sym.question = String(j?.domanda || sym.topic || '').slice(0, 300);
   sym.thesis = String(j?.tesi || sym.topic || 'Il tema in discussione').slice(0, 300);
   symEl('symThesis').innerHTML = `<b>${symEsc(sym.title)}</b><span>Tesi: «${symEsc(sym.thesis)}»</span>`;
+  symEl('symMeetTitle').textContent = sym.title; symEl('symMeetTitle').title = 'Tesi: «' + sym.thesis + '»';
   const mod = { kind: 'mod', text: `${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
   sym.log.push(mod); sym.script.push(mod);
   symRenderLog();
@@ -592,6 +595,7 @@ async function symPrepare(g, r) {
   if (!nextSpec) item.last = true;
   symVoicePrep(item, nextSpec);
   if (nextSpec) g.next = symGen(nextSpec, item.started);
+  symRenderGallery();   // chi parlerà dopo alza la mano
   return item;
 }
 // chi parla dopo; se è il caso, decide anche che interromperà chi sta parlando (item.cut)
@@ -1004,12 +1008,19 @@ function symHuman(text) {
 }
 
 /* ---------- disegno: il tavolo ---------- */
-function symFaceSvg(e) {
-  return `<svg viewBox="0 0 60 60" aria-hidden="true"><line x1="30" y1="4" x2="30" y2="11" stroke="${e.color}" stroke-width="2"/><circle cx="30" cy="4" r="2.6" fill="${e.color}"/>` +
-    `<rect x="6" y="11" width="48" height="42" rx="15" fill="#120c2e" stroke="${e.color}" stroke-width="2.5"${e.dash ? ' stroke-dasharray="5 3"' : ''}/>` +
-    `<g class="brows" stroke="${e.color}" stroke-width="2.2" stroke-linecap="round"><line class="brow l" x1="16" y1="22" x2="25" y2="22"/><line class="brow r" x1="35" y1="22" x2="44" y2="22"/></g>` +
-    `<g fill="${e.color}"><ellipse class="eye" cx="21" cy="31" rx="4" ry="5.5"/><ellipse class="eye" cx="39" cy="31" rx="4" ry="5.5"/></g>` +
-    `<ellipse class="mouth" cx="30" cy="43" rx="7" ry="4" fill="${e.color}"/></svg>`;
+// il volto di ogni esperto: lo stesso stile di Kairos (occhi grandi con i riflessi, sopracciglia, bocca), nel suo colore.
+// k distingue le due copie (tavolo «s», riquadro della riunione «t»): le maschere delle palpebre hanno id diversi
+function symFaceSvg(e, k = 's') {
+  const c = e.color, m = `symLid${k}${e.id}`, dash = e.dash ? ' stroke-dasharray="10 7"' : '';
+  const eye = (x, side) => `<g class="eyeg ${side}"><path class="eye" d="${eyePath(x, 202, 58, 62, 0)}" fill="${c}"/>` +
+    `<circle cx="${x + 9}" cy="${176}" r="8" fill="#fff" opacity=".9"/><circle cx="${x - 12}" cy="${222}" r="4" fill="#fff" opacity=".45"/></g>`;
+  return `<svg viewBox="84 108 232 196" aria-hidden="true"><defs><mask id="${m}" maskUnits="userSpaceOnUse" x="84" y="60" width="232" height="260">` +
+    `<rect x="84" y="60" width="232" height="260" fill="#fff"/><rect class="lid l" x="104" y="40" width="94" height="112" fill="#000"/><rect class="lid r" x="202" y="40" width="94" height="112" fill="#000"/></mask></defs>` +
+    `<g mask="url(#${m})">${eye(150, 'l')}${eye(250, 'r')}</g>` +
+    `<g fill="none" stroke="${c}" stroke-linecap="round"${dash}>` +
+    `<path class="brow l" stroke-width="9" d="${browPath(150, 132, 0, 5, -1)}"/><path class="brow r" stroke-width="9" d="${browPath(250, 132, 0, 5, 1)}"/>` +
+    `<path class="smile" stroke-width="8" d="M178 276 Q200 284 222 274"/></g>` +
+    `<ellipse class="mouth" cx="200" cy="278" rx="22" ry="15" fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="7"/></svg>`;
 }
 const symSeatPos = (n) => Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return { x: 50 + 41 * Math.cos(a), y: 50 + 37 * Math.sin(a) }; });
 function symRenderTable() {
@@ -1031,6 +1042,7 @@ function symRenderTable() {
     s.classList.toggle('speaking', e.id === sym.speakingId);
     s.classList.toggle('dim', sym.speakingId >= 0 && e.id !== sym.speakingId);
   });
+  symRenderGallery();
   symEl('symStageBtn').textContent = mode === 'compact' ? '⭕' : '▤';
   symEl('symStageBtn').title = mode === 'compact' ? 'Mostra il tavolo rotondo, con le alleanze' : 'Tavolo compatto: più spazio al testo';
 }
@@ -1042,27 +1054,108 @@ function symNetLines(pos, scale) {
     return `<line x1="${pos[ia].x}" y1="${pos[ia].y}" x2="${pos[ib].x}" y2="${pos[ib].y}" stroke="${v > 0 ? '#338ced' : '#eb6263'}" stroke-width="${scale ? w : w * .35}" stroke-opacity=".75" stroke-linecap="round"${scale ? ' vector-effect="non-scaling-stroke"' : ''}><title>${symEsc(symById(a).first)} e ${symEsc(symById(b).first)}: ${v > 0 ? 'alleanza' : 'conflitto'} (${v > 0 ? '+' : ''}${v})</title></line>`;
   }).join('');
 }
+// ogni esperto compare due volte: al tavolo (dettagli) e nel suo riquadro (riunione)
+const symSpots = (id) => [symEl('symSeat' + id), symEl('symTile' + id)].filter(Boolean);
 function symFace(id) {
-  const e = symById(id), f = symEl('symSeat' + id)?.querySelector('.sym-face'); if (!e || !f) return;
-  f.className = 'sym-face emo-' + e.emo + (f.classList.contains('talk') ? ' talk' : '');
+  const e = symById(id); if (!e) return;
+  symSpots(id).forEach(x => { const f = x.querySelector('.sym-face'); if (f) f.className = 'sym-face emo-' + e.emo + (f.classList.contains('talk') ? ' talk' : ''); });
 }
 function symMouth(id, on) {
-  symEl('symSeat' + id)?.querySelector('.sym-face')?.classList.toggle('talk', on);
-  symEl('symSeat' + id)?.classList.toggle('voicing', on);
+  symSpots(id).forEach(x => { x.querySelector('.sym-face')?.classList.toggle('talk', on); x.classList.toggle('voicing', on); });
+  // la didascalia resta un attimo dopo l'ultima parola, poi sparisce
+  const t = symEl('symTile' + id);
+  if (t && !on) { clearTimeout(t._cap); t._cap = setTimeout(() => { if (!t.classList.contains('voicing')) t.classList.remove('cap'); }, 1800); }
 }
 function symFlicker(id) { symMouth(id, true); setTimeout(() => symMouth(id, false), 600); }   // l'interrotto si ferma un attimo dopo
-function symThinking(id, on) { symEl('symSeat' + id)?.classList.toggle('thinking', on); }
+function symThinking(id, on) { symSpots(id).forEach(x => x.classList.toggle('thinking', on)); }
 function symPop(id, text) {
-  const p = symEl('symSeat' + id)?.querySelector('.sym-pop'); if (!p) return;
-  p.textContent = text; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
+  symSpots(id).forEach(x => {
+    const p = x.querySelector('.sym-pop'); if (!p) return;
+    p.textContent = text; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
+  });
 }
 // la barra grande con la frase che si sta dicendo
 function symNow(e, text) {
   const n = symEl('symNow'); if (!n) return;
-  if (!e) { n.classList.add('idle'); n.style.removeProperty('--c'); n.querySelector('small').textContent = sym.on ? '' : sym.turn ? 'Simposio concluso' : ''; n.querySelector('p').textContent = ''; return; }
+  if (!e) {
+    n.classList.add('idle'); n.style.removeProperty('--c'); n.querySelector('small').textContent = sym.on ? '' : sym.turn ? 'Simposio concluso' : ''; n.querySelector('p').textContent = '';
+    document.querySelectorAll('#symGallery .sym-pt.cap').forEach(t => t.classList.remove('cap'));
+    return;
+  }
   n.classList.remove('idle'); n.style.setProperty('--c', e.color);
   n.querySelector('small').textContent = `${e.emoji} ${e.name} · ${e.role}`;
   n.querySelector('p').textContent = text;
+  // nella riunione la frase compare come didascalia nel riquadro di chi parla
+  const t = symEl('symTile' + e.id);
+  if (t) { clearTimeout(t._cap); t.querySelector('.sym-cap').textContent = text; t.classList.add('cap'); }
+  document.querySelectorAll('#symGallery .sym-pt.cap').forEach(x => { if (x !== t && !x.classList.contains('voicing')) x.classList.remove('cap'); });
+}
+
+/* ---------- disegno: la riunione a griglia ----------
+   un riquadro per esperto, come in una videochiamata: 2 = schermo diviso in due, 4 = in quattro, e così via.
+   Il riquadro di chi parla si illumina, con la frase come didascalia; chi parlerà dopo alza la mano;
+   chi ascolta commenta con un fumetto. Doppio tocco: testo, Osservatorio e il resto. */
+const symMeetView = () => (sym.setup.view || 'meet') === 'meet';
+function symSetView(v, focusId) {
+  sym.setup.view = v; symSave();
+  symEl('symLive').dataset.view = v;
+  symButtons();
+  if (v === 'meet') { symGalleryLayout(); return; }
+  symRenderTable(); symRenderObs();
+  const box = symEl('symLog');
+  // doppio tocco su un esperto: il verbale mostra il suo ultimo intervento
+  const last = focusId >= 0 ? sym.log.filter(l => l.kind === 'exp' && l.id === focusId).pop() : null;
+  requestAnimationFrame(() => {
+    const d = last && symEl('symMsg' + last.uid);
+    if (d) { d.scrollIntoView({ block: 'center' }); d.classList.add('flash'); setTimeout(() => d.classList.remove('flash'), 1400); }
+    else if (box) box.scrollTop = box.scrollHeight;
+  });
+}
+function symRenderGallery() {
+  const g = symEl('symGallery'); if (!g) return;
+  const key = sym.experts.map(e => e.name).join('|');
+  if (g.dataset.k !== key) {
+    g.dataset.k = key;
+    g.innerHTML = sym.experts.map(e => `<div class="sym-pt" id="symTile${e.id}" data-id="${e.id}" style="--c:${e.color}" title="${symEsc(`${e.name}, ${e.role} (${e.temper}) · voce: ${e.voiceName || '–'}`)}">` +
+      `<div class="sym-tileav"><div class="sym-face emo-${e.emo || 'sereno'}">${symFaceSvg(e, 't')}</div></div>` +
+      `<span class="sym-pop" aria-hidden="true"></span><span class="sym-hand" title="Vuole la parola">✋</span>` +
+      `<p class="sym-cap"></p>` +
+      `<div class="sym-tilename"><span class="sym-eq" aria-hidden="true"><i></i><i></i><i></i></span><b>${symEsc(e.name)}</b><small>${e.emoji} ${symEsc(e.role)}</small></div></div>`).join('');
+    symGalleryLayout();
+  }
+  // chi ha già la parola pronta (prossimo intervento già scritto) alza la mano
+  const next = sym.on ? sym.script.find(x => x.kind === 'exp' && !x.shown) : null;
+  sym.experts.forEach(e => {
+    const t = symEl('symTile' + e.id); if (!t) return;
+    t.classList.toggle('speaking', e.id === sym.speakingId);
+    t.classList.toggle('hand', !!next && next.id === e.id && e.id !== sym.speakingId);
+  });
+}
+// quante colonne? quella che dà i riquadri più grandi, senza che diventino troppo stretti o troppo bassi
+function symGalleryLayout() {
+  const g = symEl('symGallery'), n = sym.experts.length; if (!g || !n || !g.clientWidth) return;
+  const gap = 8, W = g.clientWidth - 16, H = g.clientHeight - 16;
+  let best = null;
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    let w = (W - gap * (cols - 1)) / cols, h = (H - gap * (rows - 1)) / rows;
+    if (w / h > 1.8) w = h * 1.8;
+    if (w / h < .6) h = w / .6;
+    if (!best || w * h > best.w * best.h + 1) best = { w, h, cols };
+  }
+  g.style.setProperty('--tw', Math.floor(best.w) + 'px');
+  g.style.setProperty('--th', Math.floor(best.h) + 'px');
+  g.dataset.cols = best.cols;
+}
+// doppio tocco (o doppio clic): due tocchi vicini entro 350 ms
+function symOnDoubleTap(el, fn) {
+  let last = null;
+  el.addEventListener('pointerup', (ev) => {
+    if (ev.button > 0 || ev.target.closest('button, a, input, select, label')) return;
+    const now = performance.now();
+    if (last && now - last.t < 350 && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 40) { last = null; ev.preventDefault(); fn(ev); return; }
+    last = { t: now, x: ev.clientX, y: ev.clientY };
+  });
 }
 
 /* ---------- disegno: il verbale ---------- */
@@ -1269,6 +1362,12 @@ function symInit() {
   symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; sym.script = []; symEl('symTable').dataset.k = ''; symView('setup'); symRenderSetup(); });
   symEl('symExport').addEventListener('click', symExport);
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
+  symEl('symViewBtn').addEventListener('click', () => symSetView(symMeetView() ? 'detail' : 'meet'));
+  symOnDoubleTap(symEl('symMeet'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
+  symOnDoubleTap(symEl('symLive').querySelector('.sym-stage'), () => symSetView('meet'));
+  symOnDoubleTap(symEl('symNow'), () => symSetView('meet'));
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (sym.open && symMeetView()) symGalleryLayout(); }).observe(symEl('symGallery'));
+  symEl('symLive').dataset.view = symMeetView() ? 'meet' : 'detail';
   symEl('symStageBtn').addEventListener('click', () => { sym.setup.stage = symStageMode() === 'compact' ? 'round' : 'compact'; symSave(); symRenderTable(); });
   symEl('symThesis').addEventListener('click', () => symEl('symThesis').classList.toggle('open'));
   document.querySelectorAll('#sym .sym-tabs [data-tab]').forEach(b => b.addEventListener('click', () => symTab(b.dataset.tab)));

@@ -79,9 +79,9 @@
 .sym-seat.voicing{opacity:1}
 .sym-table.round .sym-seat.speaking{transform:translate(-50%,-50%) scale(1.16);z-index:2}
 .sym-table.compact .sym-seat.speaking{transform:scale(1.1)}
-.sym-face{width:48px;height:48px;border-radius:16px;transition:filter .3s}
-.sym-table.compact .sym-face{width:40px;height:40px}
-.sym-face svg{width:100%;height:100%;overflow:visible}
+.sym-face{width:52px;height:44px;border-radius:14px;transition:filter .3s;background:radial-gradient(closest-side,color-mix(in srgb,var(--c) 16%,transparent),transparent)}
+.sym-table.compact .sym-face{width:46px;height:38px}
+.sym-face svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 0 2px var(--c)) drop-shadow(0 0 6px color-mix(in srgb,var(--c) 55%,transparent))}
 .sym-seat.speaking .sym-face,.sym-seat.voicing .sym-face{filter:drop-shadow(0 0 10px var(--c))}
 .sym-seat.thinking .sym-face{animation:symThink 1.2s ease-in-out infinite}
 @keyframes symThink{50%{filter:drop-shadow(0 0 6px var(--c));transform:rotate(-4deg)}}
@@ -90,26 +90,41 @@
   font-size:12px;font-weight:600;padding:3px 9px;border-radius:999px;background:#191919;color:#efefef;border:1px solid var(--c)}
 .sym-pop.go{animation:symPop 2.2s ease-out}
 @keyframes symPop{0%{opacity:0;transform:translate(-50%,6px)}12%{opacity:1;transform:translate(-50%,-2px)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-10px)}}
-/* il volto: occhi che sbattono, bocca che parla, sopracciglia secondo l'emozione */
-.sym-face .eye,.sym-face .mouth,.sym-face .brow{transform-box:fill-box;transform-origin:center;transition:transform .25s}
-.sym-face .eye{animation:symBlink 5.2s infinite}
-.sym-seat:nth-child(odd) .sym-face .eye{animation-duration:6.1s;animation-delay:-2s}
-@keyframes symBlink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
-.sym-face .mouth{transform:scaleY(.28)}
-.sym-face.talk .mouth{animation:symTalk .22s ease-in-out infinite alternate}
-@keyframes symTalk{from{transform:scaleY(.25)}to{transform:scaleY(1)}}
-.sym-face.emo-felice .eye,.sym-face.emo-entusiasta .eye{animation:none;transform:scaleY(.5)}
-.sym-face.emo-felice .mouth,.sym-face.emo-entusiasta .mouth{transform:scale(1.2,.5)}
-.sym-face.emo-arrabbiato .brow.l{transform:translateY(3px) rotate(18deg)}
-.sym-face.emo-arrabbiato .brow.r{transform:translateY(3px) rotate(-18deg)}
-.sym-face.emo-triste .brow.l{transform:rotate(-16deg)}
-.sym-face.emo-triste .brow.r{transform:rotate(16deg)}
-.sym-face.emo-scettico .brow.l{transform:translateY(-3px) rotate(-10deg)}
-.sym-face.emo-scettico .eye:last-child{animation:none;transform:scaleY(.55)}
-.sym-face.emo-pensieroso .brow.r{transform:translateY(-3px)}
-.sym-face.emo-sorpreso .eye{animation:none;transform:scale(1.2)}
-.sym-face.emo-sorpreso .brow{transform:translateY(-4px)}
-.sym-face.emo-ironico .brow.r{transform:translateY(-4px) rotate(-12deg)}
+/* il volto in stile Kairos: occhi che sbattono, palpebre e sopracciglia secondo l'emozione, bocca che parla */
+.sym-face .eyeg,.sym-face .mouth,.sym-face .smile,.sym-face .brow,.sym-face .lid{transform-box:fill-box;transform-origin:center;transition:transform .35s,opacity .2s}
+.sym-face .lid{transform-box:view-box;transform:translateY(0)}
+.sym-face .eyeg{animation:symBlink 5.2s infinite}
+.sym-seat:nth-child(odd) .sym-face .eyeg,.sym-pt:nth-child(odd) .sym-face .eyeg{animation-duration:6.1s;animation-delay:-2s}
+@keyframes symBlink{0%,94%,100%{transform:scaleY(1)}96%{transform:scaleY(.08)}}
+.sym-face .mouth{opacity:0;transform:scaleY(.3)}
+.sym-face.talk .mouth{opacity:1;animation:symTalk .22s ease-in-out infinite alternate}
+.sym-face.talk .smile{opacity:0}
+@keyframes symTalk{from{transform:scaleY(.3)}to{transform:scaleY(1)}}
+.sym-face.emo-felice .smile,.sym-face.emo-entusiasta .smile{transform:scale(1.25,2.4)}
+.sym-face.emo-felice .lid,.sym-face.emo-entusiasta .lid{transform:translateY(14px)}
+.sym-face.emo-entusiasta .brow{transform:translateY(-8px)}
+.sym-face.emo-arrabbiato .brow.l{transform:translateY(10px) rotate(18deg)}
+.sym-face.emo-arrabbiato .brow.r{transform:translateY(10px) rotate(-18deg)}
+.sym-face.emo-arrabbiato .lid{transform:translateY(22px)}
+.sym-face.emo-arrabbiato .smile{transform:scale(.9,-1)}
+.sym-face.emo-triste .brow.l{transform:translateY(4px) rotate(-16deg)}
+.sym-face.emo-triste .brow.r{transform:translateY(4px) rotate(16deg)}
+.sym-face.emo-triste .smile{transform:scale(.9,-1.4)}
+.sym-face.emo-triste .lid{transform:translateY(12px)}
+.sym-face.emo-scettico .brow.l{transform:translateY(-6px) rotate(-8deg)}
+.sym-face.emo-scettico .brow.r{transform:translateY(8px)}
+.sym-face.emo-scettico .lid{transform:translateY(26px)}
+.sym-face.emo-scettico .smile{transform:rotate(-8deg) scaleY(.4)}
+.sym-face.emo-pensieroso .brow.r{transform:translateY(-6px)}
+.sym-face.emo-pensieroso .eyeg{animation:none;transform:translate(10px,-8px)}
+.sym-face.emo-pensieroso .smile{transform:translateX(10px) scale(.6,.3)}
+.sym-face.emo-sorpreso .eyeg{animation:none;transform:scale(1.15)}
+.sym-face.emo-sorpreso .brow{transform:translateY(-12px)}
+.sym-face.emo-sorpreso .smile{opacity:0}
+.sym-face.emo-sorpreso .mouth{opacity:1;transform:scale(.55,.8)}
+.sym-face.emo-ironico .brow.r{transform:translateY(-10px) rotate(-12deg)}
+.sym-face.emo-ironico .lid.l{transform:translateY(20px)}
+.sym-face.emo-ironico .smile{transform:rotate(-10deg) scale(1.1,1.6)}
 
 /* la frase che si sta dicendo, grande */
 .sym-now{flex:none;margin:6px 10px 4px;padding:8px 12px;min-height:66px;border-radius:14px;border:1px solid var(--line);border-left:4px solid var(--c,var(--line));background:rgba(255,255,255,.05);transition:border-color .3s}
@@ -210,6 +225,54 @@
   .sym-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
   .sym-table.round .sym-seat{width:64px}
   .sym-table.round .sym-seat small{display:none}
-  .sym-table.round .sym-face{width:42px;height:42px}
+  .sym-table.round .sym-face{width:50px;height:41px}
   .sym-top .sym-btn{padding:0 9px}
 }
+
+/* ---------- la riunione a griglia: un riquadro per esperto, come in una videochiamata ----------
+   (data-view="meet"; doppio tocco o «Dettagli» per il resto) */
+.sym-meet{display:none}
+.sym-live[data-view="meet"]{display:flex!important;flex-direction:column}
+.sym-live[data-view="meet"]>:not(.sym-meet):not(.sym-say){display:none!important}
+.sym-live[data-view="meet"] .sym-meet{display:flex;flex-direction:column;flex:1;min-height:0}
+.sym-meetbar{flex:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:8px 14px 0;min-width:0}
+.sym-meetbar b{flex:1 1 60%;min-width:0;font-size:15px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sym-meethint{flex:none;font-size:12px;color:var(--muted)}
+.sym-gallery{flex:1;min-height:0;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px;padding:8px;
+  user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:zoom-in}
+.sym-pt{position:relative;width:var(--tw,300px);height:var(--th,200px);border-radius:12px;overflow:hidden;container-type:size;
+  background:radial-gradient(60% 70% at 50% 42%,color-mix(in srgb,var(--c) 22%,#16122c) 0%,#131024 75%);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.08);transition:box-shadow .25s}
+.sym-pt.speaking,.sym-pt.voicing{box-shadow:inset 0 0 0 3px var(--c),0 0 22px color-mix(in srgb,var(--c) 35%,transparent)}
+.sym-tileav{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-bottom:12%}
+.sym-pt .sym-face{width:min(72cqw,82cqh);height:auto;aspect-ratio:232/196;background:none}
+.sym-pt .sym-face svg{filter:drop-shadow(0 0 3px var(--c)) drop-shadow(0 0 14px color-mix(in srgb,var(--c) 50%,transparent))}
+.sym-pt.speaking .sym-face,.sym-pt.voicing .sym-face{filter:brightness(1.15)}
+.sym-pt.thinking .sym-face{animation:symThink 1.2s ease-in-out infinite}
+/* nome in basso a sinistra, con l'indicatore di voce */
+.sym-tilename{position:absolute;left:8px;bottom:8px;max-width:calc(100% - 16px);display:flex;align-items:center;gap:6px;padding:4px 9px;border-radius:8px;
+  background:rgba(8,6,20,.72);font-size:clamp(12px,5cqw,16px);line-height:1.2;min-width:0}
+.sym-tilename b{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.sym-tilename small{color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
+@container (max-width:230px){ .sym-tilename small{display:none} }
+.sym-eq{display:flex;align-items:flex-end;gap:2px;height:12px;flex:none}
+.sym-eq i{width:3px;height:30%;border-radius:2px;background:var(--muted)}
+.sym-pt.voicing .sym-eq i{background:var(--c);animation:symEq .5s ease-in-out infinite alternate}
+.sym-pt.voicing .sym-eq i:nth-child(2){animation-delay:-.25s;animation-duration:.4s}
+.sym-pt.voicing .sym-eq i:nth-child(3){animation-delay:-.1s;animation-duration:.6s}
+@keyframes symEq{from{height:25%}to{height:100%}}
+/* la frase detta, come didascalia */
+.sym-cap{position:absolute;left:8px;right:8px;bottom:calc(8px + 2.2em);margin:0;padding:6px 10px;border-radius:8px;background:rgba(8,6,20,.78);
+  font-size:clamp(12px,4.4cqw,21px);line-height:1.35;color:#fff;text-align:center;opacity:0;transform:translateY(4px);transition:opacity .25s,transform .25s;
+  display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;pointer-events:none}
+@container (max-height:150px){ .sym-cap{-webkit-line-clamp:2} }
+.sym-pt.cap .sym-cap{opacity:1;transform:none}
+/* mano alzata: ha già pronto quello che vuole dire */
+.sym-hand{position:absolute;top:8px;left:8px;font-size:clamp(14px,5cqw,22px);padding:2px 6px;border-radius:8px;background:rgba(8,6,20,.6);
+  opacity:0;transform:scale(.6);transition:opacity .25s,transform .25s;pointer-events:none}
+.sym-pt.hand .sym-hand{opacity:1;transform:none;animation:symHand 1.4s ease-in-out infinite}
+@keyframes symHand{50%{transform:rotate(-12deg)}}
+/* il commento di chi ascolta: fumetto in alto nel riquadro */
+.sym-pt .sym-pop{bottom:auto;top:10px;left:50%;font-size:clamp(12px,4cqw,16px)}
+.sym-msg.flash{animation:symFlash 1.4s ease-out}
+@keyframes symFlash{0%,30%{background:color-mix(in srgb,var(--c,#fff) 26%,transparent)}}

@@ -562,6 +562,7 @@
     <button type="button" class="sym-btn" id="symPause" hidden>⏸ Pausa</button>
     <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto">🏁 Concludi</button>
     <button type="button" class="sym-btn" id="symStop" hidden>⏹ Ferma</button>
+    <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)">☰ Dettagli</button>
     <button type="button" class="sym-btn" id="symNew" hidden>＋ Nuovo</button>
     <button type="button" class="sym-btn" id="symExport" hidden>📄 Esporta</button>
     <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
@@ -632,7 +633,11 @@
     <button type="button" class="sym-go" id="symGo">🏛️ Apri il simposio</button>
   </section>
 
-  <section class="sym-live" id="symLive" data-tab="live" hidden>
+  <section class="sym-live" id="symLive" data-tab="live" data-view="meet" hidden>
+    <div class="sym-meet" id="symMeet">
+      <div class="sym-meetbar"><b id="symMeetTitle"></b><span class="sym-meethint">Doppio tocco: testo, Osservatorio e altro</span></div>
+      <div class="sym-gallery" id="symGallery" role="group" aria-label="Partecipanti: doppio tocco per testo e Osservatorio"></div>
+    </div>
     <div class="sym-main">
       <div class="sym-thesis" id="symThesis" title="Tocca per leggere tutta la tesi"></div>
       <div class="sym-stage">
