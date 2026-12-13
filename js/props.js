@@ -285,7 +285,7 @@ const PASTIMES = {
     } }
 };
 const pastime = { on: '', g: null, o: null, t0: 0, idleSince: Date.now(), next: 0, said: 0, solveAt: 0, sip: 0 };
-const pastimeOk = () => S.pastimes !== false && !sleeping && !busy && !talking && !reacting && !(listening && heard.trim()) && !act.kind
+const pastimeOk = () => !symActive() && S.pastimes !== false && !sleeping && !busy && !talking && !reacting && !(listening && heard.trim()) && !act.kind
   && !offMode && !sleepCmd && !document.hidden && !dlg.on && !dlg.calling && !dlg.pairing && !tl.on
   && !document.querySelector('.drawer.open') && (() => { try { return !clock.beep; } catch { return true; } })();
 const pastimeHands = () => hgs.filter(g => g.kind.startsWith('pt_') && g.kind !== 'pt_prende');

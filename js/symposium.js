@@ -1279,7 +1279,7 @@ function symRenderGallery() {
     g.innerHTML = sym.experts.map(e => `<div class="sym-pt" id="symTile${e.id}" data-id="${e.id}" style="--c:${e.color}" title="${symEsc(`${e.name}, ${e.role} (${e.temper}) · voce: ${e.voiceName || '–'}`)}">` +
       `<div class="sym-tileav"><div class="sym-face emo-${e.emo || 'sereno'}">${symFaceSvg(e, 't')}</div></div>` +
       `<span class="sym-hand" title="Vuole la parola">✋</span>` +
-      `<div class="sym-tilename"><span class="sym-eq" aria-hidden="true"><i></i><i></i><i></i></span><b>${symEsc(e.name)}</b><small>${e.emoji} ${symEsc(e.role)}</small></div></div>`).join('');
+      `<div class="sym-tilename"><span class="sym-eq" aria-hidden="true"><i></i><i></i><i></i></span><span class="sym-tilewho"><b>${symEsc(e.first)}<span class="sym-ln">${symEsc(e.name.slice(e.first.length))}</span></b><small>${e.emoji} ${symEsc(e.role)}</small></span></div></div>`).join('');
     symGalleryLayout();
   }
   // chi ha già la parola pronta (prossimo intervento già scritto) alza la mano
