@@ -561,14 +561,14 @@
     <feGaussianBlur id="symBlurA" stdDeviation="4" result="b1"/><feGaussianBlur id="symBlurB" in="SourceGraphic" stdDeviation="12" result="b2"/>
     <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge></filter></svg>
   <header class="sym-top">
-    <b>🏛️ Simposio</b>
+    <b>🏛️ <span>Simposio</span></b>
     <span class="sym-status" id="symStatus" role="status"></span>
-    <button type="button" class="sym-btn" id="symPause" hidden>⏸ Pausa</button>
-    <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto">🏁 Concludi</button>
-    <button type="button" class="sym-btn" id="symStop" hidden>⏹ Ferma</button>
-    <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)">☰ Dettagli</button>
-    <button type="button" class="sym-btn" id="symNew" hidden>＋ Nuovo</button>
-    <button type="button" class="sym-btn" id="symExport" hidden>📄 Esporta</button>
+    <button type="button" class="sym-btn" id="symPause" hidden aria-label="Pausa">⏸ <span>Pausa</span></button>
+    <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto" aria-label="Concludi">🏁 <span>Concludi</span></button>
+    <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
+    <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)" aria-label="Dettagli">☰ <span>Dettagli</span></button>
+    <button type="button" class="sym-btn" id="symNew" hidden aria-label="Nuovo simposio">＋ <span>Nuovo</span></button>
+    <button type="button" class="sym-btn" id="symExport" hidden aria-label="Esporta">📄 <span>Esporta</span></button>
     <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
   </header>
 
@@ -639,7 +639,7 @@
 
   <section class="sym-live" id="symLive" data-tab="live" data-view="meet" hidden>
     <div class="sym-meet" id="symMeet">
-      <div class="sym-meetbar"><b id="symMeetTitle"></b><span class="sym-meethint">Doppio tocco: testo, Osservatorio e altro</span></div>
+      <div class="sym-meetbar"><b id="symMeetTitle"></b><span class="sym-meethint">Doppio tocco: testo e Osservatorio</span></div>
       <div class="sym-gallery" id="symGallery" role="group" aria-label="Partecipanti: doppio tocco per testo e Osservatorio"></div>
     </div>
     <div class="sym-main">
@@ -652,7 +652,7 @@
       <nav class="sym-tabs" role="tablist">
         <button type="button" role="tab" data-tab="live" aria-selected="true">💬 Discussione</button>
         <button type="button" role="tab" data-tab="obs" aria-selected="false">🔭 Osservatorio</button>
-        <label class="sym-privsw"><input type="checkbox" id="symPriv"> 🤫 pensieri privati</label>
+        <label class="sym-privsw" title="Mostra i pensieri privati"><input type="checkbox" id="symPriv"> 🤫 <span>pensieri privati</span></label>
       </nav>
       <div class="sym-log" id="symLog" role="log"></div>
     </div>

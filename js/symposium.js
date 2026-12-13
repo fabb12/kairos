@@ -102,7 +102,7 @@ const SYM_VM = 'cosimo diego luca giorgio roberto pietro riccardo giuseppe marco
 
 const sym = {
   open: false, on: false, paused: false, ending: false, closing: false, gen: 0,
-  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto', view: 'meet' }, store.get('kairos.sym', {}) || {}),
+  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto' }, store.get('kairos.sym', {}) || {}),
   experts: [], log: [], script: [], turn: 0, decided: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '', clima: '',
   hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0,
   ctrl: new Set(), pend: new Set(), players: new Set(), speakingId: -1, wake: null, prevWant: false, showPriv: false, tab: 'live',
@@ -378,6 +378,7 @@ function symOpen() {
   sym.open = true;
   const v = symEl('sym'); v.hidden = false; requestAnimationFrame(() => v.classList.add('show'));
   document.body.classList.add('sym-open');
+  sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
   symView(sym.on || sym.experts.length ? 'live' : 'setup');
   symRenderSetup();
   dbg('simposio', 'aperto');
@@ -405,10 +406,10 @@ function symTab(which) {
 const symObsShown = () => !symEl('symLive').hidden && !symMeetView() && (symWide() || sym.tab === 'obs');
 function symButtons() {
   const live = !symEl('symLive').hidden;
-  symEl('symPause').hidden = !sym.on; symEl('symPause').textContent = sym.paused ? '▶ Riprendi' : '⏸ Pausa';
+  symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
-  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').textContent = symMeetView() ? '☰ Dettagli' : '▦ Riunione';
+  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
 // tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)
@@ -438,6 +439,7 @@ async function symStart() {
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
     topic: st.topic.trim(), title: '', thesis: '', question: '' });
   try { sym.wake = await navigator.wakeLock?.request('screen'); } catch {}
+  sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
   symView('live'); symTab('live'); symEl('symTable').dataset.k = ''; symRenderTable(); symRenderLog(); symNow(null);
   symEl('symThesis').innerHTML = '<span class="sym-muted">Il moderatore prepara la tesi…</span>';
   symEl('symMeetTitle').textContent = 'Il moderatore prepara la tesi…'; symEl('symGallery').dataset.k = '';
@@ -1183,9 +1185,6 @@ function symFace(id) {
 }
 function symMouth(id, on) {
   symSpots(id).forEach(x => { x.querySelector('.sym-face')?.classList.toggle('talk', on); x.classList.toggle('voicing', on); });
-  // la didascalia resta un attimo dopo l'ultima parola, poi sparisce
-  const t = symEl('symTile' + id);
-  if (t && !on) { clearTimeout(t._cap); t._cap = setTimeout(() => { if (!t.classList.contains('voicing')) t.classList.remove('cap'); }, 1800); }
 }
 function symFlicker(id) { symMouth(id, true); setTimeout(() => symMouth(id, false), 600); }   // l'interrotto si ferma un attimo dopo
 function symThinking(id, on) { symSpots(id).forEach(x => x.classList.toggle('thinking', on)); }
@@ -1200,25 +1199,20 @@ function symNow(e, text) {
   const n = symEl('symNow'); if (!n) return;
   if (!e) {
     n.classList.add('idle'); n.style.removeProperty('--c'); n.querySelector('small').textContent = sym.on ? '' : sym.turn ? 'Simposio concluso' : ''; n.querySelector('p').textContent = '';
-    document.querySelectorAll('#symGallery .sym-pt.cap').forEach(t => t.classList.remove('cap'));
     return;
   }
   n.classList.remove('idle'); n.style.setProperty('--c', e.color);
   n.querySelector('small').textContent = `${e.emoji} ${e.name} · ${e.role}`;
   n.querySelector('p').textContent = text;
-  // nella riunione la frase compare come didascalia nel riquadro di chi parla
-  const t = symEl('symTile' + e.id);
-  if (t) { clearTimeout(t._cap); t.querySelector('.sym-cap').textContent = text; t.classList.add('cap'); }
-  document.querySelectorAll('#symGallery .sym-pt.cap').forEach(x => { if (x !== t && !x.classList.contains('voicing')) x.classList.remove('cap'); });
 }
 
 /* ---------- disegno: la riunione a griglia ----------
    un riquadro per esperto, come in una videochiamata: 2 = schermo diviso in due, 4 = in quattro, e così via.
-   Il riquadro di chi parla si illumina, con la frase come didascalia; chi parlerà dopo alza la mano;
-   chi ascolta commenta con un fumetto. Doppio tocco: testo, Osservatorio e il resto. */
-const symMeetView = () => (sym.setup.view || 'meet') === 'meet';
+   Nessun testo: il riquadro di chi parla si illumina e il volto parla; chi parlerà dopo alza la mano.
+   È la vista di partenza a ogni apertura. Doppio tocco: testo, commenti, Osservatorio e il resto. */
+const symMeetView = () => (sym.view || 'meet') === 'meet';
 function symSetView(v, focusId) {
-  sym.setup.view = v; symSave();
+  sym.view = v;
   symEl('symLive').dataset.view = v;
   symButtons(); symFaceStart();
   if (v === 'meet') { symGalleryLayout(); return; }
@@ -1239,8 +1233,7 @@ function symRenderGallery() {
     g.dataset.k = key;
     g.innerHTML = sym.experts.map(e => `<div class="sym-pt" id="symTile${e.id}" data-id="${e.id}" style="--c:${e.color}" title="${symEsc(`${e.name}, ${e.role} (${e.temper}) · voce: ${e.voiceName || '–'}`)}">` +
       `<div class="sym-tileav"><div class="sym-face emo-${e.emo || 'sereno'}">${symFaceSvg(e, 't')}</div></div>` +
-      `<span class="sym-pop" aria-hidden="true"></span><span class="sym-hand" title="Vuole la parola">✋</span>` +
-      `<p class="sym-cap"></p>` +
+      `<span class="sym-hand" title="Vuole la parola">✋</span>` +
       `<div class="sym-tilename"><span class="sym-eq" aria-hidden="true"><i></i><i></i><i></i></span><b>${symEsc(e.name)}</b><small>${e.emoji} ${symEsc(e.role)}</small></div></div>`).join('');
     symGalleryLayout();
   }
