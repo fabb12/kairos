@@ -581,7 +581,19 @@
       <button type="button" class="sym-btn" id="symRandom" title="Un tavolo a sorpresa">🎲</button>
     </div>
     <ul class="sym-seats" id="symSeats"></ul>
-    <label class="sym-field">Tema o domanda
+    <details class="sym-ctx" id="symCtxBox">
+      <summary>📎 Documento di contesto · <span id="symCtxSum">nessuno</span></summary>
+      <p class="hint">Carica un file Markdown o di testo, oppure incolla un testo copiato: gli esperti lo leggono e discutono di quello, citandolo.
+        Poi scrivi qui sotto la domanda da fare al tavolo. Il documento va in ogni richiesta al modello: più è lungo, più costa.</p>
+      <div class="sym-row">
+        <button type="button" class="sym-btn" id="symCtxFile">📂 Carica .md / .txt</button>
+        <button type="button" class="sym-btn" id="symCtxPaste">📋 Incolla</button>
+        <button type="button" class="sym-btn" id="symCtxClear" title="Togli il documento" aria-label="Togli il documento">🗑</button>
+        <input type="file" id="symCtxInput" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
+      </div>
+      <textarea id="symCtx" rows="6" placeholder="…oppure scrivi o incolla qui il testo (un articolo, un caso, un capitolo, delle note)"></textarea>
+    </details>
+    <label class="sym-field"><span id="symTopicLbl">Tema o domanda</span>
       <textarea id="symTopic" rows="2" maxlength="400" placeholder="Es. Perché crediamo alle teorie del complotto? (vuoto = lo sceglie il moderatore)"></textarea>
     </label>
     <div class="sym-grid">
