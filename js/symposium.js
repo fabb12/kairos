@@ -406,10 +406,10 @@ function symTab(which) {
 const symObsShown = () => !symEl('symLive').hidden && !symMeetView() && (symWide() || sym.tab === 'obs');
 function symButtons() {
   const live = !symEl('symLive').hidden;
-  symEl('symPause').hidden = !sym.on; symEl('symPause').textContent = sym.paused ? '▶ Riprendi' : '⏸ Pausa';
+  symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
-  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').textContent = symMeetView() ? '☰ Dettagli' : '▦ Riunione';
+  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
 // tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)

@@ -191,18 +191,35 @@
   .sym-table.round .sym-seat small{display:none}
   .sym-table.round .sym-face{width:46px;height:46px}
   .sym-top .sym-btn{padding:0 9px}
+  /* telefono: comandi solo con l'icona (il nome resta per i lettori di schermo), così stanno su una riga */
+  .sym-top .sym-btn span{display:none}
+  .sym-top .sym-btn{min-width:38px;font-size:15px}
+  .sym-tabs{gap:5px;padding:4px 8px 6px}
+  .sym-tabs button{font-size:13px;padding:6px 11px;white-space:nowrap}
+  .sym-privsw span{display:none}
+}
+@media (max-width:400px){ .sym-top>b span{display:none} .sym-top{gap:5px} }
+/* schermi bassi: tavolo e frase in corso più compatti, più spazio al verbale */
+@media (max-height:720px){
+  .sym-now{min-height:0;margin:4px 10px 2px;padding:6px 10px}
+  .sym-now p{font-size:16px;-webkit-line-clamp:2}
+  .sym-thesis{padding-top:4px}
+  .sym-thesis span{display:none}
+  .sym-thesis.open span{display:block}
+  .sym-table.compact .sym-face{width:40px;height:40px}
 }
 
 /* ---------- la riunione a griglia: un riquadro per esperto, come in una videochiamata ----------
    (data-view="meet"; doppio tocco o «Dettagli» per il resto) */
 .sym-meet{display:none}
-.sym-live[data-view="meet"]{display:flex!important;flex-direction:column}
+/* (:not([hidden]): senza, questa regola batteva «.sym [hidden]» e la riunione restava a metà schermo sotto l'impostazione) */
+.sym-live[data-view="meet"]:not([hidden]){display:flex!important;flex-direction:column}
 .sym-live[data-view="meet"]>:not(.sym-meet):not(.sym-say){display:none!important}
 .sym-live[data-view="meet"] .sym-meet{display:flex;flex-direction:column;flex:1;min-height:0}
 .sym-meetbar{flex:none;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;padding:8px 14px 0;min-width:0}
 .sym-meetbar b{flex:1 1 60%;min-width:0;font-size:15px;font-weight:600;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .sym-meethint{flex:none;font-size:12px;color:var(--muted)}
-.sym-gallery{flex:1;min-height:0;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px;padding:8px;
+.sym-gallery{flex:1;min-height:0;overflow:hidden;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:8px;padding:8px;
   user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:zoom-in}
 .sym-pt{position:relative;width:var(--tw,300px);height:var(--th,200px);border-radius:12px;overflow:hidden;container-type:size;
   background:radial-gradient(60% 70% at 50% 42%,color-mix(in srgb,var(--c) 22%,#16122c) 0%,#131024 75%);
