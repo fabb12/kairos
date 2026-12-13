@@ -30,7 +30,10 @@ function abortListening() {
   if (youSaid.textContent === 'Ti ascolto…') youSaid.textContent = '';
   if (mood === 'ascolto') setMood(base, { i: baseI });
 }
+// simposio aperto: il microfono resta spento (sentirebbe le voci degli esperti e interferirebbe); symClose lo riaccende se serve
+const micBlocked = () => typeof sym !== 'undefined' && !!sym.open;
 function startListening() {
+  if (micBlocked()) return false;
   if (!SR) { toast('Il riconoscimento vocale non è disponibile in questo browser (prova Chrome o Safari).'); return false; }
   if (listening || busy || reacting || document.hidden) return false;
   if (fisHolds()) return false;   // dialogo tra Kairos: ora il microfono ascolta i fischi del collega
@@ -205,7 +208,7 @@ function voiceInput(txt, conf, err) {
 }
 function scheduleRelisten(err = '') {
   clearTimeout(mic.restart);
-  if (!mic.want || !convMode()) return;
+  if (!mic.want || !convMode() || micBlocked()) return;
   // dopo aver parlato, senza barge-in, aspettiamo che la coda della voce (e il suo eco) si spenga
   const delay = err === 'network' || err === 'audio-capture' || err === 'start' ? Math.min(10000, 800 * 2 ** Math.min(mic.errs, 4))
     : err === 'aborted' ? 500 : err === 'spoke' ? (S.bargeIn ? 150 : 450) : 120;
@@ -343,7 +346,7 @@ const speakingNow = () => talking || bargeWait || (phase === 'speaking' && (busy
 // conosce, il microfono sentiva Kairos stesso e lo zittiva dopo la prima sillaba. Lì l'interruzione vocale vale
 // solo con le voci cloud (che suonano nella pagina); con la voce del dispositivo il microfono si riapre a fine frase.
 const bargeSelfEcho = () => !!window.KAIROS_APP && !cloudEngine();
-const bargeOn = () => !dlg.on && !dlg.calling && !dlg.pairing && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia && !bargeSelfEcho();
+const bargeOn = () => !micBlocked() && !dlg.on && !dlg.calling && !dlg.pairing && S.bargeIn && !!SR && mic.want && convMode() && !document.hidden && !sleeping && !!navigator.mediaDevices?.getUserMedia && !bargeSelfEcho();
 function bargeArm() {
   if (!bargeOn() || barge.stream) return Promise.resolve();
   if (barge.opening) return barge.p;
