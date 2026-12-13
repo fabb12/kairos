@@ -110,6 +110,8 @@ const sym = {
 };
 const symEl = (id) => document.getElementById(id);
 const symSave = () => store.set('kairos.sym', sym.setup);
+// documento di contesto: quanto ne entra in ogni richiesta (circa 7.000 token) e quanto si tiene in memoria
+const SYM_CTX_MAX = 28000, SYM_CTX_KEEP = 200000;
 const symEsc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const symNorm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 const symSleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -153,6 +155,7 @@ function symRenderSetup() {
   }).join('') : '<li class="sym-empty">Nessuno al tavolo: tocca le discipline qui sopra (almeno 2, al massimo 10).</li>';
   symEl('symCount').textContent = `${st.seats.length}/${SYM_MAX_EXPERTS}`;
   symEl('symTopic').value = st.topic || '';
+  symEl('symCtx').value = st.ctx || ''; symCtxRender();
   symEl('symGoal').value = st.goal; symEl('symLen').value = st.len; symEl('symMax').value = String(st.max);
   symEl('symVoice').checked = !!st.voice; symEl('symSpeed').value = String(st.speed); symEl('symReal').checked = !!st.real;
   symRenderEngines(); symRenderVoices();
@@ -353,6 +356,23 @@ function symSetupEvents() {
   const bind = (id, key, conv = (v) => v) => symEl(id).addEventListener('change', (e) => { sym.setup[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); symSave(); if (key === 'engine') symRenderEngines(); });
   bind('symGoal', 'goal'); bind('symLen', 'len'); bind('symMax', 'max', Number); bind('symVoice', 'voice'); bind('symSpeed', 'speed', Number); bind('symReal', 'real'); bind('symEngine', 'engine');
   symEl('symTopic').addEventListener('input', (e) => { sym.setup.topic = e.target.value; symSave(); });
+  // documento di contesto: file .md/.txt, appunti o testo scritto a mano
+  symEl('symCtx').addEventListener('input', (e) => { symCtxSet(e.target.value, sym.setup.ctxName || ''); });
+  symEl('symCtxFile').addEventListener('click', () => symEl('symCtxInput').click());
+  symEl('symCtxInput').addEventListener('change', async (e) => {
+    const f = e.target.files?.[0]; e.target.value = ''; if (!f) return;
+    if (f.size > 3e6) { toast('File troppo grande: scegli un testo più corto (al massimo qualche centinaio di pagine).'); return; }
+    if (!/\.(md|markdown|txt|text)$/i.test(f.name) && !/^text\//.test(f.type)) { toast('Serve un file di testo: .md o .txt.'); return; }
+    try { symCtxSet(await f.text(), f.name); symEl('symCtx').value = sym.setup.ctx; toast(`📎 Caricato «${f.name}»`); }
+    catch { toast('Non riesco a leggere il file.'); }
+  });
+  symEl('symCtxPaste').addEventListener('click', async () => {
+    let t = '';
+    try { t = await navigator.clipboard.readText(); } catch {}
+    if (!t.trim()) { symEl('symCtx').focus(); toast('Non riesco a leggere gli appunti: tieni premuto nel riquadro e scegli «Incolla».'); return; }
+    symCtxSet(t, 'testo incollato'); symEl('symCtx').value = sym.setup.ctx; toast('📋 Testo incollato');
+  });
+  symEl('symCtxClear').addEventListener('click', () => { symCtxSet('', ''); symEl('symCtx').value = ''; });
   symEl('symVoiceList').addEventListener('change', (e) => {
     const s = e.target.closest('[data-vg]'); if (!s) return;
     const v = symDeviceVoices()[+s.dataset.vg]; if (!v) return;
@@ -365,6 +385,28 @@ function symSetupEvents() {
   });
   if (window.speechSynthesis) speechSynthesis.addEventListener?.('voiceschanged', () => { if (!symEl('symSetup')?.hidden) symRenderVoices(); });
   symEl('symGo').addEventListener('click', symStart);
+}
+
+/* ---------- il documento di contesto ---------- */
+function symCtxSet(text, name) {
+  let t = String(text || '').replace(/\r\n?/g, '\n').replace(/\n{4,}/g, '\n\n\n');
+  if (t.length > SYM_CTX_KEEP) { t = t.slice(0, SYM_CTX_KEEP); toast('Testo molto lungo: ne tengo solo la prima parte.'); }
+  sym.setup.ctx = t; sym.setup.ctxName = t.trim() ? (name || sym.setup.ctxName || 'testo') : '';
+  symSave(); symCtxRender();
+}
+function symCtxRender() {
+  const t = (sym.setup.ctx || '').trim(), box = symEl('symCtxBox'); if (!box) return;
+  const words = t ? t.split(/\s+/).length : 0, cut = t.length > SYM_CTX_MAX;
+  box.classList.toggle('on', !!t);
+  symEl('symCtxSum').textContent = t ? `${sym.setup.ctxName || 'testo'} · ${words.toLocaleString('it-IT')} parole${cut ? ' (agli esperti va la prima parte, circa ' + Math.round(SYM_CTX_MAX / 6.5).toLocaleString('it-IT') + ' parole)' : ''}` : 'nessuno';
+  symEl('symTopicLbl').textContent = t ? 'Domanda sul documento' : 'Tema o domanda';
+  symEl('symTopic').placeholder = t ? 'Es. Le conclusioni del testo reggono? Cosa manca? (vuoto = la sceglie il moderatore dal documento)' : 'Es. Perché crediamo alle teorie del complotto? (vuoto = lo sceglie il moderatore)';
+}
+// il documento come entra nei prompt
+function symCtxBlock(max = SYM_CTX_MAX) {
+  if (!sym.ctx) return '';
+  const t = sym.ctx.length > max ? sym.ctx.slice(0, max) + '\n[… il documento continua, qui è troncato]' : sym.ctx;
+  return `DOCUMENTO DI CONTESTO («${sym.ctxName || 'testo'}», fornito dal pubblico):\n<<<\n${t}\n>>>\n`;
 }
 
 /* ---------- aprire e chiudere ---------- */
@@ -437,7 +479,7 @@ async function symStart() {
   symCast(sym.experts);
   Object.assign(sym, { on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
-    topic: st.topic.trim(), title: '', thesis: '', question: '' });
+    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '' });
   try { sym.wake = await navigator.wakeLock?.request('screen'); } catch {}
   sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
   symView('live'); symTab('live'); symEl('symTable').dataset.k = ''; symRenderTable(); symRenderLog(); symNow(null);
@@ -455,18 +497,19 @@ async function symFrame(g) {
   const people = sym.experts.map(e => `${e.name} (${e.role})`).join('; ');
   const sys = 'Sei il moderatore di un simposio tra esperti di discipline diverse. Rispondi SOLO con un oggetto JSON valido, senza altro testo.';
   const ask = `Esperti al tavolo: ${people}.\nObiettivo: ${SYM_GOALS[sym.setup.goal]?.[1] || ''}.\n` +
-    (sym.topic ? `Tema proposto dal pubblico: «${sym.topic}».\n` : 'Il pubblico non ha scelto un tema: scegline tu uno affascinante e controverso, su cui queste discipline abbiano molto da dirsi e possano dividersi.\n') +
+    (sym.ctx ? '\n' + symCtxBlock() + '\nLa discussione deve riguardare QUESTO documento: domanda e tesi devono nascere da ciò che dice (le sue affermazioni, le sue conclusioni, i suoi punti deboli).\n' : '') +
+    (sym.topic ? `${sym.ctx ? 'Domanda del pubblico sul documento' : 'Tema proposto dal pubblico'}: «${sym.topic}».\n` : sym.ctx ? 'Il pubblico non ha fatto una domanda: scegli tu la questione più interessante e discutibile che il documento pone.\n' : 'Il pubblico non ha scelto un tema: scegline tu uno affascinante e controverso, su cui queste discipline abbiano molto da dirsi e possano dividersi.\n') +
     'Formula: "titolo" (max 8 parole), "domanda" (la domanda centrale, una frase) e "tesi": un\'affermazione netta e discutibile, in una frase, su cui ogni esperto possa dirsi da -2 (del tutto contrario) a +2 (del tutto d\'accordo). La tesi non deve essere ovvia: deve poter dividere il tavolo.\n' +
     'Formato: {"titolo": "...", "domanda": "...", "tesi": "..."}';
   let j = null;
-  try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 400)); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
+  try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 500)); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
   if (g !== sym.gen) return;
-  sym.title = String(j?.titolo || sym.topic || 'Simposio').slice(0, 90);
+  sym.title = String(j?.titolo || sym.topic || sym.ctxName || 'Simposio').slice(0, 90);
   sym.question = String(j?.domanda || sym.topic || '').slice(0, 300);
   sym.thesis = String(j?.tesi || sym.topic || 'Il tema in discussione').slice(0, 300);
-  symEl('symThesis').innerHTML = `<b>${symEsc(sym.title)}</b><span>Tesi: «${symEsc(sym.thesis)}»</span>`;
+  symEl('symThesis').innerHTML = `<b>${symEsc(sym.title)}</b>${sym.ctx ? `<small class="sym-ctxtag">📎 ${symEsc(sym.ctxName || 'documento')}</small>` : ''}<span>Tesi: «${symEsc(sym.thesis)}»</span>`;
   symEl('symMeetTitle').textContent = sym.title; symEl('symMeetTitle').title = 'Tesi: «' + sym.thesis + '»';
-  const mod = { kind: 'mod', text: `${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
+  const mod = { kind: 'mod', text: `${sym.ctx ? `Discutiamo il documento «${sym.ctxName || 'testo'}». ` : ''}${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
   sym.log.push(mod); sym.script.push(mod);
   symRenderLog();
 }
@@ -514,6 +557,8 @@ function symPrompt(e) {
     `IL TUO TEMPERAMENTO: ${e.temperText}.\n` +
     `GLI ALTRI AL TAVOLO: ${others}.\n` +
     `OBIETTIVO DEL SIMPOSIO: ${SYM_GOALS[sym.setup.goal]?.[1] || SYM_GOALS.libera[1]}.\n` +
+    (sym.ctx ? symCtxBlock() + `IL DOCUMENTO È LA BASE DELLA DISCUSSIONE: parti da ciò che dice davvero, richiama passaggi precisi (anche con brevi citazioni), distingui ciò che il documento afferma dalle tue opinioni ` +
+      `e non attribuirgli cose che non dice; leggilo con gli occhi della tua disciplina: cosa ti convince, cosa manca, cosa è sbagliato.\n` : '') +
     `COME PARLARE: come una persona vera in un dibattito dal vivo, non come un testo scritto: frasi di lunghezza diversa, intercalari («guarda», «cioè», «aspetta», «no, anzi»), autocorrezioni, ` +
     `pause con i puntini, ironia, qualche reazione di pancia. Chiama gli altri per nome di battesimo. ` +
     `Non sei un assistente: non essere accomodante per forza, non riassumere tutto, non ripetere cose già dette. Puoi allearti con qualcuno, contraddire, provocare, ` +
@@ -972,7 +1017,7 @@ async function symObserve(g, final = false) {
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const seen = sym.phen.map(p => p.titolo).join(' | ');
   const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando.';
-  const base = `PARTECIPANTI: ${people}\nTESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24, sym.log)}`;
+  const base = `PARTECIPANTI: ${people}\n${sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (estratto: ${sym.ctx.slice(0, 1200).replace(/\s+/g, ' ')}…)\n` : ''}TESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24, sym.log)}`;
   try {
     if (!final) {
       const ask = base + `\n\n${sym.summary ? `LA TUA SINTESI PRECEDENTE: ${sym.summary}\n` : ''}FENOMENI GIÀ SEGNALATI (non ripeterli): ${seen || 'nessuno'}\n\n` +
@@ -1426,6 +1471,7 @@ function symDotPlot() {
 function symMarkdown() {
   const d = new Date(), m = sym.hist[sym.hist.length - 1] || {};
   const lines = [`# Simposio: ${sym.title || 'senza titolo'}`, '', `*${d.toLocaleDateString('it-IT')} · ${sym.turn} interventi · obiettivo: ${SYM_GOALS[sym.setup.goal]?.[0]}*`, '',
+    ...(sym.ctx ? [`**Documento di contesto:** ${sym.ctxName || 'testo'} (${sym.ctx.split(/\s+/).length} parole, in fondo)`, ''] : []),
     `**Domanda:** ${sym.question || '–'}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', '## Al tavolo', '',
     ...sym.experts.map(e => `- **${e.name}**, ${e.role} — temperamento ${e.temper}; posizione iniziale ${e.pub[0]?.v ?? '–'}, finale ${symCurPub(e) ?? '–'}, in privato ${symCurPriv(e) ?? '–'}; ${e.spoke} interventi, ${e.cuts} interruzioni fatte e ${e.cutBy} subite`), '',
     '## Numeri finali', '', `- Consenso: ${symPct(m.consenso)}`, `- Polarizzazione: ${symPct(m.polar)}`, `- Conformismo (divario detto/pensato): ${symPct(m.conform)}`,
@@ -1445,6 +1491,7 @@ function symMarkdown() {
       if (l.thought) lines.push(`> pensiero privato di ${e.first}: ${l.thought}`, '');
     }
   });
+  if (sym.ctx) lines.push('## Documento di contesto', '', `*${sym.ctxName || 'testo'}*`, '', ...sym.ctx.split('\n').map(x => '> ' + x), '');
   return lines.join('\n');
 }
 async function symExport() {
