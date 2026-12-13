@@ -556,6 +556,10 @@
 <div class="fs-hint" id="fsHint">Tocca per parlare · doppio tocco per i comandi</div>
 <!-- simposio: riunione di esperti su questo dispositivo (js/symposium.js) -->
 <div class="sym" id="sym" hidden role="dialog" aria-modal="true" aria-label="Simposio di esperti">
+  <!-- il bagliore dei volti degli esperti: lo stesso del volto di Kairos (#glow) -->
+  <svg class="sym-defs" width="0" height="0" aria-hidden="true" focusable="false"><filter id="symGlow" x="-30%" y="-30%" width="160%" height="160%">
+    <feGaussianBlur id="symBlurA" stdDeviation="4" result="b1"/><feGaussianBlur id="symBlurB" in="SourceGraphic" stdDeviation="12" result="b2"/>
+    <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge></filter></svg>
   <header class="sym-top">
     <b>🏛️ Simposio</b>
     <span class="sym-status" id="symStatus" role="status"></span>

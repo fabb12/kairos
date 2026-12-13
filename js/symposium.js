@@ -394,6 +394,7 @@ function symView(which) {
   symEl('symSetup').hidden = which !== 'setup';
   symEl('symLive').hidden = which !== 'live';
   symButtons();
+  if (which === 'live') symFaceStart();
 }
 function symTab(which) {
   sym.tab = which;
@@ -482,6 +483,7 @@ function symJson(text) {
   try { return JSON.parse(raw); } catch {}
   try { return JSON.parse(raw.replace(/,\s*([}\]])/g, '$1').replace(/[“”]/g, '"')); } catch { return null; }
 }
+const symRxEsc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const symById = (id) => sym.experts.find(e => e.id === id);
 // "Elena", "Ferri", "la psicologa" → l'esperto
 function symFind(name) {
@@ -540,11 +542,44 @@ function symAsk(spec) {
   return s;
 }
 // la risposta del modello: frasi con la loro emozione, più la scheda META
-function symParse(raw) {
+// Il modello non sempre mette la scheda su una riga a parte: a volte la scrive in fondo alla stessa frase («…metodo. META {…}»),
+// in un blocco ```json, in grassetto, troncata (risposta tagliata dal limite di lunghezza) o due volte. Tutto ciò che parte
+// dalla scheda è fuori dal parlato: se restasse nel testo verrebbe letto ad alta voce, e finendo nella trascrizione che
+// ricevono gli altri esperti verrebbe imitato e ripetuto da loro.
+const SYM_META_RX = [/\bMETA\b/, /\bmeta\s*[:=]?\s*(?:```\w*\s*)?\{/i, /```\s*(?:json)?\s*\{/i, /\{\s*"(?:posizione|convinzione|daccordo_con|in_disaccordo_con|idea|pensiero|prossimo)"/i,
+  /\(?\b(?:la mia |ecco la )?scheda (?:per l'osservatore|segreta|nascosta|per l osservatore)\b/i];
+function symMetaAt(text) {
+  let at = -1;
+  for (const r of SYM_META_RX) { const m = text.match(r); if (m && (at < 0 || m.index < at)) at = m.index; }
+  return at;
+}
+// il primo oggetto JSON completo da i in poi (graffe bilanciate, stringhe comprese); null se è troncato
+function symJsonFrom(text, i) {
+  const a = text.indexOf('{', i); if (a < 0) return null;
+  let depth = 0, inStr = false, esc = false;
+  for (let k = a; k < text.length; k++) {
+    const ch = text[k];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"' || ch === '”') inStr = false; continue; }
+    if (ch === '"' || ch === '“') inStr = true;
+    else if (ch === '{') depth++;
+    else if (ch === '}' && --depth === 0) return { json: text.slice(a, k + 1), end: k + 1 };
+  }
+  return null;
+}
+function symParse(raw, who) {
   let text = String(raw || ''), meta = null;
-  const m = text.match(/(?:^|\n)\s*\**META\**\s*:?\s*(\{[\s\S]*\})\s*$/i) || text.match(/(?:^|\n)\s*(\{[\s\S]*"posizione"[\s\S]*\})\s*$/i);
-  if (m) { meta = symJson(m[1]); text = text.slice(0, m.index); }
-  text = text.replace(/\n\s*META[\s\S]*$/i, '').replace(/[*_#`>]/g, '').trim();
+  const at = symMetaAt(text);
+  if (at >= 0) {
+    const j = symJsonFrom(text, at);
+    if (j) meta = symJson(j.json);
+    const before = text.slice(0, at), after = j ? text.slice(j.end) : '';
+    // di solito la scheda è in fondo; se il modello l'ha messa all'inizio, il parlato è quello che segue
+    text = before.replace(/[\s*_`(]+$/, '').trim() || (symMetaAt(after) >= 0 ? after.slice(0, symMetaAt(after)) : after);
+  }
+  text = text.replace(/\{[^{}]*"[^"{}]+"\s*:[^{}]*\}?/g, ' ')   // resti di JSON sfuggiti
+    .replace(/[*_#`>]/g, '').trim();
+  // a volte il modello si presenta come nella trascrizione: «Elena Ferri (psicologa): …»
+  if (who) text = text.replace(new RegExp(`^\\s*(?:${symRxEsc(who.name)}|${symRxEsc(who.first)})(?:\\s*\\([^)]{0,40}\\))?\\s*:\\s*`, 'i'), '');
   const parts = []; let emo = 'sereno';
   const re = /\[emo:\s*([a-zàèéìòù]+)(?::[^\]]*)?\]/gi; let last = 0, mm;
   const pushText = (t) => { t = t.replace(/\[[^\]]{1,30}\]/g, ' ').replace(/\s+/g, ' ').trim(); if (t) parts.push({ emo, text: t }); };
@@ -567,7 +602,7 @@ function symGen(spec, gate = Promise.resolve()) {
     for (let k = 0; k < 2; k++) {
       try {
         const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), spec.phase === 'taglio' ? 300 : SYM_LEN[sym.setup.len]?.[1] || 520, g.ctrl);
-        const r = symParse(raw);
+        const r = symParse(raw, e);
         if (r.text) return r;
         lastErr = new Error('risposta vuota');
       } catch (err) { if (err?.name === 'AbortError' || g.ctrl.signal.aborted) throw err; lastErr = err; }
@@ -1008,19 +1043,105 @@ function symHuman(text) {
 }
 
 /* ---------- disegno: il tavolo ---------- */
-// il volto di ogni esperto: lo stesso stile di Kairos (occhi grandi con i riflessi, sopracciglia, bocca), nel suo colore.
+/* ---------- i volti: lo stesso disegno di Kairos, uno per esperto ----------
+   Ogni esperto ha un volto identico a quello di Kairos quando è da solo: stessa geometria e stesse forme (js/render.js:
+   eyePath, browPath, la bocca a due curve), stesso bagliore al neon, stesse espressioni (js/emotions.js: target), nel colore
+   dell'esperto. Un unico ciclo di animazione li tiene vivi tutti: battito di ciglia irregolare, respiro, sguardo che va
+   verso chi sta parlando (o vaga), bocca che si apre mentre parla, espressione che cambia con l'emozione della frase. */
+const SYM_EMO_K = { sereno: 'neutro', felice: 'felice', entusiasta: 'entusiasta', pensieroso: 'pensieroso', scettico: 'scettico', arrabbiato: 'arrabbiato', triste: 'triste', sorpreso: 'sorpreso', ironico: 'sarcastico' };
+const SYM_FK = ['eLw', 'eLh', 'eRw', 'eRh', 'lift', 'ltL', 'ltR', 'laL', 'laR', 'lb', 'shine', 'bo', 'byL', 'byR', 'bal', 'bar', 'barc', 'mW', 'mC', 'mO', 'wv', 'mAs', 'gx', 'gy', 'tilt', 'bob'];
 // k distingue le due copie (tavolo «s», riquadro della riunione «t»): le maschere delle palpebre hanno id diversi
 function symFaceSvg(e, k = 's') {
-  const c = e.color, m = `symLid${k}${e.id}`, dash = e.dash ? ' stroke-dasharray="10 7"' : '';
-  const eye = (x, side) => `<g class="eyeg ${side}"><path class="eye" d="${eyePath(x, 202, 58, 62, 0)}" fill="${c}"/>` +
-    `<circle cx="${x + 9}" cy="${176}" r="8" fill="#fff" opacity=".9"/><circle cx="${x - 12}" cy="${222}" r="4" fill="#fff" opacity=".45"/></g>`;
-  return `<svg viewBox="84 108 232 196" aria-hidden="true"><defs><mask id="${m}" maskUnits="userSpaceOnUse" x="84" y="60" width="232" height="260">` +
-    `<rect x="84" y="60" width="232" height="260" fill="#fff"/><rect class="lid l" x="104" y="40" width="94" height="112" fill="#000"/><rect class="lid r" x="202" y="40" width="94" height="112" fill="#000"/></mask></defs>` +
-    `<g mask="url(#${m})">${eye(150, 'l')}${eye(250, 'r')}</g>` +
-    `<g fill="none" stroke="${c}" stroke-linecap="round"${dash}>` +
-    `<path class="brow l" stroke-width="9" d="${browPath(150, 132, 0, 5, -1)}"/><path class="brow r" stroke-width="9" d="${browPath(250, 132, 0, 5, 1)}"/>` +
-    `<path class="smile" stroke-width="8" d="M178 276 Q200 284 222 274"/></g>` +
-    `<ellipse class="mouth" cx="200" cy="278" rx="22" ry="15" fill="${c}" fill-opacity=".28" stroke="${c}" stroke-width="7"/></svg>`;
+  const c = e.color, m = `symLid${k}${e.id}`;
+  return `<svg viewBox="85 100 230 230" aria-hidden="true" data-id="${e.id}"><defs><mask id="${m}" maskUnits="userSpaceOnUse" x="-200" y="-200" width="800" height="800">` +
+    `<rect x="-200" y="-200" width="800" height="800" fill="#fff"/><path class="lTL" fill="#000"/><path class="lTR" fill="#000"/><path class="lBL" fill="#000"/><path class="lBR" fill="#000"/></mask></defs>` +
+    `<g class="fg" filter="url(#symGlow)"><g mask="url(#${m})"><path class="eL" fill="${c}"/><path class="eR" fill="${c}"/>` +
+    `<circle class="sL" r="6" fill="#fff"/><circle class="sR" r="6" fill="#fff"/><circle class="sL2" r="3" fill="#fff"/><circle class="sR2" r="3" fill="#fff"/></g>` +
+    `<path class="bL" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/><path class="bR" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/>` +
+    `<path class="mo" stroke="${c}" fill="${c}" fill-opacity="0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
+}
+// un occhio con le palpebre, come drawEye di js/render.js
+function symEye(E, side, cx, w, h, lift, lt, la, lb, ox, oy, b, shine) {
+  const L = side < 0, X = cx + ox, Y = EYE_Y + oy;
+  h = Math.max(2, h * (1 - .25 * b));
+  A(L ? E.eL : E.eR, 'd', eyePath(X, Y, w, h, lift));
+  const top = Y - h, bot = Y + h * (1 - 2 * lift), span = Math.max(4, bot - top);
+  const cover = clamp(Math.max(lt, b), 0, 1), yc = top - 2 + cover * (span + 4);
+  const sl = Math.tan(la * Math.PI / 180) * (L ? 1 : -1), dip = Math.min(22, h * .55) * clamp(cover * 3, 0, 1);
+  A(L ? E.lTL : E.lTR, 'd', `M${n1(X - w)} ${n1(yc - sl * w)} Q${n1(X)} ${n1(yc + dip)} ${n1(X + w)} ${n1(yc + sl * w)} L${n1(X + w)} ${n1(top - 300)} L${n1(X - w)} ${n1(top - 300)}Z`);
+  const lbc = clamp(lb, 0, .9) * (1 - b), yb = bot + 2 - lbc * (span + 2);
+  A(L ? E.lBL : E.lBR, 'd', `M${n1(X - w)} ${n1(bot + 300)} L${n1(X - w)} ${n1(yb)} Q${n1(X)} ${n1(yb - lbc * h * .8)} ${n1(X + w)} ${n1(yb)} L${n1(X + w)} ${n1(bot + 300)}Z`);
+  const on = (yb - yc) / span > .38 && lift < .45 ? 1 : 0, s1 = L ? E.sL : E.sR, s2 = L ? E.sL2 : E.sR2;
+  A(s1, 'cx', n1(X + w * .16 + ox * .25)); A(s1, 'cy', n1(Math.max(top + h * .5, yc + 9))); A(s1, 'r', n1(6.5 * shine)); A(s1, 'opacity', on * .9);
+  A(s2, 'cx', n1(X - w * .14)); A(s2, 'cy', n1(Math.min(Y + h * .38, yb - 7))); A(s2, 'r', n1(3 * shine)); A(s2, 'opacity', on * (shine > 1.2 ? .8 : .45));
+}
+function symFaceTick(svg, now, dt, speaker) {
+  const e = symById(+svg.dataset.id); if (!e) return;
+  let f = svg._f;
+  if (!f) {
+    f = svg._f = { E: {}, cur: null, emoK: '', bl: { s: 0, d: 160, next: now + 300 + Math.random() * 3000 }, g: { x: 0, y: 0, tx: 0, ty: 0, next: 0 }, talk: 0, tt: 0, flap: 0, ph: Math.random() * 9 };
+    for (const k of ['eL', 'eR', 'sL', 'sR', 'sL2', 'sR2', 'lTL', 'lTR', 'lBL', 'lBR', 'bL', 'bR', 'mo', 'fg']) f.E[k] = svg.querySelector('.' + k);
+  }
+  const spot = svg.closest('.sym-pt, .sym-seat'), voicing = !!spot?.classList.contains('voicing'), thinking = !!spot?.classList.contains('thinking');
+  const emoK = thinking && !voicing ? 'pensieroso' : SYM_EMO_K[e.emo] || 'sereno';
+  if (f.emoK !== emoK) { f.emoK = emoK; f.T = target(emoK, .9); }
+  if (!f.cur) { f.cur = {}; SYM_FK.forEach(k => f.cur[k] = f.T[k]); }
+  const s60 = dt / 16.7, K = (k) => 1 - Math.pow(1 - k, s60), c = f.cur;
+  SYM_FK.forEach(k => { c[k] += (f.T[k] - c[k]) * K(.09); });
+  // la bocca: si apre a scatti irregolari mentre la sua voce si sente
+  if (voicing) { if (now - f.flap > 85) { f.tt = Math.random() < .2 ? .1 : .35 + Math.random() * .65; f.flap = now; } } else f.tt = 0;
+  f.talk += (f.tt - f.talk) * K(.5);
+  // lo sguardo: chi ascolta guarda chi parla, ogni tanto si distrae; chi parla guarda il pubblico e gli altri
+  if (now > f.g.next) {
+    if (speaker && speaker !== spot && spot && Math.random() < .78) {
+      const a = spot.getBoundingClientRect(), b = speaker.getBoundingClientRect();
+      const dx = b.left + b.width / 2 - (a.left + a.width / 2), dy = b.top + b.height / 2 - (a.top + a.height / 2), d = Math.max(1, Math.hypot(dx, dy));
+      f.g.tx = clamp(dx / d * Math.min(1, d / 160), -1, 1) * .95; f.g.ty = clamp(dy / d * Math.min(1, d / 160), -1, 1) * .7;
+    } else { f.g.tx = clamp(c.gx + (Math.random() - .5) * (voicing ? 1.4 : .9), -1, 1); f.g.ty = clamp(c.gy + (Math.random() - .5) * .6, -1, 1); }
+    f.g.next = now + (voicing ? 500 : 900) + Math.random() * 2400;
+  }
+  f.g.x += (f.g.tx - f.g.x) * K(.25); f.g.y += (f.g.ty - f.g.y) * K(.25);
+  // battito di ciglia irregolare, più frequente quando parla
+  if (now >= f.bl.next) { f.bl.s = now; f.bl.d = 150 + Math.random() * 90; f.bl.next = now + 700 + Math.min(9000, -Math.log(1 - Math.random()) * (voicing ? 1700 : 2600)); }
+  const p = (now - f.bl.s) / f.bl.d, b = p < 0 || p >= 1 ? 0 : p < .35 ? Math.sin(p / .35 * Math.PI / 2) : p < .5 ? 1 : 1 - ((p - .5) / .5) ** .8;
+  const t = now / 1000 + f.ph, breath = 1 + Math.sin(t * 1.3) * .015, ox = f.g.x * 16, oy = f.g.y * 12, E = f.E;
+  symEye(E, -1, LX, c.eLw, c.eLh * breath, c.lift, c.ltL, c.laL, c.lb, ox, oy, b, c.shine);
+  symEye(E, 1, RX, c.eRw, c.eRh * breath, c.lift, c.ltR, c.laR, c.lb, ox, oy, b, c.shine);
+  // sopracciglia
+  const emph = voicing ? f.talk * 4 : 0, by = (v) => EYE_Y + v + oy * .4 + Math.sin(t * 3) - emph;
+  A(E.bL, 'd', browPath(LX + ox * .5, by(c.byL), c.bal, c.barc, -1));
+  A(E.bR, 'd', browPath(RX + ox * .5, by(c.byR), c.bar, c.barc, 1));
+  const bo = n1(clamp(Math.max(c.bo, .4, voicing ? f.talk * .5 : 0), 0, 1)); A(E.bL, 'opacity', bo); A(E.bR, 'opacity', bo);
+  // bocca, con le due curve di Kairos
+  const talk = f.talk, mw = Math.max(16, c.mW + talk * 8), hw = mw / 2, mx = 200 + ox * .6, my = MY + oy * .5;
+  const open = Math.max(0, c.mO + talk * 24), cc = c.mC, w = c.wv * Math.sin(t * 4), as = c.mAs;
+  const yL = my + as * .3, yR = my - as, cy = my + cc * .9, lift = open * (.45 - clamp(cc / 60, 0, .3));
+  const up = `M${n1(mx - hw)} ${n1(yL)} C${n1(mx - hw / 3)} ${n1(cy - w - lift)} ${n1(mx + hw / 3)} ${n1(cy + w - lift)} ${n1(mx + hw)} ${n1(yR)}`;
+  const lo = ` C${n1(mx + hw / 3)} ${n1(cy + open * 1.3 + w)} ${n1(mx - hw / 3)} ${n1(cy + open * 1.3 - w)} ${n1(mx - hw)} ${n1(yL)}Z`;
+  A(E.mo, 'd', up + (open > 1 ? lo : ''));
+  A(E.mo, 'fill-opacity', open > 1 ? n1(clamp(open / 14, 0, 1) * .3) : 0);
+  // testa: inclinazione dell'emozione e un leggero ondeggiare
+  A(E.fg, 'transform', `rotate(${n1(c.tilt * .7 + Math.sin(t * .7) * 1.2)} 200 215) translate(0 ${n1(Math.sin(t * 1.6) * c.bob * 1.6 - (voicing ? talk * 1.5 : 0))})`);
+}
+// un solo ciclo per tutti i volti visibili (griglia o tavolo); si ferma quando il simposio non si vede
+function symFaceLoop(now) {
+  sym.raf = 0;
+  if (!sym.open || document.hidden || symEl('symLive').hidden) return;
+  const dt = Math.min(100, now - (sym.fLast || now - 16)); sym.fLast = now;
+  const meet = symMeetView(), list = document.querySelectorAll(meet ? '#symGallery svg[data-id]' : '#symTable svg[data-id]');
+  // con tanti volti si disegna un fotogramma sì e uno no (il bagliore costa)
+  sym.fOdd = !sym.fOdd;
+  if (list.length <= 4 || sym.fOdd) {
+    const sp = sym.speakingId >= 0 ? symEl((meet ? 'symTile' : 'symSeat') + sym.speakingId) : null;
+    list.forEach(svg => symFaceTick(svg, now, list.length <= 4 ? dt : dt * 2, sp));
+  }
+  sym.raf = requestAnimationFrame(symFaceLoop);
+}
+function symFaceStart() {
+  if (sym.raf || !sym.open) return;
+  // telefono lento (Kairos ha già ridotto il suo bagliore): alone più leggero anche qui
+  if (document.body.classList.contains('low-fx')) symEl('symBlurB')?.setAttribute('stdDeviation', 0);
+  sym.fLast = 0; sym.raf = requestAnimationFrame(symFaceLoop);
 }
 const symSeatPos = (n) => Array.from({ length: n }, (_, i) => { const a = -Math.PI / 2 + i * 2 * Math.PI / n; return { x: 50 + 41 * Math.cos(a), y: 50 + 37 * Math.sin(a) }; });
 function symRenderTable() {
@@ -1099,7 +1220,7 @@ const symMeetView = () => (sym.setup.view || 'meet') === 'meet';
 function symSetView(v, focusId) {
   sym.setup.view = v; symSave();
   symEl('symLive').dataset.view = v;
-  symButtons();
+  symButtons(); symFaceStart();
   if (v === 'meet') { symGalleryLayout(); return; }
   symRenderTable(); symRenderObs();
   const box = symEl('symLog');
@@ -1131,30 +1252,28 @@ function symRenderGallery() {
     t.classList.toggle('hand', !!next && next.id === e.id && e.id !== sym.speakingId);
   });
 }
-// quante colonne? quella che dà i riquadri più grandi, senza che diventino troppo stretti o troppo bassi
+// come nelle videochiamate: 2 = schermo diviso in due, 3-4 = in quattro, 5-6 = in sei, 7-9 = in nove, 10 = in dodici;
+// in verticale (telefono) righe e colonne si scambiano
+const SYM_GRID = [[1, 1], [1, 1], [2, 1], [2, 2], [2, 2], [3, 2], [3, 2], [3, 3], [3, 3], [3, 3], [4, 3]];
 function symGalleryLayout() {
   const g = symEl('symGallery'), n = sym.experts.length; if (!g || !n || !g.clientWidth) return;
-  const gap = 8, W = g.clientWidth - 16, H = g.clientHeight - 16;
-  let best = null;
-  for (let cols = 1; cols <= n; cols++) {
-    const rows = Math.ceil(n / cols);
-    let w = (W - gap * (cols - 1)) / cols, h = (H - gap * (rows - 1)) / rows;
-    if (w / h > 1.8) w = h * 1.8;
-    if (w / h < .6) h = w / .6;
-    if (!best || w * h > best.w * best.h + 1) best = { w, h, cols };
-  }
-  g.style.setProperty('--tw', Math.floor(best.w) + 'px');
-  g.style.setProperty('--th', Math.floor(best.h) + 'px');
-  g.dataset.cols = best.cols;
+  const pad = parseFloat(getComputedStyle(g).paddingLeft) || 0, gap = parseFloat(getComputedStyle(g).columnGap) || 0;
+  const W = g.clientWidth - pad * 2, H = g.clientHeight - pad * 2;
+  let [cols, rows] = SYM_GRID[Math.min(n, 10)];
+  if (H > W * 1.15) [cols, rows] = [rows, cols];
+  g.style.setProperty('--tw', Math.floor((W - gap * (cols - 1)) / cols) + 'px');
+  g.style.setProperty('--th', Math.floor((H - gap * (rows - 1)) / rows) + 'px');
+  g.dataset.cols = cols;
 }
-// doppio tocco (o doppio clic): due tocchi vicini entro 350 ms
-function symOnDoubleTap(el, fn) {
-  let last = null;
+// doppio tocco (o doppio clic): due tocchi vicini entro 350 ms; single (facoltativo) per il tocco singolo
+function symOnDoubleTap(el, fn, single) {
+  let last = null, timer = 0;
   el.addEventListener('pointerup', (ev) => {
     if (ev.button > 0 || ev.target.closest('button, a, input, select, label')) return;
     const now = performance.now();
-    if (last && now - last.t < 350 && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 40) { last = null; ev.preventDefault(); fn(ev); return; }
+    if (last && now - last.t < 350 && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 40) { last = null; clearTimeout(timer); ev.preventDefault(); fn(ev); return; }
     last = { t: now, x: ev.clientX, y: ev.clientY };
+    if (single) { clearTimeout(timer); timer = setTimeout(() => single(ev), 360); }
   });
 }
 
@@ -1364,6 +1483,7 @@ function symInit() {
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
   symEl('symViewBtn').addEventListener('click', () => symSetView(symMeetView() ? 'detail' : 'meet'));
   symOnDoubleTap(symEl('symMeet'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) symFaceStart(); });
   symOnDoubleTap(symEl('symLive').querySelector('.sym-stage'), () => symSetView('meet'));
   symOnDoubleTap(symEl('symNow'), () => symSetView('meet'));
   if ('ResizeObserver' in window) new ResizeObserver(() => { if (sym.open && symMeetView()) symGalleryLayout(); }).observe(symEl('symGallery'));

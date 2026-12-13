@@ -241,6 +241,8 @@ function lowerQuality() {
 let lastFrame = 0;
 function render(now) {
   requestAnimationFrame(render);
+  // simposio aperto: il volto di Kairos è coperto, non serve disegnarlo (i volti degli esperti hanno il loro ciclo)
+  if (document.body.classList.contains('sym-open')) { lastFrame = 0; return; }
   const t = now / 1000;
   const rawDt = (now - (lastFrame || now)) / 1000; lastFrame = now;
   const dt = clamp(rawDt, 0, .05), s60 = dt * 60;
