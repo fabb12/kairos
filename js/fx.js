@@ -40,7 +40,7 @@ const angerPath = (x, y) => `M${x - 14} ${y - 4} Q${x - 4} ${y - 4} ${x - 4} ${y
     pts = Array.from({ length: Math.round(innerWidth * innerHeight / 9000) }, () => ({ x: Math.random() * W, y: Math.random() * H, r: Math.random() * 1.6 * d + .3, p: Math.random() * 6, s: .2 + Math.random() * .5 })); };
   size(); addEventListener('resize', size);
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const draw = (now) => { requestAnimationFrame(draw); if (document.body.classList.contains('fs')) return; ctx.clearRect(0, 0, W, H); const t = now / 1000;
+  const draw = (now) => { requestAnimationFrame(draw); if (document.body.classList.contains('fs') || document.body.classList.contains('sym-open')) return; ctx.clearRect(0, 0, W, H); const t = now / 1000;
     for (const p of pts) { ctx.globalAlpha = .25 + .55 * (0.5 + 0.5 * Math.sin(t * p.s * 2 + p.p)); ctx.fillStyle = '#d8d0ff'; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, 6.283); ctx.fill();
       if (!reduce) { p.y -= p.s * .15; if (p.y < 0) p.y = H; } } };
   requestAnimationFrame(draw);
