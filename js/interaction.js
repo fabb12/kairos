@@ -68,6 +68,7 @@ const nudge = { next: 0, last: 0 };
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
 const nudgeGap = () => Math.max(1, +S.nudgeMin || 10) * 60000 * (0.75 + Math.random() * 0.5);
 function nudgeBlocked() {
+  if (symActive()) return true;
   if (dlg.on || dlg.calling || dlg.pairing) return true;
   if (busy || talking || listening || reacting || act.kind || offMode || sleepCmd) return true;
   if (document.querySelector('.drawer.open')) return true;
@@ -278,6 +279,7 @@ function toScreen(x, y) { const a = scrAngle(), c = Math.cos(a), s = Math.sin(a)
 const canReact = (now, gap = 1500) => now - mot.lastReact > gap;
 
 function onMotion(e) {
+  if (symActive()) return;   // simposio aperto: niente reazioni allo scuotere, inclinare o sollevare il telefono
   const ag = e.accelerationIncludingGravity;
   if (!ag || ag.x == null) return;
   const now = performance.now();

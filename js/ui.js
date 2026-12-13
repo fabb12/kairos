@@ -447,14 +447,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && is
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && isFs() && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
 });
-addEventListener('pointerdown', (e) => { if (isFs()) swipe = { y: e.clientY, x: e.clientX }; }, true);
+addEventListener('pointerdown', (e) => { if (symActive()) { swipe = null; return; } if (isFs()) swipe = { y: e.clientY, x: e.clientX }; }, true);
 addEventListener('pointerup', (e) => {
   if (isFs() && swipe && e.clientY - swipe.y > 120 && Math.abs(e.clientX - swipe.x) < 100) { exitFs(); swipeExit = true; setTimeout(() => swipeExit = false, 50); }
   swipe = null;
 }, true);
 // gestione tocchi a schermo intero (dopo gli handler del volto)
 document.addEventListener('pointerup', (e) => {
-  if (!isFs() || swipeExit) return;
+  if (!isFs() || swipeExit || symActive()) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   // pulsanti sopra il volto (apri l'app, ferma la sveglia, timer attivi, immagini): non sono tocchi per parlare
   if (e.target.closest?.('.launch-card,.clock-chip,.img-view,.cam-view,.cam-thumb,.drawer,.scrim,button,a,input,select,textarea')) return;
@@ -477,7 +477,7 @@ document.addEventListener('pointerup', (e) => {
 // fuori dallo schermo intero: doppio tocco (o doppio clic) sul volto o sullo sfondo → schermo intero
 let fsTap = { t: 0, x: 0, y: 0 };
 document.addEventListener('pointerup', (e) => {
-  if (isFs() || swipeExit || held) return;
+  if (isFs() || swipeExit || held || symActive()) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (pokeTap) { pokeTap = false; fsTap.t = 0; return; }
   if (e.target.closest('.top,.composer,.drawer,.scrim,.img-view,.cam-view,.cam-thumb,button,input,textarea,select,a,label,#bubble')) { fsTap.t = 0; return; }
@@ -489,7 +489,7 @@ document.addEventListener('pointerup', (e) => {
   fsTap = { t: now, x: e.clientX, y: e.clientY };
 });
 addEventListener('keydown', (e) => {
-  if (e.target.matches('input,textarea,select')) return;
+  if (e.target.matches('input,textarea,select') || symActive()) return;
   if (e.key === 'f' || e.key === 'F') { isFs() ? exitFs() : enterFs(); }
   else if (e.key === ' ' && isFs()) { e.preventDefault(); toggleListening(); }
 });
