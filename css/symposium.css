@@ -311,3 +311,6 @@
 .sym-arch-new{font-style:normal;font-size:10.5px;font-weight:600;text-transform:uppercase;padding:1px 7px;border-radius:999px;background:#0a9f7a;color:#fff;vertical-align:2px}
 .sym-arch-act{display:flex;flex-direction:column;gap:6px;justify-content:center;padding:8px 10px 8px 0}
 .sym-arch-act .sym-btn{min-width:40px;padding:0}
+.sym-archsetup{display:block;width:100%;margin-top:8px;min-height:42px;font-size:14px}
+.sym-arch-new.part{background:#e0632a}
+.sym-rc-stale{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted)}

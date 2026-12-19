@@ -116,6 +116,10 @@ async function send(text, opts = {}) {
   if (!text) return;
   // dialogo tra due Kairos: aggancio, battute del collega, "basta"
   if (!opts.internal && dlgRoute(text, opts)) return;
+  // "simposi salvati", "archivio dei simposi", "fammi vedere i simposi passati": l'archivio (symreport.js)
+  if (!opts.internal && typeof symArchShow === 'function' && (/\bsimposi\b/.test(dlgNorm(text)) || (/\bsimposio\b/.test(dlgNorm(text)) && /\b(?:archivi\w*|salvat\w*|passat\w*|precedent\w*|vecchi\w*|ultimo)\b/.test(dlgNorm(text))))) {
+    youSaid.textContent = '“' + text + '”'; input.value = ''; if (!sym.open) symOpen(); symArchShow(); return;
+  }
   // "avvia un simposio", "facciamo una tavola rotonda di esperti": si apre il simposio (symposium.js)
   if (!opts.internal && SYM_START_RX.test(dlgNorm(text)) && (/\b(?:avvia|apri|inizia|comincia|facciamo|fai|fate|organizza|crea|lancia|voglio|vorrei|modalit)/.test(dlgNorm(text)) || dlgNorm(text).split(' ').length <= 4)) {
     youSaid.textContent = '“' + text + '”'; input.value = ''; symOpen(); return;
