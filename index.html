@@ -568,7 +568,8 @@
     <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
     <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)" aria-label="Dettagli">☰ <span>Dettagli</span></button>
     <button type="button" class="sym-btn" id="symNew" hidden aria-label="Nuovo simposio">＋ <span>Nuovo</span></button>
-    <button type="button" class="sym-btn" id="symExport" hidden aria-label="Esporta">📄 <span>Esporta</span></button>
+    <button type="button" class="sym-btn sym-pdfbtn" id="symPdf" hidden title="Rapporto PDF: sintesi, punti nuovi e interessanti, valore aggiunto, statistiche dell'Osservatorio e verbale" aria-label="Scarica il rapporto PDF">⬇️ <span>Scarica PDF</span></button>
+    <button type="button" class="sym-btn" id="symExport" hidden title="Verbale in Markdown" aria-label="Esporta">📄 <span>Esporta</span></button>
     <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
   </header>
 
@@ -634,6 +635,16 @@
     </div>
     <label class="check"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
     <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
+    <label class="check"><input type="checkbox" id="symRepPdf"> Alla fine scarica il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
+    <label class="sym-field">Modello per il rapporto PDF
+      <select id="symRepModel">
+        <option value="auto">Il più capace del fornitore (consigliato)</option>
+        <option value="same">Lo stesso del simposio</option>
+        <option value="custom">Un altro: scrivo l'ID del modello…</option>
+      </select>
+      <input type="text" id="symRepCustom" placeholder="es. claude-opus-5-5, gpt-4.1, gemini-2.5-pro" maxlength="80" autocomplete="off" hidden>
+    </label>
+    <p class="hint"><span id="symRepHint"></span> Il rapporto è una sola richiesta in più; se il modello scelto non risponde si usa quello del simposio. Puoi scaricarlo quando vuoi con «⬇️ Scarica PDF».</p>
     <label class="sym-field">Voci
       <select id="symEngine"></select>
     </label>
@@ -707,6 +718,7 @@
 <script src="js/conversation.js"></script>
 <script src="js/dialog.js"></script>
 <script src="js/symposium.js"></script>
+<script src="js/symreport.js"></script>
 <script src="js/props.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

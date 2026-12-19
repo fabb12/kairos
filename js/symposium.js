@@ -451,6 +451,7 @@ function symButtons() {
   symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
+  if (typeof symRepButtons === 'function') symRepButtons();
   symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
@@ -479,7 +480,7 @@ async function symStart() {
   symCast(sym.experts);
   Object.assign(sym, { on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
-    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '' });
+    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0 });
   try { sym.wake = await navigator.wakeLock?.request('screen'); } catch {}
   sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
   symView('live'); symTab('live'); symEl('symTable').dataset.k = ''; symRenderTable(); symRenderLog(); symNow(null);
@@ -1049,28 +1050,30 @@ async function symObserve(g, final = false) {
 /* ---------- fine ---------- */
 function symStop(why = 'utente') {
   if (!sym.on) return;
-  sym.gen++; sym.on = false; sym.paused = false; sym.closing = false;
+  sym.gen++; sym.on = false; sym.paused = false; sym.closing = false; sym.t1 = Date.now();
   symAbortAll(); symHush();
   sym.players.forEach(P => { try { P.stop(.15); } catch {} });
   const r = sym.waitResume; sym.waitResume = null; r?.();
   sym.speakingId = -1;
   try { sym.wake?.release(); } catch {} sym.wake = null;
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
-  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.`);
+  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «Scarica PDF» per il rapporto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
 }
 async function symFinish() {   // fine naturale: dopo il giro finale
   const g = sym.gen;
-  sym.on = false; sym.ending = true; sym.closing = false; symButtons(); symRenderTable(); symNow(null);
+  sym.on = false; sym.ending = true; sym.closing = false; sym.t1 = Date.now(); symButtons(); symRenderTable(); symNow(null);
   symAbortAll();
   try { sym.wake?.release(); } catch {} sym.wake = null;
   dbg('simposio', 'concluso', { interventi: sym.turn });
   if (sym.turn >= 3) {
     if (!symWide()) symTab('obs'); else symRenderObs();
-    await symObserve(g, true);
+    // il rapporto dell'osservatore e la sintesi per il PDF (js/symreport.js) si scrivono insieme
+    const rep = symObserve(g, true);
+    await (typeof symRepAuto === 'function' ? symRepAuto(g, rep) : rep);
   }
   sym.ending = false;
-  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Rapporto nell'Osservatorio.`);
+  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`);
   symButtons(); symRenderObs();
 }
 
@@ -1380,6 +1383,7 @@ function symRenderObs() {
   box.innerHTML =
     (sym.summary ? `<section class="sym-card wide"><h4>📝 A che punto sono${sym.clima ? ` <small>· clima: ${symEsc(sym.clima)}</small>` : ''}</h4><p>${symEsc(sym.summary)}</p></section>` : '') +
     `<div class="sym-tiles wide">${tiles.map(t => `<div class="sym-tile" title="${symEsc(t[3])}"><small>${t[0]}</small><b>${t[1]} ${t[2]}</b></div>`).join('')}</div>` +
+    (typeof symRepCard === 'function' ? symRepCard() : '') +
     (sym.report ? `<section class="sym-card report wide"><h4>📄 Rapporto finale dell'osservatore</h4>${symMd(sym.report)}</section>` : sym.ending ? '<section class="sym-card wide"><p class="sym-muted">L\'osservatore sta scrivendo il rapporto finale…</p></section>' : '') +
     `<section class="sym-card wide"><h4>🔭 Comportamenti emergenti</h4>${sym.phen.length ? sym.phen.slice().reverse().map(p => {
       const [lab, ic] = SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente;
