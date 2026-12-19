@@ -98,6 +98,7 @@ async function symRepAsk(g) {
     'Scrivi il rapporto come JSON con ESATTAMENTE queste chiavi:\n' +
     '{"sintesi": "6-8 frasi: di cosa si è discusso, come è andata, dove si è arrivati",\n' +
     ' "esito": "una frase netta sull\'esito",\n' +
+    ' "riassunto": "il riassunto della discussione in 3-5 paragrafi separati da \\n\\n, in ordine cronologico: come si è aperta, chi ha sostenuto cosa e con quali argomenti, come hanno reagito gli altri, le svolte, come si è chiusa",\n' +
     ' "temi": [{"titolo": "max 8 parole", "sintesi": "3-5 frasi su cosa si è detto", "posizioni": [{"chi": "Nome", "tesi": "la sua posizione in una frase"}]}],\n' +
     ' "punti": [{"testo": "il punto, 1-2 frasi", "tipo": "nuovo|interessante|controverso|condiviso", "chi": ["Nome"], "turno": 12, "perche": "perché conta, 1 frase"}],\n' +
     ' "idee_nuove": [{"idea": "l\'idea, 1-2 frasi", "origine": "come è nata: chi l\'ha lanciata, chi l\'ha ripresa, quali discipline si sono incrociate", "chi": ["Nome"], "potenziale": "dove può portare, 1 frase"}],\n' +
@@ -259,7 +260,7 @@ function symPdfDoc(docTitle) {
   };
   const gap = (h) => { y -= h; };
   const h1 = (t, sub) => {
-    need(90); y -= 16;
+    need(140); y -= 16;   // il titolo non resta da solo in fondo alla pagina
     rect(M, y - 22, 4, 22, SYM_ACC);
     text(t, M + 12, y - 16, 16, 'F2', SYM_INK);
     y -= 24;
@@ -484,11 +485,32 @@ function symRepBuild(j) {
     { t: 'A ogni intervento ogni esperto si schierava: del tutto a favore, tendenzialmente a favore, in bilico, tendenzialmente contro o del tutto contro.', size: 8.4, c: SYM_MUTED, gap: 0 }], { bg: '#f5f4f9', after: 10 });
 
   // --- in breve ---
-  if (j?.sintesi) {
+  if (j?.sintesi && !j.lite) {
     D.h2('In breve', SYM_ACC);
     D.box([{ t: j.sintesi, size: 10.8, lh: 1.48, gap: j.esito ? 7 : 0 }, ...(j.esito ? [{ t: `**Esito.** ${j.esito}`, size: 10.8, c: '#2b2165', gap: 0 }] : [])], { bg: '#f1edff', bar: SYM_ACC, pad: 12, after: 12 });
   } else {
     D.box([{ t: `**Sintesi non disponibile.** Il modello non ha risposto${symRep.err ? ` (${symRep.err})` : ''}: qui trovi i numeri dell'Osservatorio, ${sym.report ? 'il rapporto dell\'osservatore ' : ''}e il verbale completo. Puoi riprovare con «Scarica PDF».`, size: 9.6, gap: 0 }], { bg: '#fff3ea', bar: '#e0632a', after: 12 });
+  }
+
+  // --- il riassunto della discussione: il racconto, dall'apertura alla chiusura ---
+  {
+    const paras = (t) => String(t || '').split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
+    const story = paras(j?.riassunto).length ? paras(j.riassunto) : j?.lite ? paras(j.sintesi) : [];
+    D.h1('Riassunto della discussione', story.length ? 'Com\'è andata, dall\'apertura alla chiusura.' : 'Il filo della discussione, intervento per intervento.');
+    if (story.length) {
+      story.forEach(t => D.para(t, { size: 10.4, after: 8 }));
+      if (j?.lite && j.esito) D.para(`**Esito.** ${j.esito}`, { size: 10.4, after: 8 });
+    } else {
+      // senza il modello: la nota dell'osservatore e il filo, con la prima frase di ogni intervento
+      if (sym.summary) D.para(`**L'osservatore:** ${sym.summary}`, { size: 10.2, after: 8 });
+      sym.log.filter(l => l.kind === 'exp' || l.kind === 'human').forEach(l => {
+        const said = symRepSaid(l).replace(/\s+/g, ' ').trim(), first = (said.match(/^.{20,260}?[.!?…](?=\s|$)/) || [said.slice(0, 220) + (said.length > 220 ? '…' : '')])[0];
+        if (l.kind === 'human') { D.bullet(`**Dal pubblico:** ${first}`, { size: 9.4, dot: SYM_MUTED }); return; }
+        const e = symById(l.id), p = symNum(l.meta?.posizione);
+        D.bullet(`**${e?.first || '?'}** (#${l.turn}${p != null ? `, ${symStance(p)}` : ''}): ${first}`, { size: 9.4, dot: e?.color });
+      });
+    }
+    D.gap(6);
   }
 
   // --- i numeri principali ---
@@ -825,6 +847,7 @@ function symRecapHtml(c = symRecapCtx()) {
     `<h4 class="sym-rc-h">📝 Riassunto della discussione</h4>` +
     (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : c.busy ? '<p class="sym-muted">Sto scrivendo il riassunto…</p>'
       : c.summary ? `<p class="sym-rc-lead">${E(c.summary)}</p><p class="sym-muted"><small>Dall'ultima lettura dell'osservatore.</small></p>` : '') +
+    (j?.riassunto ? `<details class="sym-rc-story"><summary>Il racconto completo della discussione</summary>${String(j.riassunto).split(/\n\s*\n|\n/).filter(x => x.trim()).map(x => `<p>${E(x.trim())}</p>`).join('')}</details>` : '') +
     (j?.esito ? `<p class="sym-rc-out"><b>Esito.</b> ${E(j.esito)}</p>` : '') +
     (!c.busy && (!j || j.lite) ? `<div class="sym-rc-fail"><p>${j ? 'Questo è un riassunto breve: la sintesi completa (punti nuovi, valore aggiunto…) non è riuscita' : 'Non sono riuscito a scrivere il riassunto'}${c.err ? `: ${E(c.err)}` : ''}.</p>${!c.arch && sym.turn >= 2 ? `<button type="button" class="sym-btn" data-act="refresh">🔄 Riprova ${j ? 'la sintesi completa' : 'il riassunto'}</button>` : ''}</div>` : '') +
     (arr(j?.temi).length ? `<h4>🗂️ Di cosa si è parlato</h4>${arr(j.temi).filter(t => t.titolo || t.sintesi).map(t => `<div class="sym-rc-tema"><b>${E(t.titolo || '')}</b>${t.sintesi ? `<p>${E(t.sintesi)}</p>` : ''}` +
