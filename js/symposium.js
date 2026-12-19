@@ -1164,9 +1164,10 @@ async function symFinish() {   // fine naturale: dopo il giro finale
   }
   sym.ending = false;
   try { sym.wake?.release(); } catch {} sym.wake = null;
-  if (g === sym.gen) symBgOff();
-  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`);
+  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Resoconto e rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`);
   symButtons(); symRenderObs();
+  // il resoconto (js/symreport.js): subito, letto a voce; se l'app è in secondo piano, una notifica e il resoconto al ritorno
+  if (g === sym.gen) { if (sym.turn >= 3 && typeof symRecapEnd === 'function') symRecapEnd(g); else symBgOff(); }
 }
 
 /* ---------- intervento del pubblico (scritto) ---------- */

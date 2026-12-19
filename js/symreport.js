@@ -711,19 +711,126 @@ async function symRepClick() {
 }
 // alla fine naturale del simposio: prepara il PDF insieme al rapporto dell'osservatore e lo scarica
 async function symRepAuto(g, report) {
-  if (sym.setup.pdf === false || sym.turn < 3) return report;
-  toast('📑 Preparo anche il rapporto PDF…');
+  if (sym.turn < 3) return report;
+  symStatus('📋 Preparo il resoconto del simposio…');
   const blob = await symRepMake(g, report);
-  if (!blob || g !== sym.gen) return;
+  if (!blob || g !== sym.gen || sym.setup.pdf === false) return;
   try { const r = await symRepDownload(blob, symRep.name, false); if (r) toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); }
   catch { toast('📑 Rapporto PDF pronto: tocca «Scarica PDF».'); }
 }
+/* ---------- il resoconto a fine simposio ----------
+   Quando il simposio finisce Kairos apre il pannello «Resoconto» (sintesi, esito, punti nuovi e interessanti, idee
+   nate dal confronto, valore aggiunto, domande aperte, numeri principali) e lo legge ad alta voce con la sua voce.
+   Se l'app era in secondo piano o a schermo spento: una notifica («Simposio concluso») e il resoconto parte quando
+   torni. Si riapre con «📋 Resoconto»; si può fermare la lettura o rileggerlo. */
+const symRecap = { pending: false, speaking: false };
+const symRecapTxt = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
+const symRecapVote = (v) => String(Math.round(+v * 10) / 10).replace('.', ',');
+// il testo da leggere: breve, nell'ordine in cui una persona lo racconterebbe
+function symRecapSpeech(j = symRep.j) {
+  const st = symRepStats(), out = [`Il simposio «${sym.title || 'senza titolo'}» è concluso, dopo ${sym.turn} interventi.`];
+  if (j?.sintesi) out.push(symRecapTxt(j.sintesi));
+  if (j?.esito) out.push('Esito: ' + symRecapTxt(j.esito));
+  const ord = { nuovo: 0, interessante: 1 };
+  const best = (Array.isArray(j?.punti) ? j.punti : []).filter(p => p?.testo && p.tipo in ord).sort((a, b) => ord[a.tipo] - ord[b.tipo]).slice(0, 3);
+  if (best.length) out.push((best.some(p => p.tipo === 'nuovo') ? 'Le novità emerse: ' : 'I punti più interessanti: ') + best.map(p => symRecapTxt(p.testo).replace(/[.;:]+$/, '')).join('; ') + '.');
+  const idee = (Array.isArray(j?.idee_nuove) ? j.idee_nuove : []).filter(i => i?.idea);
+  if (idee.length) out.push(`${idee.length === 1 ? 'È nata un\'idea nuova' : `Sono nate ${idee.length} idee nuove`}: ${idee.slice(0, 2).map(i => symRecapTxt(i.idea).replace(/[.;:]+$/, '')).join('; ')}.`);
+  const va = j?.valore_aggiunto;
+  if (va?.voto) out.push(`Il valore aggiunto del confronto: ${symRecapVote(va.voto)} su 10. ${symRecapTxt(va.motivazione_voto || '')}`);
+  if (!j) {   // senza la sintesi del modello: i numeri dell'Osservatorio e il rapporto dell'osservatore
+    out.push(`Il consenso finale è del ${symPct(st.consenso)}, la polarizzazione del ${symPct(st.polar)}; ${st.ideas} idee nuove e ${st.cambi} cambi d'idea.`);
+    if (sym.report) out.push(symRecapTxt(mdPlain(sym.report.split('\n').filter(l => l.trim() && !/^#/.test(l.trim())).slice(0, 3).join(' '))));
+  }
+  const dom = (Array.isArray(j?.domande_aperte) ? j.domande_aperte : []).filter(Boolean);
+  if (dom.length) out.push('Resta aperta una domanda: ' + symRecapTxt(dom[0]));
+  out.push(sym.setup.pdf !== false && symRep.blob ? 'Trovi tutto nel rapporto PDF.' : 'Trovi tutto qui nel resoconto.');
+  return out.filter(Boolean).join(' ').replace(/\s+([.,;:])/g, '$1');
+}
+function symRecapHtml(j = symRep.j) {
+  const st = symRepStats(), E = symEsc, arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [];
+  const who = (l) => arr(Array.isArray(l) ? l : [l]).map(n => symFind(n)?.first || n).join(', ');
+  const ord = { nuovo: 0, interessante: 1, controverso: 2, condiviso: 3 };
+  const punti = arr(j?.punti).filter(p => p.testo).sort((a, b) => (ord[a.tipo] ?? 4) - (ord[b.tipo] ?? 4));
+  const tiles = [['Consenso', symPct(st.consenso)], ['Polarizzazione', symPct(st.polar)], ['Idee nuove', st.ideas], ['Cambi d\'idea', st.cambi], ['Interruzioni', st.tagli], ['Minuti', st.mins ?? '–']];
+  const va = j?.valore_aggiunto;
+  return `<h3>📋 Resoconto <small>${E(sym.title || 'Simposio')} · ${sym.turn} interventi${st.mins ? ` · ${st.mins} min` : ''}</small></h3>` +
+    (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : `<p class="sym-muted">${symRep.busy ? 'Sto scrivendo il resoconto…' : `La sintesi del modello non è disponibile${symRep.err ? ` (${E(symRep.err)})` : ''}: ecco i numeri e il rapporto dell'osservatore.`}</p>`) +
+    (j?.esito ? `<p class="sym-rc-out"><b>Esito.</b> ${E(j.esito)}</p>` : '') +
+    `<div class="sym-rc-tiles">${tiles.map(t => `<div><small>${t[0]}</small><b>${E(t[1])}</b></div>`).join('')}</div>` +
+    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · #${E(p.turno)}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
+    (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
+    (va ? `<h4>➕ Valore aggiunto${va.voto ? ` <span class="sym-rc-vote">${E(symRecapVote(va.voto))}/10</span>` : ''}</h4>${va.giudizio ? `<p>${E(va.giudizio)}</p>` : ''}` +
+      (va.prima || va.dopo ? `<div class="sym-rc-pd"><div><small>All'inizio</small><p>${E(va.prima || '–')}</p></div><div><small>Alla fine</small><p>${E(va.dopo || '–')}</p></div></div>` : '') : '') +
+    (!j && sym.report ? `<h4>Rapporto dell'osservatore</h4>${symMd(sym.report)}` : '') +
+    (arr(j?.domande_aperte).length ? `<h4>❓ Domande aperte</h4><ul>${arr(j.domande_aperte).map(d => `<li>${E(d)}</li>`).join('')}</ul>` : '');
+}
+function symRecapRender() {
+  const box = symEl('symRecap'); if (!box) return;
+  symEl('symRecapBody').innerHTML = symRecapHtml();
+  const sp = symEl('symRecapSpeak');
+  sp.innerHTML = symRecap.speaking ? '⏹ <span>Ferma la lettura</span>' : '🔊 <span>Leggi ad alta voce</span>';
+  sp.disabled = !!symRep.busy;
+  symEl('symRecapPdf').disabled = !!symRep.busy;
+}
+function symRecapShow(speak = false) {
+  const box = symEl('symRecap'); if (!box) return;
+  box.hidden = false; symRecapRender(); symEl('symRecapBody').scrollTop = 0;
+  symRepButtons();
+  if (speak && sym.setup.voice !== false && !document.hidden) symRecapSpeak();
+}
+function symRecapHide() { symRecapStop(); const box = symEl('symRecap'); if (box) box.hidden = true; symRepButtons(); }
+async function symRecapSpeak() {
+  if (symRecap.speaking) return symRecapStop();
+  symRecap.speaking = true; symRecapRender();
+  try { await speakSegments([{ emo: 'sereno', i: .6, text: symRecapSpeech() }], { raw: true, bubble: false }); } catch {}
+  symRecap.speaking = false; symRecapRender();
+}
+function symRecapStop() { if (!symRecap.speaking) return; symRecap.speaking = false; try { stopSpeech(); } catch {} symRecapRender(); }
+// a fine simposio: subito se l'app è davanti, altrimenti notifica e resoconto al ritorno
+function symRecapEnd(g) {
+  if (g !== sym.gen) return;
+  if (!document.hidden) { symBgOff(); symRecapShow(true); return; }
+  symRecap.pending = true;
+  const title = 'Simposio concluso', text = `«${sym.title || 'Simposio'}»: torna in Kairos per il resoconto`;
+  // il lavoro in secondo piano è finito: si spegne il suono di mantenimento; nell'app Android resta la notifica «Simposio concluso»
+  try { symBg.osc?.stop(); symBg.osc?.disconnect(); symBg.gain?.disconnect(); } catch {}
+  symBg.osc = symBg.gain = null;
+  if (window.KairosBg) { try { window.KairosBg.done(title, text); } catch {} } else symBgOff();
+  try {
+    if (window.Notification && Notification.permission === 'granted')
+      navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body: text, tag: 'kairos-sym', renotify: true, icon: 'icons/icon-192.png' })).catch(() => { try { new Notification(title, { body: text }); } catch {} });
+  } catch {}
+  dbg('simposio', 'concluso in secondo piano: resoconto al ritorno');
+}
+function symRecapReturn() {
+  if (document.hidden || !symRecap.pending) return;
+  symRecap.pending = false;
+  symBgOff();
+  if (!sym.open) symOpen();
+  symRecapShow(true);
+}
+// pulsante «📋 Resoconto»: dopo un simposio fermato a metà la sintesi si prepara ora
+async function symRecapClick() {
+  if (sym.on) { toast('Il resoconto arriva alla fine del simposio: tocca «Concludi» o «Ferma».'); return; }
+  if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un resoconto.'); return; }
+  symRecapShow(false);
+  if (!(symRep.blob && symRep.key === symRepKey())) {
+    const g = sym.gen, rep = !sym.report && sym.turn >= 3 && !sym.ending ? symObserve(g, true) : null;
+    const pr = symRepMake(g, rep); symRecapRender();
+    await pr;
+  }
+  symRecapRender();
+}
+
 function symRepButtons(busy = !!symRep.busy) {
   const b = symEl('symPdf'); if (!b) return;
   b.hidden = sym.on || sym.turn < 2;
   b.disabled = busy;
   b.innerHTML = busy ? '⏳ <span>Preparo il PDF…</span>' : '⬇️ <span>Scarica PDF</span>';
   b.classList.toggle('ready', !!symRep.blob && symRep.key === symRepKey());
+  const rb = symEl('symRecapBtn'); if (rb) rb.hidden = sym.on || sym.turn < 2;
+  if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender();
   const card = document.querySelector('#symObs .sym-pdfcard');
   if (card) card.outerHTML = symRepCard();
 }
@@ -738,6 +845,12 @@ function symRepCard() {
 }
 function symRepInit() {
   symEl('symPdf')?.addEventListener('click', symRepClick);
+  symEl('symRecapBtn')?.addEventListener('click', symRecapClick);
+  symEl('symRecapClose')?.addEventListener('click', symRecapHide);
+  symEl('symRecapSpeak')?.addEventListener('click', symRecapSpeak);
+  symEl('symRecapPdf')?.addEventListener('click', symRepClick);
+  document.addEventListener('visibilitychange', symRecapReturn);
+  addEventListener('focus', symRecapReturn);
   symEl('symObs')?.addEventListener('click', (e) => { if (e.target.closest('[data-pdf]')) symRepClick(); });
   const sel = symEl('symRepModel'), inp = symEl('symRepCustom'), pdf = symEl('symRepPdf');
   if (!sel) return;
@@ -748,7 +861,11 @@ function symRepInit() {
   sel.addEventListener('change', () => { inp.hidden = sel.value !== 'custom'; sym.setup.repModel = sel.value === 'custom' ? inp.value.trim() || 'auto' : sel.value; symSave(); hint(); if (sel.value === 'custom') inp.focus(); });
   inp.addEventListener('change', () => { sym.setup.repModel = inp.value.trim() || 'auto'; symSave(); });
   pdf.addEventListener('change', () => { sym.setup.pdf = pdf.checked; symSave(); });
-  symEl('symGo')?.addEventListener('click', () => { symRep.blob = null; symRep.j = null; symRep.model = ''; });
+  symEl('symGo')?.addEventListener('click', () => {
+    symRep.blob = null; symRep.j = null; symRep.model = ''; symRecap.pending = false; symRecapHide();
+    // per avvisarti quando il simposio finisce mentre l'app è in secondo piano (nel browser; l'app Android ha la sua notifica)
+    try { if (!window.KAIROS_APP && window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch {}
+  });
   hint();
 }
 symRepInit();

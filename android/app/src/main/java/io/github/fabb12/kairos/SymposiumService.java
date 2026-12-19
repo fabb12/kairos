@@ -90,6 +90,38 @@ public class SymposiumService extends Service {
         try { nm.notify(NOTIF_ID, running.build(title, text)); } catch (Exception ignored) {}
     }
 
+    // a simposio finito con l'app in secondo piano: il servizio si ferma (il processore può riposare) e resta
+    // una notifica normale «Simposio concluso» che, toccata, riapre Kairos sul resoconto
+    static final String CHANNEL_DONE = "kairos-done";
+    static final int NOTIF_DONE = 7302;
+
+    static void done(Context c, String title, String text) {
+        stop(c);
+        NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL_DONE) == null) {
+            NotificationChannel ch = new NotificationChannel(CHANNEL_DONE, "Simposio concluso", NotificationManager.IMPORTANCE_DEFAULT);
+            ch.setDescription("Avvisa quando il simposio finisce con l'app in secondo piano: toccala per il resoconto");
+            nm.createNotificationChannel(ch);
+        }
+        int pf = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0;
+        PendingIntent open = PendingIntent.getActivity(c, 1,
+                new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_REORDER_TO_FRONT), pf);
+        Notification.Builder b = Build.VERSION.SDK_INT >= 26 ? new Notification.Builder(c, CHANNEL_DONE) : new Notification.Builder(c);
+        b.setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new Notification.BigTextStyle().bigText(text))
+                .setContentIntent(open)
+                .setAutoCancel(true);
+        try { nm.notify(NOTIF_DONE, b.build()); } catch (Exception e) { android.util.Log.w("Kairos", "notifica non mostrata", e); }
+    }
+
+    static void clearDone(Context c) {
+        NotificationManager nm = (NotificationManager) c.getSystemService(NOTIFICATION_SERVICE);
+        if (nm != null) try { nm.cancel(NOTIF_DONE); } catch (Exception ignored) {}
+    }
+
     private static SymposiumService running;
 
     @Override

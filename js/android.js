@@ -132,7 +132,9 @@
     window.KairosBg = {
       start(title, text) { try { A.bgStart(String(title || 'Kairos'), String(text || '')); } catch (e) { console.error('[android] bgStart', e); } },
       update(title, text) { try { A.bgUpdate(String(title || 'Kairos'), String(text || '')); } catch {} },
-      stop() { try { A.bgStop(); } catch {} }
+      stop() { try { A.bgStop(); } catch {} },
+      // a lavoro finito: si ferma il servizio e resta una notifica normale (APK vecchie: si aggiorna quella in corso)
+      done(title, text) { try { typeof A.bgDone === 'function' ? A.bgDone(String(title), String(text)) : A.bgUpdate(String(title), String(text)); } catch {} }
     };
   }
 
