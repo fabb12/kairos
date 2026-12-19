@@ -451,6 +451,9 @@ public class KairosBridge {
     public void bgStop() { act.setBackground(false, null, null); }
 
     @JavascriptInterface
+    public void bgDone(String title, String text) { act.doneBackground(title, text); }
+
+    @JavascriptInterface
     public void openSettings() { ui.post(act::openAppSettings); }
 
     @JavascriptInterface

@@ -331,11 +331,20 @@ public class MainActivity extends Activity {
                 }
                 if (!bgKeep) SymposiumService.start(this, title, text); else SymposiumService.update(this, title, text);
                 bgKeep = true;
-            } else if (bgKeep) {
-                bgKeep = false;
-                SymposiumService.stop(this);
+            } else {
+                SymposiumService.clearDone(this);
+                if (bgKeep) { bgKeep = false; SymposiumService.stop(this); }
             }
             if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !on);
+        });
+    }
+
+    // fine del lavoro in secondo piano: si ferma il servizio e resta l'avviso «Simposio concluso»
+    void doneBackground(String title, String text) {
+        runOnUiThread(() -> {
+            bgKeep = false;
+            SymposiumService.done(this, title, text);
+            if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
         });
     }
 

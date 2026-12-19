@@ -29,7 +29,7 @@ caricati da `index.html` con normali `<script>`, **in quest'ordine**:
 | 21 | `conversation.js` | Nome dell'utente, "cancella la memoria", il turno di conversazione (`send`) |
 | 22 | `dialog.js` | Dialogo e riunione tra Kairos (aggancio, scelta del tema, mosse di conversazione, turni e interruzioni con il fischio, canale in rete tramite il server delle chiavi) |
 | 23 | `symposium.js` | Simposio di esperti su un solo dispositivo: scelta degli esperti, turni, voci, interruzioni e voci sovrapposte, voci per genere, Osservatorio dei comportamenti emergenti, esportazione, funzionamento in secondo piano (in silenzio, timer in un Worker, nuovi tentativi automatici) |
-| 24 | `symreport.js` | Rapporto PDF del simposio: sintesi con il modello più capace (punti nuovi e interessanti, valore aggiunto), statistiche e grafici dell'Osservatorio, verbale, scaricamento |
+| 24 | `symreport.js` | Resoconto a fine simposio (pannello letto a voce, notifica se l'app è in secondo piano) e rapporto PDF: sintesi con il modello più capace (punti nuovi e interessanti, valore aggiunto), statistiche e grafici dell'Osservatorio, verbale, scaricamento |
 | 25 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
 | 26 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
 | 27 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
