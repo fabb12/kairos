@@ -3,7 +3,7 @@
    La WebView di Android non ha la Web Speech API: qui SpeechRecognition e speechSynthesis vengono
    ricostruiti sopra il riconoscimento vocale e la voce di Android (vedi android/…/KairosBridge.java),
    con le stesse interfacce del browser, così il resto di Kairos (mic.js, voice.js) non cambia.
-   In più: schermo sempre acceso (wakeLock) e salvataggio dei file nella cartella Download. */
+   In più: schermo sempre acceso (wakeLock), salvataggio dei file nella cartella Download e lavoro in secondo piano (KairosBg). */
 'use strict';
 (() => {
   const A = window.KairosAndroid;
@@ -124,6 +124,16 @@
       }
     };
     try { Object.defineProperty(navigator, 'wakeLock', { value: wakeLock, configurable: true }); } catch {}
+  }
+
+  /* ---------- lavoro in secondo piano (simposio, in silenzio): l'app non mette in pausa la pagina e un servizio in primo
+     piano, con la sua notifica, tiene acceso il processore anche a schermo spento. Solo dalle APK che lo sanno fare. ---------- */
+  if (typeof A.bgStart === 'function') {
+    window.KairosBg = {
+      start(title, text) { try { A.bgStart(String(title || 'Kairos'), String(text || '')); } catch (e) { console.error('[android] bgStart', e); } },
+      update(title, text) { try { A.bgUpdate(String(title || 'Kairos'), String(text || '')); } catch {} },
+      stop() { try { A.bgStop(); } catch {} }
+    };
   }
 
   /* ---------- file creati da Kairos: li salva il telefono in Download/Kairos ----------
