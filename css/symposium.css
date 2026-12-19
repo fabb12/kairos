@@ -322,3 +322,8 @@
 .sym-camp.pro small{color:#3fc79b}.sym-camp.con small{color:#f07a6a}.sym-camp.mid small{color:#c9b86a}
 .sym-camp p{margin:0;display:flex;flex-wrap:wrap;gap:4px}
 .sym-camp p span{font-size:12.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--c,var(--line));background:color-mix(in srgb,var(--c,#888) 18%,transparent)}
+.sym-recap-body h4.sym-rc-h{margin-top:4px}
+.sym-rc-tema{margin:0 0 10px;padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.sym-rc-tema>p{margin:4px 0 6px}
+.sym-rc-pos{font-size:13px;margin:2px 0!important;color:var(--ink);opacity:.9}
+.sym-rc-pos i{font-style:normal;font-weight:600;margin-right:4px}
