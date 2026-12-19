@@ -314,3 +314,11 @@
 .sym-archsetup{display:block;width:100%;margin-top:8px;min-height:42px;font-size:14px}
 .sym-arch-new.part{background:#e0632a}
 .sym-rc-stale{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--muted)}
+.sym-rc-fail{padding:10px 12px;border-radius:12px;border:1px solid color-mix(in srgb,#e0632a 50%,var(--line));background:rgba(224,99,42,.08);margin:0 0 10px}
+.sym-rc-fail p{margin:0 0 8px}
+.sym-camps{display:flex;flex-direction:column;gap:6px;margin:0 0 10px}
+.sym-camp{display:flex;gap:8px;align-items:baseline}
+.sym-camp small{flex:none;width:72px;font-size:12px;color:var(--muted)}
+.sym-camp.pro small{color:#3fc79b}.sym-camp.con small{color:#f07a6a}.sym-camp.mid small{color:#c9b86a}
+.sym-camp p{margin:0;display:flex;flex-wrap:wrap;gap:4px}
+.sym-camp p span{font-size:12.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--c,var(--line));background:color-mix(in srgb,var(--c,#888) 18%,transparent)}

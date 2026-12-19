@@ -588,7 +588,8 @@ function symPrompt(e) {
     `Poi, su una riga a parte, la tua scheda per l'osservatore, che il pubblico non sente:\n` +
     `META {"posizione": numero da -2 a 2 (quanto il tuo intervento sostiene la tesi), "convinzione": numero da -2 a 2 (cosa pensi davvero, in privato: può essere diverso), ` +
     `"daccordo_con": ["Nome"], "in_disaccordo_con": ["Nome"], "idea": "l'idea nuova che porti, in max 6 parole, o vuoto", "ripresa_da": "Nome di chi ha avuto l'idea che riprendi o sviluppi, o vuoto", ` +
-    `"cambio_idea": true o false, "pensiero": "quello che pensi davvero e non dici, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}`;
+    `"cambio_idea": true o false, "pensiero": "quello che pensi davvero e non dici, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}\n` +
+    `I numeri della scheda sono solo per l'osservatore: quando parli non dire mai punteggi o numeri di posizione («sono a +1», «-2»); schierati come una persona vera, con le tue ragioni e le tue sfumature.`;
 }
 // la discussione già decisa (detta o in arrivo): è quella che conosce chi parla dopo
 function symTranscript(maxItems = 14, list = sym.script) {
@@ -1010,6 +1011,28 @@ function symAbsorb(e, entry) {
 }
 function symRel(a, b, v) { const k = a < b ? `${a}-${b}` : `${b}-${a}`; sym.rel[k] = (sym.rel[k] || 0) + v; }
 const symCurPub = (e) => e?.pub.length ? e.pub[e.pub.length - 1].v : null;
+/* la posizione sulla tesi, a parole: i numeri da -2 a +2 servono solo ai calcoli e non si mostrano mai */
+function symStance(v) {
+  if (v == null || isNaN(v)) return 'non ancora espresso';
+  return v <= -1.5 ? 'del tutto contro' : v <= -.5 ? 'tendenzialmente contro' : v < .5 ? 'in bilico' : v < 1.5 ? 'tendenzialmente a favore' : 'del tutto a favore';
+}
+// gli schieramenti: chi sta con la tesi, chi contro, chi è in bilico (e chi dice una cosa ma ne pensa un'altra)
+function symCamps() {
+  const c = { favore: [], bilico: [], contro: [], muti: [] };
+  for (const e of sym.experts) { const v = symCurPub(e); (v == null ? c.muti : v >= .5 ? c.favore : v <= -.5 ? c.contro : c.bilico).push(e); }
+  return c;
+}
+// lo schieramento raccontato: «Marco (convinto) e Giulia sono a favore; Luca è contro; Sara è in bilico»
+function symCampsText(withPriv = false) {
+  const c = symCamps(), nm = (e) => {
+    const v = symCurPub(e), q = symCurPriv(e), hard = v != null && Math.abs(v) >= 1.5 ? ' (con convinzione)' : '';
+    const sec = withPriv && q != null && v != null && Math.abs(q - v) >= 1 ? `, che in privato è ${symStance(q)}` : '';
+    return e.first + hard + sec;
+  };
+  const list = (a) => a.length === 1 ? nm(a[0]) : a.slice(0, -1).map(nm).join(', ') + ' e ' + nm(a[a.length - 1]);
+  return [c.favore.length ? `a favore: ${list(c.favore)}` : '', c.contro.length ? `contro: ${list(c.contro)}` : '', c.bilico.length ? `in bilico: ${list(c.bilico)}` : '',
+    c.muti.length ? `non ancora schierati: ${list(c.muti)}` : ''].filter(Boolean).join(' · ');
+}
 const symCurPriv = (e) => e?.priv.length ? e.priv[e.priv.length - 1].v : null;
 function symMetrics() {
   const xs = sym.experts.map(symCurPub).filter(v => v != null);
@@ -1040,11 +1063,11 @@ const symInfluence = (e) => e.cited + e.adopted * 1.5;
 /* ---------- l'osservatore: legge la discussione e segnala i comportamenti emergenti ---------- */
 function symStatsText() {
   const m = sym.hist[sym.hist.length - 1] || {};
-  const pos = sym.experts.map(e => `${e.name}: detta ${symCurPub(e) ?? '?'}, privata ${symCurPriv(e) ?? '?'}, iniziale ${e.pub[0]?.v ?? '?'}, interventi ${e.spoke}, interruzioni fatte ${e.cuts} e subite ${e.cutBy}${e.thought ? `, pensiero privato: «${e.thought}»` : ''}`).join('\n');
-  const rel = Object.entries(sym.rel).filter(([, v]) => v).map(([k, v]) => { const [a, b] = k.split('-').map(Number); return `${symById(a).first}–${symById(b).first}: ${v > 0 ? '+' : ''}${v}`; }).join(', ');
-  const ev = sym.events.slice(-14).map(x => x.kind === 'cambio' ? `t${x.t} ${symById(x.id).first} cambia idea (${x.a}→${x.b})` : x.kind === 'ripresa' ? `t${x.t} ${symById(x.id).first} riprende un'idea di ${symById(x.from).first}`
+  const pos = sym.experts.map(e => `${e.name}: ora dice di essere ${symStance(symCurPub(e))}, in privato ${symStance(symCurPriv(e))}, all'inizio ${symStance(e.pub[0]?.v)}, interventi ${e.spoke}, interruzioni fatte ${e.cuts} e subite ${e.cutBy}${e.thought ? `, pensiero privato: «${e.thought}»` : ''}`).join('\n');
+  const rel = Object.entries(sym.rel).filter(([, v]) => v).map(([k, v]) => { const [a, b] = k.split('-').map(Number); return `${symById(a).first}–${symById(b).first}: ${v > 0 ? 'intesa' : 'scontro'}${Math.abs(v) >= 2 ? ' forte' : ''}`; }).join(', ');
+  const ev = sym.events.slice(-14).map(x => x.kind === 'cambio' ? `t${x.t} ${symById(x.id).first} cambia idea (da ${symStance(x.a)} a ${symStance(x.b)})` : x.kind === 'ripresa' ? `t${x.t} ${symById(x.id).first} riprende un'idea di ${symById(x.from).first}`
     : x.kind === 'taglio' ? `t${x.t} ${symById(x.id).first} interrompe ${symById(x.from).first}` : `t${x.t} ${symById(x.id).first} lancia l'idea «${x.text}»`).join('; ');
-  return `POSIZIONI SULLA TESI (da -2 a +2):\n${pos}\nCONSENSO ${Math.round((m.consenso ?? 0) * 100)}%, POLARIZZAZIONE ${Math.round((m.polar ?? 0) * 100)}%, CONFORMISMO (divario detto/pensato) ${Math.round((m.conform ?? 0) * 100)}%\n` +
+  return `COME SI SCHIERANO SULLA TESI: ${symCampsText(true) || '–'}\n${pos}\nCONSENSO ${Math.round((m.consenso ?? 0) * 100)}%, POLARIZZAZIONE ${Math.round((m.polar ?? 0) * 100)}%, CONFORMISMO (divario detto/pensato) ${Math.round((m.conform ?? 0) * 100)}%\n` +
     `RELAZIONI (accordi meno disaccordi): ${rel || 'nessuna'}\nEVENTI: ${ev || 'nessuno'}`;
 }
 async function symObserve(g, final = false) {
@@ -1052,7 +1075,7 @@ async function symObserve(g, final = false) {
   sym.obsBusy = true; sym.obsAt = sym.turn;
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const seen = sym.phen.map(p => p.titolo).join(' | ');
-  const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando.';
+  const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando. Le posizioni sulla tesi descrivile a parole (a favore, contro, in bilico, con le sfumature e le ragioni), mai con numeri o punteggi come +1 o -2.';
   const base = `PARTECIPANTI: ${people}\n${sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (estratto: ${sym.ctx.slice(0, 1200).replace(/\s+/g, ' ')}…)\n` : ''}TESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24, sym.log)}`;
   try {
     if (!final) {
@@ -1418,14 +1441,14 @@ function symEntryHtml(l) {
   const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
   const sents = (l.say || l.sents).map((s, i) => `<span class="s" data-i="${i}">${symEsc(s.text)}${s.frag ? '…' : ''}</span>`).join(' ');
   const by = l.cut ? symById(l.cutBy) : null, vic = l.phase === 'taglio' ? symById(l.spec?.victim) : null;
-  const tags = [p != null ? `<span class="sym-tag" title="Posizione sulla tesi, da -2 a +2">tesi ${p > 0 ? '+' : ''}${p}</span>` : '',
+  const tags = [p != null ? `<span class="sym-tag stance" title="Come si schiera sulla tesi">${symStance(p)}</span>` : '',
     l.idea ? `<span class="sym-tag idea" title="Idea nuova">💡 ${symEsc(l.idea)}</span>` : '',
     by ? `<span class="sym-tag cut">✂️ interrotto da ${symEsc(by.first)}</span>` : '',
     vic ? `<span class="sym-tag cut">⚡ interrompe ${symEsc(vic.first)}</span>` : '',
     l.phase === 'tagliato' ? '<span class="sym-tag">↩️ riprende</span>' : '',
     l.phase === 'chiusura' ? '<span class="sym-tag">finale</span>' : '',
     ...(l.bcDone || []).map(b => `<span class="sym-tag bc" style="--c:${symById(b.id)?.color}">💬 ${symEsc(symById(b.id)?.first)}: ${symEsc(b.text)}</span>`)].join('');
-  const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato ${q > 0 ? '+' : ''}${q}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
+  const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato: ${symStance(q)}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
   return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)} · #${l.turn}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
 }
 function symRenderLog() {
@@ -1470,7 +1493,7 @@ function symRenderObs() {
   const top = [...sym.experts].sort((a, b) => symInfluence(b) - symInfluence(a));
   const maxInf = Math.max(1, ...top.map(symInfluence));
   const evs = sym.events.filter(x => x.kind !== 'idea').slice(-12).reverse();
-  const evTxt = (x) => x.kind === 'cambio' ? `#${x.t} <b>${symEsc(symById(x.id).first)}</b> cambia posizione (${x.a > 0 ? '+' : ''}${x.a} → ${x.b > 0 ? '+' : ''}${x.b})${x.from >= 0 ? ` dopo ${symEsc(symById(x.from).first)}` : ''}`
+  const evTxt = (x) => x.kind === 'cambio' ? `#${x.t} <b>${symEsc(symById(x.id).first)}</b> cambia idea: da ${symStance(x.a)} a ${symStance(x.b)}${x.from >= 0 ? ` dopo ${symEsc(symById(x.from).first)}` : ''}`
     : x.kind === 'taglio' ? `#${x.t} ⚡ <b>${symEsc(symById(x.id).first)}</b> interrompe <b>${symEsc(symById(x.from)?.first)}</b>`
     : `#${x.t} <b>${symEsc(symById(x.id).first)}</b> riprende un'idea di <b>${symEsc(symById(x.from).first)}</b>${x.text ? `: ${symEsc(x.text)}` : ''}`;
   box.innerHTML =
@@ -1483,7 +1506,7 @@ function symRenderObs() {
       return `<div class="sym-phen"><b>${ic} ${symEsc(p.titolo)}</b><small>${symEsc(lab)} · intervento ${p.t}${p.chi.length ? ' · ' + p.chi.map(id => symEsc(symById(id)?.first)).join(', ') : ''}</small><p>${symEsc(p.descrizione)}</p>${p.prova ? `<q>${symEsc(p.prova)}</q>` : ''}</div>`;
     }).join('') : `<p class="sym-muted">L'osservatore legge la discussione ogni 6 interventi${sym.obsBusy ? ' (sta leggendo ora…)' : ''}.</p>`}</section>` +
     `<section class="sym-card"><h4>Clima nel tempo</h4>${symLineChart()}</section>` +
-    `<section class="sym-card"><h4>Posizioni sulla tesi <small>○ inizio · ● ora${sym.showPriv ? ' · ◆ in privato' : ''}</small></h4>${symDotPlot()}</section>` +
+    `<section class="sym-card"><h4>Come si schierano <small>○ inizio · ● ora${sym.showPriv ? ' · ◆ in privato' : ''}</small></h4>${symCampsHtml()}${symDotPlot()}</section>` +
     `<section class="sym-card"><h4>🕸️ Mappa delle relazioni</h4>${symNetMap()}<p class="sym-legend"><span class="ln blue"></span> alleanza <span class="ln red"></span> conflitto (interruzioni comprese) · più spessa = più forte</p>` +
     `${coal.length ? coal.map(g => `<p>🤝 ${g.map(e => symEsc(e.first)).join(' · ')}</p>`).join('') : '<p class="sym-muted">Nessuna alleanza stabile, per ora.</p>'}</section>` +
     `<section class="sym-card"><h4>Influenza <small>accordi ricevuti, idee riprese, chiamate in causa</small></h4>${top.map(e => `<div class="sym-bar"><span>${symEsc(e.first)}</span><i style="width:${Math.max(2, symInfluence(e) / maxInf * 100)}%"></i><b>${Math.round(symInfluence(e) * 10) / 10}</b></div>`).join('')}` +
@@ -1545,18 +1568,26 @@ function symChartHover() {
   svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move);
   svg.addEventListener('pointerleave', () => { tip.hidden = true; cross.setAttribute('x1', -10); cross.setAttribute('x2', -10); });
 }
+// gli schieramenti a parole, sopra il grafico
+function symCampsHtml() {
+  const c = symCamps(), E = symEsc;
+  const who = (a) => a.map(e => `<span style="--c:${e.color}" title="${E(e.name)}: ${E(symStance(symCurPub(e)))}${sym.showPriv && symCurPriv(e) != null && Math.abs(symCurPriv(e) - symCurPub(e)) >= 1 ? ` · in privato ${E(symStance(symCurPriv(e)))}` : ''}">${E(e.first)}${Math.abs(symCurPub(e)) >= 1.5 ? ' ●' : ''}</span>`).join('');
+  const row = (k, lbl, a) => a.length ? `<div class="sym-camp ${k}"><small>${lbl}</small><p>${who(a)}</p></div>` : '';
+  const h = row('pro', 'A favore', c.favore) + row('mid', 'In bilico', c.bilico) + row('con', 'Contro', c.contro);
+  return h ? `<div class="sym-camps">${h}</div>` : '';
+}
 // una riga per esperto: da dove è partito (○) a dove è ora (●), e dove sta in privato (◆)
 function symDotPlot() {
   const W = 320, L = 74, R = 12, row = 22, n = sym.experts.length, H = n * row + 26;
   const x = (v) => L + (v + 2) / 4 * (W - L - R);
   let s = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Posizioni degli esperti sulla tesi">`;
   [-2, -1, 0, 1, 2].forEach(v => { s += `<line x1="${x(v)}" x2="${x(v)}" y1="4" y2="${H - 20}" class="g${v === 0 ? ' z' : ''}"/>`; });
-  s += `<text x="${x(-2)}" y="${H - 6}" text-anchor="start">contrari</text><text x="${x(0)}" y="${H - 6}" text-anchor="middle">incerti</text><text x="${x(2)}" y="${H - 6}" text-anchor="end">d'accordo</text>`;
+  s += `<text x="${x(-2)}" y="${H - 6}" text-anchor="start">contro</text><text x="${x(0)}" y="${H - 6}" text-anchor="middle">in bilico</text><text x="${x(2)}" y="${H - 6}" text-anchor="end">a favore</text>`;
   sym.experts.forEach((e, i) => {
     const cy = 14 + i * row, a = e.pub[0]?.v, b = symCurPub(e), q = symCurPriv(e);
     s += `<text x="${L - 8}" y="${cy + 4}" text-anchor="end" class="nm">${symEsc(e.first)}</text>`;
     if (a == null) { s += `<text x="${x(0)}" y="${cy + 4}" text-anchor="middle" class="na">non ancora espresso</text>`; return; }
-    const tip = `<title>${symEsc(e.name)}: inizio ${a}, ora ${b}${q != null ? `, in privato ${q}` : ''}</title>`;
+    const tip = `<title>${symEsc(e.name)}: all'inizio ${symStance(a)}, ora ${symStance(b)}${q != null ? `, in privato ${symStance(q)}` : ''}</title>`;
     s += `<g>${tip}<line x1="${x(a)}" x2="${x(b)}" y1="${cy}" y2="${cy}" stroke="${e.color}" stroke-width="2"${e.dash ? ' stroke-dasharray="3 2"' : ''}/>` +
       `<circle cx="${x(a)}" cy="${cy}" r="4.5" fill="#0d0a22" stroke="${e.color}" stroke-width="2"/><circle cx="${x(b)}" cy="${cy}" r="5" fill="${e.color}" stroke="#0d0a22" stroke-width="2"/>` +
       (sym.showPriv && q != null ? `<rect x="${x(q) - 4}" y="${cy - 4}" width="8" height="8" transform="rotate(45 ${x(q)} ${cy})" fill="none" stroke="#efefef" stroke-width="1.5"/>` : '') + '</g>';
@@ -1570,9 +1601,10 @@ function symMarkdown() {
   const lines = [`# Simposio: ${sym.title || 'senza titolo'}`, '', `*${d.toLocaleDateString('it-IT')} · ${sym.turn} interventi · obiettivo: ${SYM_GOALS[sym.setup.goal]?.[0]}*`, '',
     ...(sym.ctx ? [`**Documento di contesto:** ${sym.ctxName || 'testo'} (${sym.ctx.split(/\s+/).length} parole, in fondo)`, ''] : []),
     `**Domanda:** ${sym.question || '–'}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', '## Al tavolo', '',
-    ...sym.experts.map(e => `- **${e.name}**, ${e.role} — temperamento ${e.temper}; posizione iniziale ${e.pub[0]?.v ?? '–'}, finale ${symCurPub(e) ?? '–'}, in privato ${symCurPriv(e) ?? '–'}; ${e.spoke} interventi, ${e.cuts} interruzioni fatte e ${e.cutBy} subite`), '',
+    ...sym.experts.map(e => `- **${e.name}**, ${e.role} — temperamento ${e.temper}; all'inizio ${symStance(e.pub[0]?.v)}, alla fine ${symStance(symCurPub(e))}, in privato ${symStance(symCurPriv(e))}; ${e.spoke} interventi, ${e.cuts} interruzioni fatte e ${e.cutBy} subite`), '',
     '## Numeri finali', '', `- Consenso: ${symPct(m.consenso)}`, `- Polarizzazione: ${symPct(m.polar)}`, `- Conformismo (divario detto/pensato): ${symPct(m.conform)}`,
     `- Interruzioni: ${sym.events.filter(x => x.kind === 'taglio').length}`, `- Idee nuove: ${sym.events.filter(x => x.kind === 'idea').length}`,
+    `- Schieramenti: ${symCampsText(true) || '–'}`,
     `- Alleanze: ${symCoalitions().map(g => g.map(e => e.first).join(' + ')).join('; ') || 'nessuna'}`, ''];
   if (sym.phen.length) lines.push('## Comportamenti emergenti osservati', '', ...sym.phen.map(p => `- **${p.titolo}** (${(SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente)[0]}, intervento ${p.t}): ${p.descrizione}${p.prova ? ` — «${p.prova}»` : ''}`), '');
   if (sym.report) lines.push('## Rapporto dell\'osservatore', '', sym.report.replace(/^##\s/gm, '### '), '');
@@ -1582,7 +1614,7 @@ function symMarkdown() {
     else if (l.kind === 'human') lines.push(`**Dal pubblico:** ${l.text}`, '');
     else {
       const e = symById(l.id), p = symNum(l.meta?.posizione);
-      const note = [p != null ? `tesi ${p}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : ''].filter(Boolean).join(', ');
+      const note = [p != null ? symStance(p) : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : ''].filter(Boolean).join(', ');
       lines.push(`**${e.name}** (${e.role}, #${l.turn}${note ? ', ' + note : ''}): ${l.text}`, '');
       (l.bcDone || []).forEach(b => lines.push(`> ${symById(b.id)?.first} commenta: ${b.text}`, ''));
       if (l.thought) lines.push(`> pensiero privato di ${e.first}: ${l.thought}`, '');
