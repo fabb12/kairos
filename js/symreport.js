@@ -140,6 +140,32 @@ async function symRepAsk(g) {
       else if (k === 'network' || k === 'server' || k === 'rate' || k === 'timeout') await symRepNet(g, k === 'rate' ? 15000 : 4000);
     } finally { sym.ctrl.delete(ctrl); }
   }
+  // la sintesi completa non è riuscita: almeno il riassunto, con una richiesta breve e leggera
+  return g === sym.gen ? symRepLite(g) : null;
+}
+// riassunto di riserva: testo semplice, verbale accorciato, poche parole in uscita (passa anche con una rete debole)
+async function symRepLite(g) {
+  const people = sym.experts.map(e => `${e.name} (${e.role})`).join('; ');
+  const sys = 'Riassumi in italiano una discussione tra esperti per una persona che non l\'ha seguita. Testo semplice, niente markdown, niente elenchi, niente emoji. ' +
+    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi.';
+  const ask = `TITOLO: ${sym.title}\nTESI IN ESAME: «${sym.thesis}»\nPARTECIPANTI: ${people}\nCOME SI SCHIERANO: ${symCampsText(true) || '–'}\n` +
+    (sym.summary ? `NOTA DELL'OSSERVATORE: ${sym.summary}\n` : '') + `\nVERBALE:\n${symRepTranscript(24000)}\n\n` +
+    'Rispondi esattamente in questo formato:\nRIASSUNTO: 8-12 frasi: di cosa si è parlato, chi ha sostenuto cosa e con quali argomenti, come si è evoluta la discussione, dove si è arrivati.\nESITO: una frase netta.';
+  for (let i = 0; i < 2; i++) {
+    const ctrl = new AbortController(); sym.ctrl.add(ctrl);
+    try {
+      symStatus('📑 Scrivo almeno il riassunto…');
+      const raw = String(await callLLM([{ role: 'user', content: ask }], { system: sys, maxTokens: 1600, signal: ctrl.signal }) || '');
+      if (g !== sym.gen) return null;
+      const sintesi = (raw.match(/RIASSUNTO\s*:\s*([\s\S]*?)(?:\n\s*ESITO\s*:|$)/i)?.[1] || raw.replace(/ESITO\s*:[\s\S]*$/i, '')).replace(/\s+/g, ' ').trim();
+      const esito = (raw.match(/ESITO\s*:\s*([\s\S]*)$/i)?.[1] || '').replace(/\s+/g, ' ').trim();
+      if (sintesi.length > 40) { symRep.model = S.model; dbg('simposio', 'riassunto di riserva pronto'); return { sintesi, esito, lite: true }; }
+    } catch (err) {
+      if (err?.name === 'AbortError') return null;
+      warn('simposio', 'riassunto di riserva non riuscito', netMsg(err));
+      await symRepNet(g, 4000);
+    } finally { sym.ctrl.delete(ctrl); }
+  }
   return null;
 }
 // prima di riprovare: una pausa, e se il telefono è offline si aspetta che torni la rete (al massimo un minuto)
@@ -756,9 +782,9 @@ const symRecap = { pending: false, speaking: false, mode: 'live', item: null };
 // cosa mostra il pannello: il simposio appena finito oppure uno salvato nell'archivio
 function symRecapCtx() {
   const a = symRecap.mode === 'item' && symRecap.item;
-  if (a) return { arch: true, j: a.j, title: a.title, turn: a.turn, st: a.st || {}, report: a.report || '', busy: false, err: '', pdf: !!a.hasPdf, t: a.t };
+  if (a) return { arch: true, j: a.j, title: a.title, turn: a.turn, st: a.st || {}, report: a.report || '', summary: a.summary || '', busy: false, err: '', pdf: !!a.hasPdf, t: a.t };
   const fresh = symRep.key === symRepKey();
-  return { arch: false, live: sym.on || symRep.partial, stale: !!symRep.j && !fresh, j: symRep.j, title: sym.title, turn: symRep.turnAt || sym.turn, st: symRepStats(), report: sym.report, busy: !!symRep.busy, err: symRep.err, pdf: !!symRep.blob };
+  return { arch: false, live: sym.on || symRep.partial, stale: !!symRep.j && !fresh, j: symRep.j, title: sym.title, turn: symRep.turnAt || sym.turn, st: symRepStats(), report: sym.report, summary: sym.summary || '', busy: !!symRep.busy, err: symRep.err, pdf: !!symRep.blob };
 }
 const symRecapTxt = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 const symRecapVote = (v) => String(Math.round(+v * 10) / 10).replace('.', ',');
@@ -767,6 +793,9 @@ function symRecapSpeech(c = symRecapCtx()) {
   const j = c.j, st = c.st, out = [c.arch ? `Il simposio «${c.title || 'senza titolo'}» del ${symArchDate(c.t, true)}: ${c.turn} interventi.`
     : c.live ? `Riassunto del simposio «${c.title || 'senza titolo'}» fin qui, dopo ${c.turn} interventi.` : `Il simposio «${c.title || 'senza titolo'}» è concluso, dopo ${c.turn} interventi.`];
   if (j?.sintesi) out.push(symRecapTxt(j.sintesi));
+  const temi = (Array.isArray(j?.temi) ? j.temi : []).map(t => symRecapTxt(t?.titolo).replace(/[.;:]+$/, '')).filter(Boolean);
+  if (temi.length > 1) out.push(`Si è parlato di ${temi.slice(0, 4).join(', ').replace(/, ([^,]*)$/, ' e $1')}.`);
+  if (!j && c.summary) out.push(symRecapTxt(c.summary));
   if (j?.esito) out.push('Esito: ' + symRecapTxt(j.esito));
   const ord = { nuovo: 0, interessante: 1 };
   const best = (Array.isArray(j?.punti) ? j.punti : []).filter(p => p?.testo && p.tipo in ord).sort((a, b) => ord[a.tipo] - ord[b.tipo]).slice(0, 3);
@@ -793,9 +822,13 @@ function symRecapHtml(c = symRecapCtx()) {
   const va = j?.valore_aggiunto;
   return `<h3>📋 ${c.live ? 'Riassunto fin qui' : 'Resoconto'} <small>${E(c.title || 'Simposio')}${c.arch ? ` · ${E(symArchDate(c.t))}` : ''} · ${c.turn} interventi${st.mins ? ` · ${st.mins} min` : ''}${c.live ? ' · il simposio è in corso' : ''}</small></h3>` +
     (c.stale && !c.busy ? `<p class="sym-rc-stale">Nel frattempo ci sono stati altri interventi. <button type="button" class="sym-btn" data-act="refresh">🔄 Aggiorna il riassunto</button></p>` : '') +
-    (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : c.busy ? '<p class="sym-muted">Sto scrivendo il resoconto…</p>'
-      : `<div class="sym-rc-fail"><p>Non sono riuscito a scrivere la sintesi${c.err ? `: ${E(c.err)}` : ''}. Intanto ecco i numeri e il rapporto dell'osservatore.</p>${!c.arch && sym.turn >= 2 ? '<button type="button" class="sym-btn" data-act="refresh">🔄 Riprova la sintesi</button>' : ''}</div>`) +
+    `<h4 class="sym-rc-h">📝 Riassunto della discussione</h4>` +
+    (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : c.busy ? '<p class="sym-muted">Sto scrivendo il riassunto…</p>'
+      : c.summary ? `<p class="sym-rc-lead">${E(c.summary)}</p><p class="sym-muted"><small>Dall'ultima lettura dell'osservatore.</small></p>` : '') +
     (j?.esito ? `<p class="sym-rc-out"><b>Esito.</b> ${E(j.esito)}</p>` : '') +
+    (!c.busy && (!j || j.lite) ? `<div class="sym-rc-fail"><p>${j ? 'Questo è un riassunto breve: la sintesi completa (punti nuovi, valore aggiunto…) non è riuscita' : 'Non sono riuscito a scrivere il riassunto'}${c.err ? `: ${E(c.err)}` : ''}.</p>${!c.arch && sym.turn >= 2 ? `<button type="button" class="sym-btn" data-act="refresh">🔄 Riprova ${j ? 'la sintesi completa' : 'il riassunto'}</button>` : ''}</div>` : '') +
+    (arr(j?.temi).length ? `<h4>🗂️ Di cosa si è parlato</h4>${arr(j.temi).filter(t => t.titolo || t.sintesi).map(t => `<div class="sym-rc-tema"><b>${E(t.titolo || '')}</b>${t.sintesi ? `<p>${E(t.sintesi)}</p>` : ''}` +
+      `${arr(t.posizioni).filter(p => p.tesi).map(p => `<p class="sym-rc-pos"><i>${E(symFind(p.chi)?.first || p.chi || '')}</i> ${E(p.tesi)}</p>`).join('')}</div>`).join('')}` : '') +
     `<div class="sym-rc-tiles">${tiles.map(t => `<div><small>${t[0]}</small><b>${E(t[1])}</b></div>`).join('')}</div>` +
     (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · #${E(p.turno)}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
     (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
@@ -858,7 +891,7 @@ function symRecapEnd(g) {
 }
 // la sintesi finale non è riuscita (rete persa a schermo spento): quando torni o torna la rete, si riprova da soli
 function symRepRetryAuto() {
-  if (document.hidden || sym.on || sym.ending || symRep.busy || symRep.j || !symRep.err || sym.turn < 3 || symRep.retried >= 2) return;
+  if (document.hidden || sym.on || sym.ending || symRep.busy || (symRep.j && !symRep.j.lite) || !symRep.err || sym.turn < 3 || symRep.retried >= 2) return;
   symRep.retried = (symRep.retried || 0) + 1;
   dbg('simposio', 'riprovo la sintesi finale');
   symRep.blob = null;
@@ -878,7 +911,7 @@ function symRecapReturn() {
 async function symRecapClick() {
   if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un riassunto.'); return; }
   symRecapShow(false);
-  if (!symRep.j && !symRep.busy) symRep.blob = null;   // senza sintesi: si riprova a scriverla
+  if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // senza sintesi completa: si riprova a scriverla
   if (!(symRep.blob && symRep.key === symRepKey())) {
     const g = sym.gen, rep = !sym.on && !sym.report && sym.turn >= 3 && !sym.ending ? symObserve(g, true) : null;
     const pr = symRepMake(g, rep); symRecapRender();
@@ -926,7 +959,7 @@ async function symArchSave(extra = {}) {
     id: sym.t0, t: sym.t1 || Date.now(), title: sym.title || 'Simposio', turn: sym.turn, name: symRep.name, model: symRep.model || '',
     experts: sym.experts.map(e => `${e.name} (${e.role})`),
     st: { consenso: st.consenso, polar: st.polar, ideas: st.ideas, cambi: st.cambi, tagli: st.tagli, mins: st.mins },
-    j: symRep.j || null, report: sym.report || '', pdf: symRep.blob, partial: !!symRep.partial,
+    j: symRep.j || null, report: sym.report || '', summary: sym.summary || '', pdf: symRep.blob, partial: !!symRep.partial,
     // un riassunto intermedio già visto non vale per il rapporto finale: quello torna «nuovo» finché non lo vedi
     seen: symRep.partial || (() => { const o = symArch.list.find(a => a.id === sym.t0); return !!o?.seen && !(o.partial && !symRep.partial); })(),
     uri: (() => { const o = symArch.list.find(a => a.id === sym.t0); return o && o.name === symRep.name ? o.uri || '' : ''; })(), ...extra
