@@ -297,3 +297,17 @@
 .sym-rc-pd small{color:var(--muted)}
 .sym-recap-bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line);background:rgba(0,0,0,.18)}
 @media (max-width:520px){.sym-rc-pd{grid-template-columns:1fr}.sym-recap-body{padding:14px 13px 6px}}
+.sym-recap-bar #symRecapBack,.sym-recap-bar #symRecapArch{margin-right:auto}
+
+/* archivio dei simposi (js/symreport.js) */
+.sym-arch-dot{font-style:normal;font-size:11px;min-width:18px;padding:0 5px;border-radius:999px;background:#0a9f7a;color:#fff;display:inline-block;text-align:center;margin-left:2px}
+.sym-arch-row{display:flex;gap:8px;align-items:stretch;margin:0 0 8px;border:1px solid var(--line);border-radius:14px;background:rgba(255,255,255,.03)}
+.sym-arch-row.new{border-color:color-mix(in srgb,#0a9f7a 60%,var(--line))}
+.sym-arch-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;text-align:left;font:inherit;color:var(--ink);background:none;border:0;padding:10px 12px;cursor:pointer;border-radius:14px}
+.sym-arch-main:hover{background:rgba(255,255,255,.04)}
+.sym-arch-main b{font-size:15px}
+.sym-arch-main small{color:var(--muted);font-size:12px}
+.sym-arch-main span{font-size:13px;color:var(--ink);opacity:.85}
+.sym-arch-new{font-style:normal;font-size:10.5px;font-weight:600;text-transform:uppercase;padding:1px 7px;border-radius:999px;background:#0a9f7a;color:#fff;vertical-align:2px}
+.sym-arch-act{display:flex;flex-direction:column;gap:6px;justify-content:center;padding:8px 10px 8px 0}
+.sym-arch-act .sym-btn{min-width:40px;padding:0}

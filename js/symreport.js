@@ -679,6 +679,7 @@ async function symRepMake(g, report = null) {
       symRep.j = j;
       const blob = symRepBuild(j);
       symRep.blob = blob; symRep.name = symRepName(); symRep.key = symRepKey();
+      symArch.saving = symArchSave();   // nell'archivio dell'app: si rivede anche dopo averla chiusa
       dbg('simposio', 'rapporto PDF pronto', { nome: symRep.name, kB: Math.round(blob.size / 1024), sintesi: !!j });
       return blob;
     } catch (err) { warn('simposio', 'rapporto PDF non riuscito', err?.message || String(err)); symRep.err = err?.message || String(err); return null; }
@@ -715,7 +716,7 @@ async function symRepAuto(g, report) {
   symStatus('📋 Preparo il resoconto del simposio…');
   const blob = await symRepMake(g, report);
   if (!blob || g !== sym.gen || sym.setup.pdf === false) return;
-  try { const r = await symRepDownload(blob, symRep.name, false); if (r) toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); }
+  try { const r = await symRepDownload(blob, symRep.name, false); if (r) { toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); if (r.uri) symArchSave({ uri: r.uri }); } }
   catch { toast('📑 Rapporto PDF pronto: tocca «Scarica PDF».'); }
 }
 /* ---------- il resoconto a fine simposio ----------
@@ -723,12 +724,18 @@ async function symRepAuto(g, report) {
    nate dal confronto, valore aggiunto, domande aperte, numeri principali) e lo legge ad alta voce con la sua voce.
    Se l'app era in secondo piano o a schermo spento: una notifica («Simposio concluso») e il resoconto parte quando
    torni. Si riapre con «📋 Resoconto»; si può fermare la lettura o rileggerlo. */
-const symRecap = { pending: false, speaking: false };
+const symRecap = { pending: false, speaking: false, mode: 'live', item: null };
+// cosa mostra il pannello: il simposio appena finito oppure uno salvato nell'archivio
+function symRecapCtx() {
+  const a = symRecap.mode === 'item' && symRecap.item;
+  if (a) return { arch: true, j: a.j, title: a.title, turn: a.turn, st: a.st || {}, report: a.report || '', busy: false, err: '', pdf: !!a.hasPdf, t: a.t };
+  return { arch: false, j: symRep.j, title: sym.title, turn: sym.turn, st: symRepStats(), report: sym.report, busy: !!symRep.busy, err: symRep.err, pdf: !!symRep.blob };
+}
 const symRecapTxt = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 const symRecapVote = (v) => String(Math.round(+v * 10) / 10).replace('.', ',');
 // il testo da leggere: breve, nell'ordine in cui una persona lo racconterebbe
-function symRecapSpeech(j = symRep.j) {
-  const st = symRepStats(), out = [`Il simposio «${sym.title || 'senza titolo'}» è concluso, dopo ${sym.turn} interventi.`];
+function symRecapSpeech(c = symRecapCtx()) {
+  const j = c.j, st = c.st, out = [c.arch ? `Il simposio «${c.title || 'senza titolo'}» del ${symArchDate(c.t, true)}: ${c.turn} interventi.` : `Il simposio «${c.title || 'senza titolo'}» è concluso, dopo ${c.turn} interventi.`];
   if (j?.sintesi) out.push(symRecapTxt(j.sintesi));
   if (j?.esito) out.push('Esito: ' + symRecapTxt(j.esito));
   const ord = { nuovo: 0, interessante: 1 };
@@ -740,41 +747,50 @@ function symRecapSpeech(j = symRep.j) {
   if (va?.voto) out.push(`Il valore aggiunto del confronto: ${symRecapVote(va.voto)} su 10. ${symRecapTxt(va.motivazione_voto || '')}`);
   if (!j) {   // senza la sintesi del modello: i numeri dell'Osservatorio e il rapporto dell'osservatore
     out.push(`Il consenso finale è del ${symPct(st.consenso)}, la polarizzazione del ${symPct(st.polar)}; ${st.ideas} idee nuove e ${st.cambi} cambi d'idea.`);
-    if (sym.report) out.push(symRecapTxt(mdPlain(sym.report.split('\n').filter(l => l.trim() && !/^#/.test(l.trim())).slice(0, 3).join(' '))));
+    if (c.report) out.push(symRecapTxt(mdPlain(c.report.split('\n').filter(l => l.trim() && !/^#/.test(l.trim())).slice(0, 3).join(' '))));
   }
   const dom = (Array.isArray(j?.domande_aperte) ? j.domande_aperte : []).filter(Boolean);
   if (dom.length) out.push('Resta aperta una domanda: ' + symRecapTxt(dom[0]));
-  out.push(sym.setup.pdf !== false && symRep.blob ? 'Trovi tutto nel rapporto PDF.' : 'Trovi tutto qui nel resoconto.');
+  out.push(c.pdf ? 'Trovi tutto nel rapporto PDF, salvato nell\'archivio dei simposi.' : 'Trovi tutto qui nel resoconto.');
   return out.filter(Boolean).join(' ').replace(/\s+([.,;:])/g, '$1');
 }
-function symRecapHtml(j = symRep.j) {
-  const st = symRepStats(), E = symEsc, arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [];
+function symRecapHtml(c = symRecapCtx()) {
+  const j = c.j, st = c.st, E = symEsc, arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [];
   const who = (l) => arr(Array.isArray(l) ? l : [l]).map(n => symFind(n)?.first || n).join(', ');
   const ord = { nuovo: 0, interessante: 1, controverso: 2, condiviso: 3 };
   const punti = arr(j?.punti).filter(p => p.testo).sort((a, b) => (ord[a.tipo] ?? 4) - (ord[b.tipo] ?? 4));
   const tiles = [['Consenso', symPct(st.consenso)], ['Polarizzazione', symPct(st.polar)], ['Idee nuove', st.ideas], ['Cambi d\'idea', st.cambi], ['Interruzioni', st.tagli], ['Minuti', st.mins ?? '–']];
   const va = j?.valore_aggiunto;
-  return `<h3>📋 Resoconto <small>${E(sym.title || 'Simposio')} · ${sym.turn} interventi${st.mins ? ` · ${st.mins} min` : ''}</small></h3>` +
-    (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : `<p class="sym-muted">${symRep.busy ? 'Sto scrivendo il resoconto…' : `La sintesi del modello non è disponibile${symRep.err ? ` (${E(symRep.err)})` : ''}: ecco i numeri e il rapporto dell'osservatore.`}</p>`) +
+  return `<h3>📋 Resoconto <small>${E(c.title || 'Simposio')}${c.arch ? ` · ${E(symArchDate(c.t))}` : ''} · ${c.turn} interventi${st.mins ? ` · ${st.mins} min` : ''}</small></h3>` +
+    (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : `<p class="sym-muted">${c.busy ? 'Sto scrivendo il resoconto…' : `La sintesi del modello non è disponibile${c.err ? ` (${E(c.err)})` : ''}: ecco i numeri e il rapporto dell'osservatore.`}</p>`) +
     (j?.esito ? `<p class="sym-rc-out"><b>Esito.</b> ${E(j.esito)}</p>` : '') +
     `<div class="sym-rc-tiles">${tiles.map(t => `<div><small>${t[0]}</small><b>${E(t[1])}</b></div>`).join('')}</div>` +
     (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · #${E(p.turno)}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
     (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
     (va ? `<h4>➕ Valore aggiunto${va.voto ? ` <span class="sym-rc-vote">${E(symRecapVote(va.voto))}/10</span>` : ''}</h4>${va.giudizio ? `<p>${E(va.giudizio)}</p>` : ''}` +
       (va.prima || va.dopo ? `<div class="sym-rc-pd"><div><small>All'inizio</small><p>${E(va.prima || '–')}</p></div><div><small>Alla fine</small><p>${E(va.dopo || '–')}</p></div></div>` : '') : '') +
-    (!j && sym.report ? `<h4>Rapporto dell'osservatore</h4>${symMd(sym.report)}` : '') +
+    (!j && c.report ? `<h4>Rapporto dell'osservatore</h4>${symMd(c.report)}` : '') +
     (arr(j?.domande_aperte).length ? `<h4>❓ Domande aperte</h4><ul>${arr(j.domande_aperte).map(d => `<li>${E(d)}</li>`).join('')}</ul>` : '');
 }
 function symRecapRender() {
   const box = symEl('symRecap'); if (!box) return;
-  symEl('symRecapBody').innerHTML = symRecapHtml();
-  const sp = symEl('symRecapSpeak');
+  const list = symRecap.mode === 'list', c = list ? null : symRecapCtx();
+  symEl('symRecapBody').innerHTML = list ? symArchHtml() : symRecapHtml(c);
+  const sp = symEl('symRecapSpeak'), pdf = symEl('symRecapPdf');
+  sp.hidden = pdf.hidden = list;
+  symEl('symRecapBack').hidden = symRecap.mode !== 'item';
+  symEl('symRecapArch').hidden = symRecap.mode !== 'live' || !symArch.list.length;
   sp.innerHTML = symRecap.speaking ? '⏹ <span>Ferma la lettura</span>' : '🔊 <span>Leggi ad alta voce</span>';
-  sp.disabled = !!symRep.busy;
-  symEl('symRecapPdf').disabled = !!symRep.busy;
+  if (c) {
+    sp.disabled = pdf.disabled = c.busy;
+    pdf.innerHTML = c.arch ? '📄 <span>Apri il PDF</span>' : '⬇️ <span>Scarica PDF</span>';
+    if (c.arch) pdf.disabled = !c.pdf;
+  }
 }
 function symRecapShow(speak = false) {
   const box = symEl('symRecap'); if (!box) return;
+  symRecapStop(); symRecap.mode = 'live'; symRecap.item = null;
+  if (sym.t0 && symRep.blob) Promise.resolve(symArch.saving).then(() => symArchSeen(sym.t0)).then(symArchButton);
   box.hidden = false; symRecapRender(); symEl('symRecapBody').scrollTop = 0;
   symRepButtons();
   if (speak && sym.setup.voice !== false && !document.hidden) symRecapSpeak();
@@ -784,6 +800,7 @@ async function symRecapSpeak() {
   if (symRecap.speaking) return symRecapStop();
   symRecap.speaking = true; symRecapRender();
   try { await speakSegments([{ emo: 'sereno', i: .6, text: symRecapSpeech() }], { raw: true, bubble: false }); } catch {}
+  if (!symRecap.speaking) return;
   symRecap.speaking = false; symRecapRender();
 }
 function symRecapStop() { if (!symRecap.speaking) return; symRecap.speaking = false; try { stopSpeech(); } catch {} symRecapRender(); }
@@ -823,6 +840,136 @@ async function symRecapClick() {
   symRecapRender();
 }
 
+/* ---------- archivio dei simposi ----------
+   Ogni rapporto PDF pronto (da solo a fine simposio, o con «Scarica PDF») si salva anche dentro l'app, in IndexedDB,
+   insieme al resoconto: titolo, data, numeri dell'Osservatorio, sintesi del modello, rapporto dell'osservatore.
+   Si rivede con «📚 Archivio» anche dopo aver chiuso e riaperto Kairos; se un simposio è finito mentre l'app era
+   chiusa o in secondo piano e non hai ancora visto il resoconto, alla riapertura Kairos te lo ricorda. */
+const SYM_ARCH_MAX = 40;
+const symArch = { db: null, list: [], saving: null };
+function symArchDb() {
+  if (!symArch.db) symArch.db = new Promise((ok, ko) => {
+    if (!window.indexedDB) return ko(new Error('IndexedDB non disponibile'));
+    const r = indexedDB.open('kairos-sym', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('arch', { keyPath: 'id' });
+    r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error);
+  }).catch(e => { symArch.db = null; throw e; });
+  return symArch.db;
+}
+async function symArchTx(mode, fn) {
+  const db = await symArchDb();
+  return new Promise((ok, ko) => {
+    const tx = db.transaction('arch', mode), st = tx.objectStore('arch'), out = fn(st);
+    tx.oncomplete = () => ok(out?.result); tx.onerror = () => ko(tx.error); tx.onabort = () => ko(tx.error);
+  });
+}
+// in memoria solo i dati leggeri (il PDF si legge quando serve)
+async function symArchLoad() {
+  try {
+    const all = await symArchTx('readonly', st => st.getAll()) || [];
+    symArch.list = all.map(({ pdf, ...a }) => ({ ...a, hasPdf: !!pdf })).sort((a, b) => b.t - a.t);
+  } catch (e) { warn('simposio', 'archivio non disponibile', e?.message || String(e)); symArch.list = []; }
+  symArchButton();
+  return symArch.list;
+}
+async function symArchSave(extra = {}) {
+  if (!sym.t0 || !symRep.blob) return;
+  const st = symRepStats();
+  const item = {
+    id: sym.t0, t: sym.t1 || Date.now(), title: sym.title || 'Simposio', turn: sym.turn, name: symRep.name, model: symRep.model || '',
+    experts: sym.experts.map(e => `${e.name} (${e.role})`),
+    st: { consenso: st.consenso, polar: st.polar, ideas: st.ideas, cambi: st.cambi, tagli: st.tagli, mins: st.mins },
+    j: symRep.j || null, report: sym.report || '', pdf: symRep.blob,
+    seen: symArch.list.find(a => a.id === sym.t0)?.seen || false, uri: symArch.list.find(a => a.id === sym.t0)?.uri || '', ...extra
+  };
+  try {
+    await symArchTx('readwrite', s => s.put(item));
+    try { navigator.storage?.persist?.(); } catch {}
+    const old = (await symArchLoad()).slice(SYM_ARCH_MAX);
+    if (old.length) { await symArchTx('readwrite', s => old.forEach(a => s.delete(a.id))); await symArchLoad(); }
+    dbg('simposio', 'salvato nell\'archivio', { titolo: item.title, kB: Math.round(item.pdf.size / 1024) });
+  } catch (e) { warn('simposio', 'salvataggio nell\'archivio non riuscito', e?.message || String(e)); }
+  if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender();
+}
+async function symArchSeen(id) {
+  const a = symArch.list.find(x => x.id === id); if (!a || a.seen) return;
+  a.seen = true;
+  try { await symArchTx('readwrite', s => { const r = s.get(id); r.onsuccess = () => { if (r.result) s.put({ ...r.result, seen: true }); }; }); } catch {}
+}
+async function symArchGet(id) { try { return await symArchTx('readonly', s => s.get(id)); } catch { return null; } }
+function symArchDate(t, voice = false) {
+  const d = new Date(t || Date.now());
+  return voice ? d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long' })
+    : d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) + ' · ' + d.toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+}
+function symArchButton() {
+  const b = symEl('symArchBtn'); if (!b) return;
+  b.hidden = !symArch.list.length;
+  const n = symArch.list.filter(a => !a.seen).length;
+  b.innerHTML = `📚 <span>Archivio</span>${n ? ` <i class="sym-arch-dot">${n}</i>` : ''}`;
+}
+function symArchHtml() {
+  const E = symEsc;
+  if (!symArch.list.length) return '<h3>📚 Simposi salvati</h3><p class="sym-muted">Ancora nessuno: a fine simposio il rapporto si salva qui da solo.</p>';
+  return `<h3>📚 Simposi salvati <small>${symArch.list.length} · restano in quest'app anche dopo averla chiusa (gli ultimi ${SYM_ARCH_MAX})</small></h3>` +
+    symArch.list.map(a => `<div class="sym-arch-row${a.seen ? '' : ' new'}" data-id="${a.id}">
+      <button type="button" class="sym-arch-main" data-act="open"><b>${a.seen ? '' : '<i class="sym-arch-new">nuovo</i> '}${E(a.title)}</b>
+        <small>${E(symArchDate(a.t))} · ${a.turn} interventi${a.st?.mins ? ` · ${a.st.mins} min` : ''}${a.j?.valore_aggiunto?.voto ? ` · valore aggiunto ${E(symRecapVote(a.j.valore_aggiunto.voto))}/10` : ''}</small>
+        ${a.j?.esito || a.j?.sintesi ? `<span>${E(symRecapTxt(a.j.esito || a.j.sintesi).slice(0, 160))}${symRecapTxt(a.j.esito || a.j.sintesi).length > 160 ? '…' : ''}</span>` : ''}</button>
+      <div class="sym-arch-act"><button type="button" class="sym-btn" data-act="pdf" ${a.hasPdf ? '' : 'disabled'} title="Apri il PDF" aria-label="Apri il PDF">📄</button><button type="button" class="sym-btn" data-act="del" title="Elimina" aria-label="Elimina">🗑</button></div>
+    </div>`).join('');
+}
+async function symArchShow(id = null) {
+  const box = symEl('symRecap'); if (!box) return;
+  symRecapStop();
+  if (!symArch.list.length) await symArchLoad();
+  if (id != null) {
+    const a = symArch.list.find(x => x.id === id); if (!a) return;
+    symRecap.mode = 'item'; symRecap.item = a; symArchSeen(id).then(symArchButton);
+  } else { symRecap.mode = 'list'; symRecap.item = null; }
+  box.hidden = false; symRecapRender(); symEl('symRecapBody').scrollTop = 0;
+}
+async function symArchClick(ev) {
+  const b = ev.target.closest('[data-act]'), row = b?.closest('.sym-arch-row'); if (!row) return;
+  const id = +row.dataset.id, a = symArch.list.find(x => x.id === id); if (!a) return;
+  if (b.dataset.act === 'open') return symArchShow(id);
+  if (b.dataset.act === 'pdf') return symArchOpenPdf(a);
+  if (b.dataset.act === 'del') {
+    if (!confirm(`Eliminare il simposio «${a.title}» dall'archivio?`)) return;
+    try { await symArchTx('readwrite', s => s.delete(id)); } catch {}
+    await symArchLoad(); symRecapRender();
+  }
+}
+// apre il PDF salvato: nell'app Android con il lettore PDF del telefono, altrove in una nuova scheda
+async function symArchOpenPdf(a) {
+  if (!a) return;
+  const full = await symArchGet(a.id), blob = full?.pdf;
+  if (!blob) { toast('Il PDF di questo simposio non è più disponibile.'); return; }
+  const name = a.name || 'simposio-rapporto.pdf';
+  if (window.KairosFiles) {
+    try {
+      if (a.uri) { KairosFiles.openFile(a.uri, 'application/pdf'); return; }
+      const r = await saveFile(name, blob, true); rememberSaved(r, blob);
+      if (r.uri) { a.uri = r.uri; symArchTx('readwrite', s => s.put({ ...full, uri: r.uri })).catch(() => {}); KairosFiles.openFile(r.uri, r.mime || 'application/pdf'); }
+      else toast(`📑 PDF salvato ${r.where}`);
+      return;
+    } catch (e) { warn('simposio', 'PDF non aperto', e?.message || String(e)); }
+  }
+  const url = URL.createObjectURL(blob), w = window.open(url, '_blank');
+  if (w) { w.opener = null; setTimeout(() => URL.revokeObjectURL(url), 120000); return; }
+  URL.revokeObjectURL(url);
+  const r = await symRepDownload(blob, name, true); if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}`);
+}
+// alla riapertura dell'app: un simposio concluso di cui non hai ancora visto il resoconto
+function symArchNotice() {
+  const a = symArch.list.find(x => !x.seen);
+  if (!a || (typeof sym !== 'undefined' && (sym.on || sym.ending))) return;
+  setTimeout(() => {
+    toast(`📚 Il simposio «${a.title}» è concluso: resoconto e PDF sono nell'archivio (apri il simposio → 📚 Archivio).`);
+    clearTimeout(toast.t); toast.t = setTimeout(() => symEl('toast')?.classList.remove('show'), 9000);   // più tempo per leggerlo
+  }, 2500);
+}
+
 function symRepButtons(busy = !!symRep.busy) {
   const b = symEl('symPdf'); if (!b) return;
   b.hidden = sym.on || sym.turn < 2;
@@ -848,7 +995,12 @@ function symRepInit() {
   symEl('symRecapBtn')?.addEventListener('click', symRecapClick);
   symEl('symRecapClose')?.addEventListener('click', symRecapHide);
   symEl('symRecapSpeak')?.addEventListener('click', symRecapSpeak);
-  symEl('symRecapPdf')?.addEventListener('click', symRepClick);
+  symEl('symRecapPdf')?.addEventListener('click', () => symRecap.mode === 'item' ? symArchOpenPdf(symRecap.item) : symRepClick());
+  symEl('symRecapBack')?.addEventListener('click', () => symArchShow());
+  symEl('symRecapArch')?.addEventListener('click', () => symArchShow());
+  symEl('symArchBtn')?.addEventListener('click', () => symArchShow());
+  symEl('symRecapBody')?.addEventListener('click', symArchClick);
+  symArchLoad().then(symArchNotice);
   document.addEventListener('visibilitychange', symRecapReturn);
   addEventListener('focus', symRecapReturn);
   symEl('symObs')?.addEventListener('click', (e) => { if (e.target.closest('[data-pdf]')) symRepClick(); });
