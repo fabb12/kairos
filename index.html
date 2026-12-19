@@ -241,6 +241,9 @@
           o una qualunque scritta a mano), il tema e l'obiettivo. Discutono a voce attorno a un tavolo, ognuno con il suo volto, la sua voce e il suo temperamento;
           nell'<b>Osservatorio</b> vedi consenso, polarizzazione, alleanze, cambi d'idea e i comportamenti emergenti. Puoi anche dire "avvia un simposio".</p>
         <button type="button" class="ghost" id="btnSymposium">🏛️ Apri il simposio di esperti</button>
+        <button type="button" class="ghost" id="btnSymArchive" title="Resoconti e PDF dei simposi passati">📚 Simposi salvati</button>
+        <p class="hint">Ogni simposio concluso si salva da solo qui, con il resoconto e il rapporto PDF. Durante il simposio «📋 Riassunto» e «⬇️ PDF finora»
+          riassumono quello che si è detto fino a quel momento, senza fermare la discussione.</p>
       </section>
       <section>
         <h3>Risposte e memoria</h3>
@@ -568,8 +571,8 @@
     <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
     <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)" aria-label="Dettagli">☰ <span>Dettagli</span></button>
     <button type="button" class="sym-btn" id="symNew" hidden aria-label="Nuovo simposio">＋ <span>Nuovo</span></button>
-    <button type="button" class="sym-btn" id="symArchBtn" hidden title="Simposi salvati: resoconti e PDF dei simposi passati" aria-label="Archivio dei simposi">📚 <span>Archivio</span></button>
-    <button type="button" class="sym-btn" id="symRecapBtn" hidden title="Resoconto del simposio: sintesi, punti nuovi, valore aggiunto (anche letto a voce)" aria-label="Resoconto">📋 <span>Resoconto</span></button>
+    <button type="button" class="sym-btn" id="symArchBtn" title="Simposi salvati: resoconti e PDF dei simposi passati" aria-label="Archivio dei simposi">📚 <span>Archivio</span></button>
+    <button type="button" class="sym-btn" id="symRecapBtn" hidden title="Riassunto di quello che si è detto (anche durante il simposio): sintesi, punti nuovi, valore aggiunto, letto a voce" aria-label="Riassunto">📋 <span>Resoconto</span></button>
     <button type="button" class="sym-btn sym-pdfbtn" id="symPdf" hidden title="Rapporto PDF: sintesi, punti nuovi e interessanti, valore aggiunto, statistiche dell'Osservatorio e verbale" aria-label="Scarica il rapporto PDF">⬇️ <span>Scarica PDF</span></button>
     <button type="button" class="sym-btn" id="symExport" hidden title="Verbale in Markdown" aria-label="Esporta">📄 <span>Esporta</span></button>
     <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
@@ -660,6 +663,7 @@
     <p class="hint">Ogni esperto riceve un nome, un colore e un temperamento (a caso o scelto da te). Il simposio usa il modello impostato in Impostazioni → Assistente:
       ogni intervento è una richiesta, più una ogni 6 interventi per l'osservatore.</p>
     <button type="button" class="sym-go" id="symGo">🏛️ Apri il simposio</button>
+    <button type="button" class="sym-btn sym-archsetup" id="symArchSetup">📚 Simposi salvati</button>
   </section>
 
   <section class="sym-live" id="symLive" data-tab="live" data-view="meet" hidden>
