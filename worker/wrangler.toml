@@ -46,4 +46,5 @@ new_sqlite_classes = ["KairosRoom"]
 #   npx wrangler secret put OPENAI_API_KEY
 #   npx wrangler secret put CARTESIA_API_KEY
 #   npx wrangler secret put AUDD_API_TOKEN
+#   npx wrangler secret put GITHUB_TOKEN   (archivio dei simposi su GitHub; GITHUB_REPO e GITHUB_BRANCH come variabili)
 #   (anche ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENROUTER_API_KEY, GROQ_API_KEY, MISTRAL_API_KEY, ELEVENLABS_API_KEY, ACCESS_PASSWORD)

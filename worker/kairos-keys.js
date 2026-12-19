@@ -297,6 +297,49 @@ export class KairosRoom {
 
 const hits = new Map();   // limite al minuto per IP (per istanza del Worker: un freno, non una garanzia)
 
+/* ---------- archivio dei simposi su GitHub ----------
+   L'app manda qui il rapporto PDF e il resoconto in Markdown di ogni simposio concluso; il Worker li salva (un solo commit)
+   nel repository GITHUB_REPO, sul ramo GITHUB_BRANCH (predefinito «simposi», creato vuoto la prima volta, così non
+   tocca il codice né la pubblicazione su GitHub Pages), nella cartella «simposi». Da qualsiasi dispositivo l'app li
+   elenca e li apre; si vedono anche su github.com. Il token (GITHUB_TOKEN, Secret) resta su Cloudflare. */
+const ghCfg = (env) => ({ repo: env.GITHUB_REPO || 'fabb12/kairos', branch: env.GITHUB_BRANCH || 'simposi', dir: 'simposi', token: env.GITHUB_TOKEN });
+async function gh(cfg, path, opt = {}) {
+  const r = await fetch(`https://api.github.com/repos/${cfg.repo}${path}`, { method: opt.method || 'GET', body: opt.body ? JSON.stringify(opt.body) : undefined,
+    headers: { authorization: `Bearer ${cfg.token}`, accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', 'user-agent': 'kairos-keys', ...(opt.body ? { 'content-type': 'application/json' } : {}) } });
+  if (opt.raw && r.ok) return r;
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(`GitHub ${r.status}: ${d.message || 'errore'}`); e.status = r.status; throw e; }
+  return d;
+}
+async function ghHead(cfg) {
+  try { return (await gh(cfg, `/git/ref/heads/${cfg.branch}`)).object.sha; } catch (e) { if (e.status !== 404) throw e; }
+  // il ramo non c'è: si crea vuoto (senza il codice dell'app), con un README
+  const tree = await gh(cfg, '/git/trees', { method: 'POST', body: { tree: [{ path: 'README.md', mode: '100644', type: 'blob', content: '# Simposi di Kairos\n\nRapporti PDF e resoconti dei simposi, salvati dall\'app nella cartella `simposi`.\n' }] } });
+  const c = await gh(cfg, '/git/commits', { method: 'POST', body: { message: 'Archivio dei simposi di Kairos', tree: tree.sha, parents: [] } });
+  await gh(cfg, '/git/refs', { method: 'POST', body: { ref: `refs/heads/${cfg.branch}`, sha: c.sha } });
+  return c.sha;
+}
+const ghName = (n) => /^[\w.-]{1,120}\.(pdf|md)$/.test(String(n || '')) ? String(n) : '';
+async function ghSave(cfg, files, message) {
+  files = (Array.isArray(files) ? files : []).filter(f => ghName(f?.name) && typeof f.b64 === 'string' && f.b64.length < 12e6).slice(0, 4);
+  if (!files.length) throw Object.assign(new Error('nessun file valido'), { status: 400 });
+  const head = await ghHead(cfg), base = await gh(cfg, `/git/commits/${head}`), tree = [];
+  for (const f of files) {
+    const b = await gh(cfg, '/git/blobs', { method: 'POST', body: { content: f.b64, encoding: 'base64' } });
+    tree.push({ path: `${cfg.dir}/${f.name}`, mode: '100644', type: 'blob', sha: b.sha });
+  }
+  const t = await gh(cfg, '/git/trees', { method: 'POST', body: { base_tree: base.tree.sha, tree } });
+  const c = await gh(cfg, '/git/commits', { method: 'POST', body: { message: String(message || 'Simposio').slice(0, 200), tree: t.sha, parents: [head] } });
+  await gh(cfg, `/git/refs/heads/${cfg.branch}`, { method: 'PATCH', body: { sha: c.sha } });
+  return { ok: true, repo: cfg.repo, branch: cfg.branch, url: `https://github.com/${cfg.repo}/tree/${cfg.branch}/${cfg.dir}`, files: files.map(f => f.name) };
+}
+async function ghList(cfg) {
+  const url = `https://github.com/${cfg.repo}/tree/${cfg.branch}/${cfg.dir}`;
+  let items;
+  try { items = await gh(cfg, `/contents/${cfg.dir}?ref=${encodeURIComponent(cfg.branch)}`); } catch (e) { if (e.status === 404) return { files: [], repo: cfg.repo, branch: cfg.branch, url }; throw e; }
+  return { repo: cfg.repo, branch: cfg.branch, url, files: (Array.isArray(items) ? items : []).filter(x => x.type === 'file' && ghName(x.name)).map(x => ({ name: x.name, size: x.size, url: x.html_url })) };
+}
+
 function cors(origin) {
   return { 'access-control-allow-origin': origin || '*', 'access-control-allow-methods': 'GET, POST, OPTIONS',
     'access-control-allow-headers': '*', 'access-control-max-age': '86400', vary: 'Origin' };
@@ -341,7 +384,7 @@ export default {
     if (url.pathname === '/' || url.pathname === '/config') {
       const defaults = {};
       for (const [envName, setting] of Object.entries(DEFAULTS)) if (env[envName]) defaults[setting] = env[envName];
-      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS }, 200, origin);
+      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS, github: env.GITHUB_TOKEN ? ghCfg(env).repo : '' }, 200, origin);
     }
 
     // canale tra Kairos: la connessione passa alla stanza (un Durable Object per stanza)
@@ -353,6 +396,24 @@ export default {
       const code = (url.searchParams.get('room') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
       const room = code ? 'codice:' + code : 'rete:' + netOf(ip);
       return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request);
+    }
+
+    // archivio dei simposi su GitHub: GET elenco, GET ?file=nome il file, POST {files: [{name, b64}], message} salva
+    if (url.pathname === '/simposi') {
+      if (!env.GITHUB_TOKEN) return json({ error: 'il server non ha GITHUB_TOKEN (vedi worker/README.md)' }, 404, origin);
+      const ip = request.headers.get('cf-connecting-ip') || 'x';
+      if (!rateOk(ip + ':github', 30)) return json({ error: 'troppe richieste, riprova tra un minuto' }, 429, origin);
+      const cfg = ghCfg(env);
+      try {
+        if (request.method === 'POST') { const b = await request.json().catch(() => ({})); return json(await ghSave(cfg, b.files, b.message), 200, origin); }
+        const file = url.searchParams.get('file');
+        if (file) {
+          if (!ghName(file)) return json({ error: 'nome di file non valido' }, 400, origin);
+          const r = await gh(cfg, `/contents/${cfg.dir}/${encodeURIComponent(file)}?ref=${encodeURIComponent(cfg.branch)}`, { raw: true });
+          return new Response(r.body, { status: 200, headers: { 'content-type': file.endsWith('.pdf') ? 'application/pdf' : 'text/markdown; charset=utf-8', ...cors(origin) } });
+        }
+        return json(await ghList(cfg), 200, origin);
+      } catch (err) { return json({ error: err.message }, err.status === 400 ? 400 : 502, origin); }
     }
 
     // agente di ricerca (non usa le chiavi dei servizi a pagamento, salvo Brave/Tavily se impostate)

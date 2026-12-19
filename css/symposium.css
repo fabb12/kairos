@@ -330,3 +330,10 @@
 .sym-rc-story{margin:0 0 10px;border:1px solid var(--line);border-radius:12px;padding:6px 12px;background:rgba(255,255,255,.03)}
 .sym-rc-story summary{cursor:pointer;font-weight:600;font-size:14px;padding:4px 0;color:var(--glow)}
 .sym-rc-story p{margin:6px 0}
+.sym-gh{margin-top:16px;padding-top:6px;border-top:1px solid var(--line)}
+.sym-gh h4{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.sym-gh h4 small{font-weight:400;color:var(--muted);font-size:12px}
+.sym-gh h4 small a{color:var(--glow)}
+.sym-gh h4 .sym-btn{margin-left:auto;min-height:30px;padding:0 9px}
+.sym-arch-act a.sym-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.sym-arch-cloud{font-style:normal}

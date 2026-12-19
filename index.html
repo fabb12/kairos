@@ -244,6 +244,15 @@
         <button type="button" class="ghost" id="btnSymArchive" title="Resoconti e PDF dei simposi passati">📚 Simposi salvati</button>
         <p class="hint">Ogni simposio concluso si salva da solo qui, con il resoconto e il rapporto PDF. Durante il simposio «📋 Riassunto» e «⬇️ PDF finora»
           riassumono quello che si è detto fino a quel momento, senza fermare la discussione.</p>
+        <h4>☁️ Archivio su GitHub</h4>
+        <p class="hint">Ogni simposio concluso si salva anche su GitHub (rapporto PDF e resoconto in Markdown), nel ramo <code>simposi</code> del repository,
+          così lo apri da qualsiasi dispositivo in «📚 Simposi salvati» o su github.com. Basta che il server delle chiavi abbia <code>GITHUB_TOKEN</code>;
+          altrimenti scrivi qui un tuo token (GitHub → Settings → Developer settings → Fine-grained tokens, solo questo repository, permesso «Contents: Read and write»).
+          <b>Attenzione:</b> se il repository è pubblico, i simposi li può leggere chiunque: meglio un repository privato.</p>
+        <label>Repository <input id="sGhRepo" type="text" placeholder="proprietario/nome (vuoto = quello dell'app)" autocomplete="off" spellcheck="false"></label>
+        <label>Token GitHub
+          <span class="row"><input id="sGhToken" type="password" placeholder="github_pat_… (facoltativo con il server delle chiavi)" autocomplete="off"><button type="button" class="ghost small" id="btnShowGhToken">Mostra</button></span></label>
+        <p class="hint" id="sGhHint"></p>
       </section>
       <section>
         <h3>Risposte e memoria</h3>
@@ -641,6 +650,8 @@
     <label class="check"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
     <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
     <label class="check"><input type="checkbox" id="symRepPdf"> Alla fine scarica il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
+    <label class="check"><input type="checkbox" id="symRepGh"> ☁️ Salva anche su GitHub, per vederlo da altri dispositivi</label>
+    <p class="hint" id="symRepGhHint"></p>
     <label class="sym-field">Modello per il rapporto PDF
       <select id="symRepModel">
         <option value="auto">Il più capace del fornitore (consigliato)</option>
