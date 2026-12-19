@@ -39,7 +39,7 @@ public class MainActivity extends Activity {
     static final String HOST = "fabb12.github.io";
     static final String PATH = "/kairos";
 
-    private static final int REQ_START = 1, REQ_WEB = 2, REQ_FILE = 3, REQ_GEO = 4, REQ_BRIDGE = 5;
+    private static final int REQ_START = 1, REQ_WEB = 2, REQ_FILE = 3, REQ_GEO = 4, REQ_BRIDGE = 5, REQ_NOTIF = 6;
 
     WebView web;
     private FrameLayout root;
@@ -51,7 +51,9 @@ public class MainActivity extends Activity {
     private GeolocationPermissions.Callback geoCb;
     private String geoOrigin;
     private Runnable afterBridgePerm;
-    private boolean askedSettings;
+    private boolean askedSettings, askedNotif;
+    /** lavoro in secondo piano (simposio): la WebView non va in pausa e c'è il servizio in primo piano */
+    private boolean bgKeep;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -175,7 +177,7 @@ public class MainActivity extends Activity {
             Runnable r = afterBridgePerm; afterBridgePerm = null; r.run();
         }
         // negato "per sempre": l'unico modo è dalle impostazioni dell'app
-        if (blocked && code != REQ_GEO) askSettings();
+        if (blocked && code != REQ_GEO && code != REQ_NOTIF) askSettings();
     }
 
     private void grantWeb(PermissionRequest req) {
@@ -317,6 +319,30 @@ public class MainActivity extends Activity {
                 : View.SYSTEM_UI_FLAG_VISIBLE);
     }
 
+    /* ---------- lavoro in secondo piano (il simposio) ----------
+       Acceso: servizio in primo piano con notifica e processore acceso (SymposiumService), WebView che non va in
+       pausa quando l'app passa in secondo piano o si spegne lo schermo, processo della pagina tenuto importante. */
+    void setBackground(boolean on, String title, String text) {
+        runOnUiThread(() -> {
+            if (on) {
+                if (Build.VERSION.SDK_INT >= 33 && !askedNotif && !has(Manifest.permission.POST_NOTIFICATIONS)) {
+                    askedNotif = true;
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIF);
+                }
+                if (!bgKeep) SymposiumService.start(this, title, text); else SymposiumService.update(this, title, text);
+                bgKeep = true;
+            } else if (bgKeep) {
+                bgKeep = false;
+                SymposiumService.stop(this);
+            }
+            if (Build.VERSION.SDK_INT >= 26) web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, !on);
+        });
+    }
+
+    void updateBackground(String title, String text) {
+        runOnUiThread(() -> { if (bgKeep) SymposiumService.update(this, title, text); });
+    }
+
     void keepAwake(boolean on) {
         runOnUiThread(() -> {
             if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -349,8 +375,11 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
-        bridge.pause();
-        web.onPause();
+        // durante il simposio la pagina continua a lavorare (e a parlare) anche in secondo piano o a schermo spento
+        if (!bgKeep) {
+            bridge.pause();
+            web.onPause();
+        }
         super.onPause();
     }
 
@@ -365,6 +394,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (bgKeep) { bgKeep = false; SymposiumService.stop(this); }
         bridge.destroy();
         web.destroy();
         super.onDestroy();

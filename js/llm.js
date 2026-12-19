@@ -178,7 +178,8 @@ async function callLLMOnce(messages, opt, U) {
   const photos = opt.images?.length ? opt.images : opt.image ? [opt.image] : [], photo = photos[0] || null, lastIdx = messages.length - 1;
   const capOf = (p, k) => p.label || (photos.length > 1 ? `Foto ${k + 1}` : '');
   if (messages[lastIdx]?.role === 'user') messages[lastIdx] = { ...messages[lastIdx], content: messages[lastIdx].content + '\n' + nowCtx() };
-  const model = (S.model || '').trim();
+  // opt.model: un altro modello dello stesso fornitore per una sola richiesta (es. il rapporto finale del simposio)
+  const model = (opt.model || S.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
   needKey();
   const base = baseUrl();
@@ -191,9 +192,12 @@ async function callLLMOnce(messages, opt, U) {
     const c5 = /claude-(?:(?:opus|sonnet|haiku)-5|opus-4-[78])|fable|mythos/i.test(model);
     if (!c5) body.temperature = Math.min(1, +S.temp);
     else {
-      body.output_config = { effort: 'low' };
+      // opt.effort (es. 'medium'): per i testi da leggere con calma (rapporti) il modello ragiona di più
+      const deep = !!opt.effort && opt.effort !== 'low';
+      body.output_config = { effort: opt.effort || 'low' };
       const canOff = !/opus-5-5|sonnet-5-5|fable|mythos/i.test(model);
-      if (canOff) body.thinking = { type: 'disabled' };
+      if (deep) body.max_tokens = maxTok() + 8000;   // ragionamento acceso (adattivo): spazio in più
+      else if (canOff) body.thinking = { type: 'disabled' };
       else if (/sonnet-5-5/i.test(model)) body.thinking = { type: 'between_tools' };   // Sonnet 5.5: niente ragionamento, risposta subito
       else body.max_tokens = maxTok() + 2048;
     }
@@ -242,7 +246,7 @@ async function callLLMOnce(messages, opt, U) {
     const gen = { temperature: +S.temp, maxOutputTokens: maxTok() };
     // i modelli "thinking" consumano token per ragionare: per i flash lo spegniamo, per gli altri diamo margine
     if (/flash/.test(model) && /2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
-    else if (/2\.5|[3-9]\.\d|thinking/.test(model)) gen.maxOutputTokens = maxTok() + 2048;
+    else if (/2\.5|[3-9]\.\d|thinking/.test(model)) gen.maxOutputTokens = maxTok() + (opt.effort && opt.effort !== 'low' ? 8000 : 2048);
     const body = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: messages.map((m, k) => ({ role: m.role === 'assistant' ? 'model' : 'user',
@@ -291,7 +295,7 @@ async function callLLMOnce(messages, opt, U) {
   else body.max_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
   if (!reasoning) body.temperature = +S.temp;
   // meno "ragionamento" = risposta molto più rapida (va bene per una chiacchierata)
-  if (official && reasoning) body.reasoning_effort = /gpt-5/.test(model) ? 'minimal' : 'low';
+  if (official && reasoning) body.reasoning_effort = opt.effort && opt.effort !== 'low' ? 'medium' : /gpt-5/.test(model) ? 'minimal' : 'low';
   if (stream) body.stream = true;
   // chiede il conteggio dei token anche in streaming (OpenAI, OpenRouter); chi non lo accetta viene riprovato senza
   if (stream && /api\.openai\.com|openrouter\.ai/.test(base)) body.stream_options = { include_usage: true };

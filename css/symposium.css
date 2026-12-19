@@ -258,3 +258,12 @@
 .sym-pt .sym-pop{bottom:auto;top:10px;left:50%;font-size:clamp(12px,4cqw,16px)}
 .sym-msg.flash{animation:symFlash 1.4s ease-out}
 @keyframes symFlash{0%,30%{background:color-mix(in srgb,var(--c,#fff) 26%,transparent)}}
+
+/* rapporto PDF (js/symreport.js) */
+#symRepCustom{display:block;width:100%;margin-top:6px}
+#symRepCustom[hidden]{display:none}
+.sym-pdfbtn.ready{border-color:var(--glow);box-shadow:0 0 0 1px color-mix(in srgb,var(--glow) 40%,transparent)}
+.sym-btn:disabled{opacity:.6;cursor:progress}
+.sym-pdfcard{border-color:color-mix(in srgb,var(--glow) 45%,transparent)}
+.sym-pdfcard p{margin:0 0 10px}
+.sym-pdfcard small{display:block;margin-top:6px;font-size:12px}

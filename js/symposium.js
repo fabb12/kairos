@@ -114,7 +114,25 @@ const symSave = () => store.set('kairos.sym', sym.setup);
 const SYM_CTX_MAX = 28000, SYM_CTX_KEEP = 200000;
 const symEsc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const symNorm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
-const symSleep = (ms) => new Promise(r => setTimeout(r, ms));
+/* timer che non si fermano in secondo piano: con la pagina nascosta (app in secondo piano, schermo spento) il browser
+   rallenta i timer della pagina fino a uno al minuto; quelli di un Worker no. Si usa il Worker solo quando serve. */
+const symWk = { w: null, id: 0, cb: new Map() };
+function symWorker() {
+  if (symWk.w !== null) return symWk.w;
+  try {
+    const src = 'onmessage=e=>setTimeout(()=>postMessage(e.data[0]),e.data[1])';
+    symWk.w = new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' })));
+    symWk.w.onmessage = (e) => { const f = symWk.cb.get(e.data); symWk.cb.delete(e.data); try { f?.(); } catch (err) { console.error(err); } };
+  } catch { symWk.w = false; }
+  return symWk.w;
+}
+function symTimeout(fn, ms) {
+  const w = document.hidden && symWorker();
+  if (!w) return setTimeout(fn, ms);
+  const id = ++symWk.id; symWk.cb.set(id, fn); w.postMessage([id, Math.max(0, ms)]); return 'w' + id;
+}
+function symClear(t) { if (typeof t === 'string') symWk.cb.delete(+t.slice(1)); else clearTimeout(t); }
+const symSleep = (ms) => new Promise(r => symTimeout(r, ms));
 const symRand = (a) => a[Math.floor(Math.random() * a.length)];
 const symShuffle = (a) => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const symWide = () => matchMedia('(min-width: 1000px)').matches;
@@ -250,16 +268,16 @@ function symCast(experts) {
 function symSayOne(e, text, opts = {}) {
   return new Promise((resolve) => {
     const synth = window.speechSynthesis, speed = (sym.setup.speed || 1) * (opts.rate || 1);
-    if (e.eng === 'mute' || !synth) { setTimeout(resolve, (700 + text.length * 52) / speed); return; }
+    if (e.eng === 'mute' || !synth) { symTimeout(resolve, (700 + text.length * 52) / speed); return; }
     let fin = false, wd = 0, started = false;
-    const end = () => { if (fin) return; fin = true; clearTimeout(wd); resolve(); };
+    const end = () => { if (fin) return; fin = true; symClear(wd); resolve(); };
     const u = new SpeechSynthesisUtterance(text);
     u.lang = S.lang || 'it-IT'; if (e.voice) u.voice = e.voice;
     u.rate = clamp((e.rate || 1) * speed, .5, 2); u.pitch = e.pitch || 1; u.volume = opts.vol ?? 1;
-    u.onstart = () => { started = true; opts.onStart?.(); clearTimeout(wd); wd = setTimeout(() => { try { synth.cancel(); } catch {} end(); }, 4000 + text.length * 120 / u.rate); };
+    u.onstart = () => { started = true; opts.onStart?.(); symClear(wd); wd = symTimeout(() => { try { synth.cancel(); } catch {} end(); }, 4000 + text.length * 120 / u.rate); };
     u.onend = end; u.onerror = end;
     // la voce non parte: si lascia il tempo di leggere la frase e si va avanti
-    wd = setTimeout(() => { if (!started) { try { synth.cancel(); } catch {} setTimeout(end, (500 + text.length * 50) / speed); } }, window.KAIROS_APP || IOS ? 9000 : 4000);
+    wd = symTimeout(() => { if (!started) { try { synth.cancel(); } catch {} symTimeout(end, (500 + text.length * 50) / speed); } }, window.KAIROS_APP || IOS ? 9000 : 4000);
     (symSayOne.us = symSayOne.us || []).push(u); if (symSayOne.us.length > 6) symSayOne.us.shift();   // Safari e Chrome perdono gli eventi se la frase non resta referenziata
     synth.speak(u);
     if (synth.paused) synth.resume();
@@ -268,7 +286,7 @@ function symSayOne(e, text, opts = {}) {
 function symHush() { try { window.speechSynthesis?.cancel(); } catch {} }
 // audio di una voce cloud, preparato in anticipo
 function symJob(e, text, emo) {
-  if (!e || e.eng === 'device' || e.eng === 'mute' || !text) return null;
+  if (!e || e.eng === 'device' || e.eng === 'mute' || !text || symSilent()) return null;   // in secondo piano niente audio (né crediti)
   if (!symCloudOk(e.eng)) { symCloudDown(e.eng); return null; }
   try { ensureAudio(); return CLOUD[e.eng].job(text, emo || 'sereno', .7, speakGen, false, e.voiceId); } catch (err) { warn('simposio', 'voce cloud', err.message); return null; }
 }
@@ -451,6 +469,7 @@ function symButtons() {
   symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
+  if (typeof symRepButtons === 'function') symRepButtons();
   symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
@@ -479,8 +498,9 @@ async function symStart() {
   symCast(sym.experts);
   Object.assign(sym, { on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
-    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '' });
-  try { sym.wake = await navigator.wakeLock?.request('screen'); } catch {}
+    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0 });
+  symBgOn();   // dentro il tocco di «Apri il simposio»: il mantenimento in secondo piano (non udibile) può partire
+  await symWakeLock();
   sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
   symView('live'); symTab('live'); symEl('symTable').dataset.k = ''; symRenderTable(); symRenderLog(); symNow(null);
   symEl('symThesis').innerHTML = '<span class="sym-muted">Il moderatore prepara la tesi…</span>';
@@ -803,12 +823,23 @@ async function symRun(g0) {
       if (!alive()) return;
       if (err?.name === 'AbortError' || cur.ctrl.signal.aborted) { const sp = symRedoSpec(sym.script.filter(x => x.kind === 'exp').pop()); if (!sp) { symFinish(); return; } cur = symGen(sp); continue; }
       sym.err = netMsg(err); warn('simposio', 'il modello non risponde', sym.err);
-      sym.paused = true; symButtons(); symStatus(`⚠️ Il modello non risponde (${sym.err}). Tocca «Riprendi» per riprovare.`);
-      await symUntilResumed(); if (!alive()) return;
+      // riprova da solo, a intervalli crescenti (anche a schermo spento nessuno tocca «Riprendi»); dopo 8 tentativi si ferma in pausa
+      sym.fails = (sym.fails || 0) + 1;
+      if (sym.fails <= 8) {
+        const wait = Math.min(120, 5 * 2 ** (sym.fails - 1));
+        symStatus(`⚠️ Il modello non risponde (${sym.err}). Riprovo tra ${wait} s… (${sym.fails}/8)`);
+        await symSleep(wait * 1000); if (!alive()) return;
+        if (sym.paused) { await symUntilResumed(); if (!alive()) return; }
+      } else {
+        sym.paused = true; symButtons(); symBgState(); symStatus(`⚠️ Il modello non risponde (${sym.err}). Tocca «Riprendi» per riprovare.`);
+        await symUntilResumed(); if (!alive()) return;
+        sym.fails = 0;
+      }
       cur = symGen(cur.spec); continue;
     }
     symThinking(e.id, false);
     if (!alive()) return;
+    sym.fails = 0;
     if (!item) { const sp = symRedoSpec(sym.script.filter(x => x.kind === 'exp').pop()); if (!sp) { symFinish(); return; } cur = symGen(sp); continue; }
     const sp = symSpeakItem(item, alive);
     await sp.handoff;
@@ -831,7 +862,7 @@ function symUntilResumed() {
   if (!sym.paused) return Promise.resolve();
   return new Promise(res => { sym.waitResume = res; });
 }
-function symResume() { sym.paused = false; symButtons(); const r = sym.waitResume; sym.waitResume = null; r?.(); }
+function symResume() { sym.paused = false; symButtons(); symBgState(); const r = sym.waitResume; sym.waitResume = null; r?.(); }
 
 /* ---------- la voce in scena ----------
    symSpeakItem fa parlare un intervento. handoff si risolve quando può partire il prossimo (alla fine, o al punto
@@ -853,9 +884,10 @@ function symSpeakItem(item, alive) {
   if (sym.turn - sym.obsAt >= 6 && !sym.closing) symObserve(sym.gen);
   const tag = item.phase === 'taglio' ? '⚡ interrompe' : item.phase === 'tagliato' ? '↩️ riprende' : '🗣️';
   symStatus(`${tag} ${e.name} · ${e.role} · intervento ${sym.turn}${sym.setup.max < 999 ? '/' + sym.setup.max : ''}`);
+  symBgState(`${e.name} · ${e.role} · intervento ${sym.turn}${sym.setup.max < 999 ? '/' + sym.setup.max : ''}`);
   (async () => {
     try {
-      if (item.job) await symSpeakCloud(item, e, hand, alive);
+      if (item.job && !symSilent()) await symSpeakCloud(item, e, hand, alive);
       else await symSpeakDevice(item, e, hand, alive);
     } catch (err) { warn('simposio', 'voce', err?.message); }
     hand(false);
@@ -881,7 +913,7 @@ async function symSpeakDevice(item, e, hand, alive) {
       // interrotto da una voce cloud: continua a parlare un attimo sopra, poi si ferma
       const est = (400 + s.text.length * 70) / ((e.rate || 1) * (sym.setup.speed || 1));
       let t0 = performance.now();
-      const p = symSayOne(e, s.text + ' ' + item.over, { onStart: () => { t0 = performance.now(); } });
+      const p = symSayOne(symSilent() ? { ...e, eng: 'mute' } : e, s.text + ' ' + item.over, { onStart: () => { t0 = performance.now(); } });
       await Promise.race([p, symSleep(est + 1500)]);
       const left = est - (performance.now() - t0);
       if (left > 0) await Promise.race([p, symSleep(left)]);
@@ -890,7 +922,7 @@ async function symSpeakDevice(item, e, hand, alive) {
       symHush(); symMouth(e.id, false);
       return;
     }
-    await symSayOne(e, s.text);
+    await symSayOne(symSilent() ? { ...e, eng: 'mute' } : e, s.text);   // app nascosta: la frase passa in silenzio
     symMouth(e.id, false);
     if (s.frag) { hand(true); symFlicker(e.id); return; }   // interrotto: il prossimo attacca subito
     if (!alive()) return;
@@ -917,8 +949,11 @@ async function symSpeakCloud(item, e, hand, alive) {
   let si = -1, cutGone = false, leadOv = sym.setup.real && Math.random() < .45 ? .15 + Math.random() * .3 : 0;
   symMouth(e.id, true);
   await new Promise((res) => {
-    const tick = setInterval(() => {
-      if (!alive()) { P.stop(.2); clearInterval(tick); res(); return; }
+    let tick = 0;
+    const clearInterval = () => { symClear(tick); tick = -1; };
+    const loop = () => { if (tick === -1) return; step(); if (tick !== -1) tick = symTimeout(loop, 60); };
+    const step = () => {
+      if (!alive() || symSilent()) { P.stop(.2); clearInterval(); res(); return; }   // app nascosta: la voce cloud tace
       const t = P.now(), d = est(), frac = d ? t / d : 0;
       const ci = bounds.findIndex(b => frac * total < b);
       const idx = ci < 0 ? item.say.length - 1 : ci;
@@ -926,8 +961,9 @@ async function symSpeakCloud(item, e, hand, alive) {
       for (const b of bcs) if (!b.go && frac >= b.frac) { b.go = true; symBackchannel(b, true); }
       if (item.cut && !cutGone && t >= d * item.sayLen / total) { cutGone = true; hand(true); setTimeout(() => P.stop(.45), 1200); }
       if (!item.cut && leadOv && job.done && d - t <= leadOv) hand(true);
-      if (P.ended) { clearInterval(tick); res(); }
-    }, 60);
+      if (P.ended) { clearInterval(); res(); }
+    };
+    tick = symTimeout(loop, 60);
   });
   symMouth(e.id, false);
 }
@@ -937,7 +973,7 @@ async function symBackchannel(b, overlapping) {
   L.emo = b.emo; symFace(L.id); symPop(L.id, b.text);
   const item = sym.log[sym.log.length - 1];
   if (item?.bcDone) { item.bcDone.push({ id: L.id, text: b.text }); symRenderEntry(item); }
-  if (L.eng === 'mute') return;
+  if (L.eng === 'mute' || symSilent()) return;
   if (b.job && !b.job.err) { symMouth(L.id, true); const P = symPlay(b.job, .6); await (overlapping ? Promise.resolve() : P.done); P.done.then(() => symMouth(L.id, false)); return; }
   if (L.eng === 'gemini') return;   // Gemini: niente richieste per i commenti, resta il fumetto
   // voce del dispositivo: sopra una voce cloud si sente insieme; sopra un'altra voce del dispositivo arriva tra due frasi
@@ -1046,31 +1082,90 @@ async function symObserve(g, final = false) {
   finally { sym.obsBusy = false; symRenderObs(); }
 }
 
+/* ---------- in secondo piano: la discussione continua, in silenzio ----------
+   Con l'app in secondo piano o lo schermo spento il simposio NON si ferma e NON si sente: gli esperti continuano a
+   discutere (il verbale, i numeri e l'Osservatorio vanno avanti), ma le voci tacciono; tornando all'app le voci
+   riprendono dalla frase successiva.
+   1) VOCI: con la pagina nascosta ogni frase è «muta» (dura il tempo di leggerla), i commenti non si sentono, le voci
+      cloud non vengono né preparate né suonate (niente crediti spesi); quella in corso si ferma subito.
+   2) MANTENIMENTO: il browser congela o rallenta le pagine nascoste che non suonano. Un oscillatore Web Audio a 25 Hz,
+      molto basso (sotto la soglia dell'udito, gli altoparlanti dei telefoni non lo riproducono), fa contare la pagina
+      come «attiva» senza lettore nella schermata di blocco e senza interrompere la musica di altre app.
+   3) TIMER: in secondo piano symSleep e i timer di guardia passano a un Worker (vedi symTimeout).
+   4) APP ANDROID: la WebView non va in pausa e un servizio in primo piano (notifica «Simposio in corso») tiene acceso
+      il processore a schermo spento (android/…/SymposiumService.java, KairosBg in android.js).
+   5) SCHERMO: finché l'app è davanti lo schermo resta acceso (wake lock, ripreso quando si torna).
+   6) RETE: se il modello non risponde si riprova da solo (vedi symRun). */
+const symSilent = () => document.hidden;
+const symBg = { osc: null, gain: null, text: '' };
+function symBgOn() {
+  try {
+    ensureAudio();
+    if (actx && !symBg.osc) {
+      const o = actx.createOscillator(), g = actx.createGain();
+      o.frequency.value = 25; g.gain.value = .005;   // circa -46 dB a 25 Hz: non si sente
+      o.connect(g); g.connect(actx.destination); o.start();
+      symBg.osc = o; symBg.gain = g;
+    }
+    if (actx?.state === 'suspended') actx.resume().catch(() => {});
+  } catch (err) { dbg('simposio', 'mantenimento in secondo piano non avviato', err?.message || ''); }
+  try { window.KairosBg?.start(`Simposio: ${sym.title || sym.topic || 'in corso'}`, 'Continua in silenzio anche a schermo spento'); } catch {}
+}
+// testo della notifica dell'app Android (chi sta parlando)
+function symBgState(text) {
+  if (text) symBg.text = text;
+  if (!(sym.on || sym.ending)) return;
+  const line = sym.paused ? 'In pausa' : (symBg.text || 'Il moderatore apre il simposio');
+  try { window.KairosBg?.update(`Simposio: ${sym.title || sym.topic || 'in corso'}`, line); } catch {}
+}
+function symBgOff() {
+  symBg.text = '';
+  try { symBg.osc?.stop(); symBg.osc?.disconnect(); symBg.gain?.disconnect(); } catch {}
+  symBg.osc = symBg.gain = null;
+  try { window.KairosBg?.stop(); } catch {}
+}
+// app nascosta: zittisce subito chi sta parlando (la discussione va avanti in silenzio)
+function symHushAll() {
+  symHush();
+  sym.players.forEach(P => { try { P.stop(.15); } catch {} });
+  sym.experts.forEach(e => symMouth(e.id, false));
+}
+// schermo acceso finché la pagina è davanti (il browser rilascia il blocco quando la si nasconde: va ripreso al ritorno)
+async function symWakeLock() {
+  if (sym.wake && !sym.wake.released) return;
+  try { sym.wake = await navigator.wakeLock?.request('screen'); sym.wake?.addEventListener?.('release', () => { if (sym.wake?.released) sym.wake = null; }); } catch {}
+}
+
 /* ---------- fine ---------- */
 function symStop(why = 'utente') {
   if (!sym.on) return;
-  sym.gen++; sym.on = false; sym.paused = false; sym.closing = false;
+  sym.gen++; sym.on = false; sym.paused = false; sym.closing = false; sym.t1 = Date.now();
   symAbortAll(); symHush();
   sym.players.forEach(P => { try { P.stop(.15); } catch {} });
   const r = sym.waitResume; sym.waitResume = null; r?.();
   sym.speakingId = -1;
   try { sym.wake?.release(); } catch {} sym.wake = null;
+  symBgOff();
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
-  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.`);
+  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «Scarica PDF» per il rapporto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
 }
 async function symFinish() {   // fine naturale: dopo il giro finale
   const g = sym.gen;
-  sym.on = false; sym.ending = true; sym.closing = false; symButtons(); symRenderTable(); symNow(null);
+  sym.on = false; sym.ending = true; sym.closing = false; sym.t1 = Date.now(); symButtons(); symRenderTable(); symNow(null);
   symAbortAll();
-  try { sym.wake?.release(); } catch {} sym.wake = null;
+  symBgState('🔭 Rapporto finale in preparazione');
   dbg('simposio', 'concluso', { interventi: sym.turn });
   if (sym.turn >= 3) {
     if (!symWide()) symTab('obs'); else symRenderObs();
-    await symObserve(g, true);
+    // il rapporto dell'osservatore e la sintesi per il PDF (js/symreport.js) si scrivono insieme
+    const rep = symObserve(g, true);
+    await (typeof symRepAuto === 'function' ? symRepAuto(g, rep) : rep);
   }
   sym.ending = false;
-  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Rapporto nell'Osservatorio.`);
+  try { sym.wake?.release(); } catch {} sym.wake = null;
+  if (g === sym.gen) symBgOff();
+  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`);
   symButtons(); symRenderObs();
 }
 
@@ -1380,6 +1475,7 @@ function symRenderObs() {
   box.innerHTML =
     (sym.summary ? `<section class="sym-card wide"><h4>📝 A che punto sono${sym.clima ? ` <small>· clima: ${symEsc(sym.clima)}</small>` : ''}</h4><p>${symEsc(sym.summary)}</p></section>` : '') +
     `<div class="sym-tiles wide">${tiles.map(t => `<div class="sym-tile" title="${symEsc(t[3])}"><small>${t[0]}</small><b>${t[1]} ${t[2]}</b></div>`).join('')}</div>` +
+    (typeof symRepCard === 'function' ? symRepCard() : '') +
     (sym.report ? `<section class="sym-card report wide"><h4>📄 Rapporto finale dell'osservatore</h4>${symMd(sym.report)}</section>` : sym.ending ? '<section class="sym-card wide"><p class="sym-muted">L\'osservatore sta scrivendo il rapporto finale…</p></section>' : '') +
     `<section class="sym-card wide"><h4>🔭 Comportamenti emergenti</h4>${sym.phen.length ? sym.phen.slice().reverse().map(p => {
       const [lab, ic] = SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente;
@@ -1510,7 +1606,7 @@ function symInit() {
   symEl('symClose').addEventListener('click', symClose);
   symEl('symPause').addEventListener('click', () => {
     if (!sym.on) return;
-    if (sym.paused) symResume(); else { sym.paused = true; symButtons(); symStatus('⏸ In pausa alla fine della frase…'); }
+    if (sym.paused) symResume(); else { sym.paused = true; symButtons(); symBgState(); symStatus('⏸ In pausa alla fine della frase…'); }
   });
   symEl('symEnd').addEventListener('click', () => {
     if (!sym.on) return;
@@ -1523,7 +1619,10 @@ function symInit() {
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
   symEl('symViewBtn').addEventListener('click', () => symSetView(symMeetView() ? 'detail' : 'meet'));
   symOnDoubleTap(symEl('symMeet'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
-  document.addEventListener('visibilitychange', () => { if (!document.hidden) symFaceStart(); });
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { symFaceStart(); if (sym.on || sym.ending) { symWakeLock(); symBgOn(); dbg('simposio', 'di nuovo in primo piano: tornano le voci'); } }
+    else if (sym.on) { symHushAll(); dbg('simposio', 'in secondo piano: continua in silenzio', { mantenimento: !!symBg.osc, app: !!window.KairosBg }); }
+  });
   symOnDoubleTap(symEl('symLive').querySelector('.sym-stage'), () => symSetView('meet'));
   symOnDoubleTap(symEl('symNow'), () => symSetView('meet'));
   if ('ResizeObserver' in window) new ResizeObserver(() => { if (sym.open && symMeetView()) symGalleryLayout(); }).observe(symEl('symGallery'));

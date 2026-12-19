@@ -440,6 +440,16 @@ public class KairosBridge {
     @JavascriptInterface
     public void keepAwake(boolean on) { act.keepAwake(on); }
 
+    // lavoro in secondo piano (simposio): vedi MainActivity.setBackground e SymposiumService
+    @JavascriptInterface
+    public void bgStart(String title, String text) { act.setBackground(true, title, text); }
+
+    @JavascriptInterface
+    public void bgUpdate(String title, String text) { act.updateBackground(title, text); }
+
+    @JavascriptInterface
+    public void bgStop() { act.setBackground(false, null, null); }
+
     @JavascriptInterface
     public void openSettings() { ui.post(act::openAppSettings); }
 

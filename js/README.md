@@ -14,7 +14,7 @@ caricati da `index.html` con normali `<script>`, **in quest'ordine**:
 | 6 | `hands.js` | Mani da cartone animato: pose, gesti all'italiana, comandi ("applaudi"), disegno |
 | 7 | `fx.js` | Effetti grafici (cuori, lacrime, note…), sfondo stellato, fumetto e avvisi |
 | 8 | `interaction.js` | Attività e sonno, richiamo dell'attenzione, tocchi sul volto, accelerometro e giroscopio |
-| 9 | `llm.js` | Prompt di sistema, chiamate a OpenAI/Claude/Gemini, elenco modelli, lettura dei tag (`[emo:…]`, `[azione:…]`, `[mano:…]`) |
+| 9 | `llm.js` | Prompt di sistema, chiamate a OpenAI/Claude/Gemini (con modello e sforzo scelti per una sola richiesta: `opt.model`, `opt.effort`), elenco modelli, lettura dei tag (`[emo:…]`, `[azione:…]`, `[mano:…]`) |
 | 10 | `voice.js` | Suoni nella voce ([ride], [sospira]…), voce del dispositivo, riproduzione delle frasi (`makeSpeaker`) |
 | 11 | `mic.js` | Microfono: ascolto, rilevatore di voce, salute del microfono, interruzione vocale (barge-in) |
 | 12 | `tts-cloud.js` | Voci cloud ElevenLabs e Cartesia |
@@ -28,10 +28,11 @@ caricati da `index.html` con normali `<script>`, **in quest'ordine**:
 | 20 | `contacts.js` | Rubrica di Kairos ("chiama mamma") |
 | 21 | `conversation.js` | Nome dell'utente, "cancella la memoria", il turno di conversazione (`send`) |
 | 22 | `dialog.js` | Dialogo e riunione tra Kairos (aggancio, scelta del tema, mosse di conversazione, turni e interruzioni con il fischio, canale in rete tramite il server delle chiavi) |
-| 23 | `symposium.js` | Simposio di esperti su un solo dispositivo: scelta degli esperti, turni, voci, interruzioni e voci sovrapposte, voci per genere, Osservatorio dei comportamenti emergenti, esportazione |
-| 24 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
-| 25 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
-| 26 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
+| 23 | `symposium.js` | Simposio di esperti su un solo dispositivo: scelta degli esperti, turni, voci, interruzioni e voci sovrapposte, voci per genere, Osservatorio dei comportamenti emergenti, esportazione, funzionamento in secondo piano (in silenzio, timer in un Worker, nuovi tentativi automatici) |
+| 24 | `symreport.js` | Rapporto PDF del simposio: sintesi con il modello più capace (punti nuovi e interessanti, valore aggiunto), statistiche e grafici dell'Osservatorio, verbale, scaricamento |
+| 25 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
+| 26 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
+| 27 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
 
 ## Regole
 - **Spazio dei nomi condiviso**: i file non sono moduli ES; le dichiarazioni in cima a ogni file
