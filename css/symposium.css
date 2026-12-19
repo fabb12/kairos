@@ -327,3 +327,6 @@
 .sym-rc-tema>p{margin:4px 0 6px}
 .sym-rc-pos{font-size:13px;margin:2px 0!important;color:var(--ink);opacity:.9}
 .sym-rc-pos i{font-style:normal;font-weight:600;margin-right:4px}
+.sym-rc-story{margin:0 0 10px;border:1px solid var(--line);border-radius:12px;padding:6px 12px;background:rgba(255,255,255,.03)}
+.sym-rc-story summary{cursor:pointer;font-weight:600;font-size:14px;padding:4px 0;color:var(--glow)}
+.sym-rc-story p{margin:6px 0}
