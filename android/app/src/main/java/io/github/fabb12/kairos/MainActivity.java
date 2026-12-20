@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.MutableContextWrapper;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
@@ -52,18 +53,42 @@ public class MainActivity extends Activity {
     private String geoOrigin;
     private Runnable afterBridgePerm;
     private boolean askedSettings, askedNotif;
-    /** lavoro in secondo piano (simposio): la WebView non va in pausa e c'è il servizio in primo piano */
-    private boolean bgKeep;
+    /** lavoro in secondo piano (simposio): la WebView non va in pausa e c'è il servizio in primo piano.
+     *  Statico: se l'app viene chiusa (tasto Indietro, app recenti) la pagina resta viva e la nuova attività la ritrova */
+    private static boolean bgKeep;
+    /** la pagina tenuta in vita dopo la chiusura dell'attività, mentre il simposio continua (servizio in primo piano) */
+    private static WebView keptWeb;
+    private static KairosBridge keptBridge;
 
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         root = new FrameLayout(this);
         root.setBackgroundColor(Color.parseColor("#0a0620"));
-        web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#0a0620"));
+        // l'app era stata chiusa durante un simposio: si riprende la stessa pagina, che nel frattempo ha continuato
+        boolean resumed = keptWeb != null;
+        if (resumed) {
+            web = keptWeb; bridge = keptBridge; keptWeb = null; keptBridge = null;
+            if (web.getContext() instanceof MutableContextWrapper) ((MutableContextWrapper) web.getContext()).setBaseContext(this);
+            if (web.getParent() instanceof ViewGroup) ((ViewGroup) web.getParent()).removeView(web);
+            bridge.attach(this);
+        } else {
+            // contesto sostituibile: se l'attività viene chiusa la pagina può restare viva sul contesto dell'applicazione
+            web = new WebView(new MutableContextWrapper(this));
+            web.setBackgroundColor(Color.parseColor("#0a0620"));
+        }
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
+        if (resumed) {
+            web.setWebViewClient(new Client());
+            web.setWebChromeClient(new Chrome());
+            web.setDownloadListener((url, ua, cd, mime, len) -> {
+                if (url.startsWith("http")) openExternal(Uri.parse(url));
+                else toast("Questo file non si può scaricare da qui.");
+            });
+            web.onResume();
+            return;
+        }
 
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0) WebView.setWebContentsDebuggingEnabled(true);
 
@@ -373,6 +398,8 @@ public class MainActivity extends Activity {
     public void onBackPressed() {
         if (customView != null) { hideCustom(); return; }
         if (web.canGoBack()) { web.goBack(); return; }
+        // durante il simposio «Indietro» manda l'app in secondo piano invece di chiuderla: la discussione continua
+        if (bgKeep) { moveTaskToBack(true); return; }
         super.onBackPressed();
     }
 
@@ -403,6 +430,15 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        // chiusa durante il simposio (app recenti, sistema): la pagina resta viva, staccata dallo schermo, finché
+        // il servizio in primo piano tiene acceso il processo; riaprendo Kairos la nuova attività la ritrova
+        if (bgKeep && !isChangingConfigurations()) {
+            root.removeView(web);
+            if (web.getContext() instanceof MutableContextWrapper) ((MutableContextWrapper) web.getContext()).setBaseContext(getApplicationContext());
+            keptWeb = web; keptBridge = bridge;   // il ponte resta legato a questa attività finché una nuova non la sostituisce
+            super.onDestroy();
+            return;
+        }
         if (bgKeep) { bgKeep = false; SymposiumService.stop(this); }
         bridge.destroy();
         web.destroy();
