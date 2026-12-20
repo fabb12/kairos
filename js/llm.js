@@ -151,7 +151,19 @@ async function callLLM(messages, opt = {}) {
   const C = llmCfg(opt.prov); opt = { ...opt, cfg: C };
   const U = { in: 0, out: 0, cache: 0, write: 0, search: 0 }, svc = C.preset;
   try { return await callLLMRaw(messages, opt, U); }
-  catch (err) { if (err.name !== 'AbortError') usageErr(svc, netMsg(err)); throw err; }
+  catch (err) {
+    // la chiave scritta nelle impostazioni è stata rifiutata ma il server delle chiavi ne ha una: si riprova con quella
+    const s2 = svcOf(llmBase(C)), m = String(err?.message || '');
+    const authBad = [401, 403].includes(err?.status) || (/credit|balance|billing|insufficient|invalid.{0,20}(api.?)?key|x-api-key|authentication/i.test(m) && [400, 402, 403, 429].includes(err?.status));
+    if (err?.name !== 'AbortError' && authBad && s2 && ownKey(s2) && !keyBad.has(s2) && proxyHas(s2)) {
+      keyBad.set(s2, netMsg(err));
+      warn('llm', `la tua chiave ${PRESETS[C.preset]?.label || s2} non funziona: uso quella del server delle chiavi`, netMsg(err));
+      toast(`🔑 La chiave ${C.preset === 'anthropic' ? 'Claude' : PRESETS[C.preset]?.label || s2} scritta nelle impostazioni non funziona (${netMsg(err)}): uso quella del server delle chiavi. Toglila o aggiornala in Impostazioni → Cervello.`);
+      try { return await callLLMRaw(messages, opt, U); }
+      catch (e2) { if (e2.name !== 'AbortError') usageErr(svc, netMsg(e2)); throw e2; }
+    }
+    if (err.name !== 'AbortError') usageErr(svc, netMsg(err)); throw err;
+  }
   finally {
     bump(svc, 'richieste'); bump(svc, 'token in', U.in); bump(svc, 'token out', U.out); bump(svc, 'token in cache', U.cache);
     bump(svc, 'token scritti in cache', U.write); bump(svc, 'ricerche web', U.search);

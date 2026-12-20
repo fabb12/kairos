@@ -21,7 +21,9 @@
 
 /* ---- schermo intero: solo occhi e bocca ---- */
 .top-right{display:flex;gap:8px}
-body.fs{background:#000;cursor:none}
+body.fs{background:#000}
+/* schermo intero col mouse: il puntatore si nasconde solo dopo qualche secondo fermo e torna appena lo muovi */
+body.fs.cursor-idle,body.fs.cursor-idle *{cursor:none}
 body.fs #ambient{background:radial-gradient(45% 38% at 50% 50%, color-mix(in srgb,var(--glow) 10%,transparent), transparent 75%),#000}
 body.fs #stars,body.fs .top,body.fs .bubble-zone,body.fs .composer,body.fs .thinking{display:none!important}
 body.fs .stage{padding:0}
