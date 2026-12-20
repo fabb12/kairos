@@ -34,6 +34,9 @@ const SYM_REP_KIND = {   // come si evidenziano i punti: [etichetta, colore]
 };
 const symRep = { busy: false, blob: null, name: '', key: '', j: null, model: '', err: '' };
 
+// il modello di moderatore, osservatore e rapporto (quello delle impostazioni, o del fornitore disponibile)
+const symMainModel = () => llmCfg(sym.mainProv || S.preset).model;
+
 /* ---------- quale modello scrive il rapporto ----------
    Automatico: Sonnet per le discussioni semplici, Opus per quelle complesse (lunghe, con molti esperti,
    un documento da discutere, un problema da risolvere o un dibattito a fazioni, molti cambi d'idea e fenomeni). */
@@ -55,9 +58,10 @@ function symRepComplex() {
 }
 function symRepModel() {
   const want = String(sym.setup.repModel || 'auto').trim();
-  if (want === 'same' || !want) return { model: '', label: S.model };
+  if (want === 'same' || !want) return { model: '', label: llmCfg(sym.mainProv || S.preset).model };
   if (want !== 'auto') return { model: want, label: want };
-  const R = SYM_REP_STRONG[S.preset]; if (!R) return { model: '', label: S.model };
+  const P = sym.mainProv || S.preset, cur = llmCfg(P).model;   // il fornitore di moderatore e rapporto
+  const R = SYM_REP_STRONG[P]; if (!R) return { model: '', label: cur };
   let list = null;
   try { list = (typeof modelCache !== 'undefined' && modelCache) || store.get(modelKey(), null)?.list || null; } catch {}
   const find = (res, fb) => { if (!list?.length) return fb || ''; for (const re of res) { const m = list.find(x => re.test(x.id)); if (m) return m.id; } return ''; };
@@ -65,13 +69,13 @@ function symRepModel() {
   if (R.light) {   // Sonnet o Opus secondo la complessità
     const pick = (cx.hard ? find(R.prefer, R.fallback) : find(R.light, R.lightFallback)) || find(R.prefer, R.fallback);
     const why = cx.hard ? `discussione complessa: ${cx.why.join(', ')}` : 'discussione semplice';
-    if (!pick || pick === S.model) return { model: '', label: S.model, why };
+    if (!pick || pick === cur) return { model: '', label: cur, why };
     return { model: pick, label: pick, why };
   }
   const pick = find(R.prefer, R.fallback);
   // se il modello del simposio è già il più capace (o non c'è niente di meglio) si usa quello
   const rank = (id) => { const i = R.prefer.findIndex(re => re.test(id || '')); return i < 0 ? 99 : i; };
-  if (!pick || pick === S.model || rank(S.model) <= rank(pick)) return { model: '', label: S.model };
+  if (!pick || pick === cur || rank(cur) <= rank(pick)) return { model: '', label: cur };
   return { model: pick, label: pick };
 }
 
@@ -155,18 +159,18 @@ async function symRepAsk(g) {
     if (g !== sym.gen) return null;
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
-      symStatus(`📑 Scrivo il resoconto con ${m || S.model}…`);
-      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 8000, signal: ctrl.signal, model: m || undefined, effort: t.effort, onDelta: () => {} });
+      symStatus(`📑 Scrivo il resoconto con ${m || symMainModel()}…`);
+      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 8000, signal: ctrl.signal, prov: sym.mainProv || undefined, model: m || undefined, effort: t.effort, onDelta: () => {} });
       if (g !== sym.gen) return null;
       // se la risposta è stata tagliata a metà si salva la parte completa (sintesi e riassunto vengono per primi)
       const j = symJson(raw) || symJsonRepair(raw);
-      if (j && (j.sintesi || j.punti)) { symRep.model = m || S.model; dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return symTurnFixDeep(j); }
-      warn('simposio', 'rapporto PDF: risposta non leggibile', `${m || S.model}: ${String(raw || '').slice(0, 160)}`);
+      if (j && (j.sintesi || j.punti)) { symRep.model = m || symMainModel(); dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return symTurnFixDeep(j); }
+      warn('simposio', 'rapporto PDF: risposta non leggibile', `${m || symMainModel()}: ${String(raw || '').slice(0, 160)}`);
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       const k = errKind(err);
-      warn('simposio', `rapporto PDF: ${m || S.model} non risponde (${k})`, netMsg(err));
-      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || S.model} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : k === 'server' ? 'il server del modello ha dato un errore' : k === 'timeout' ? 'il modello ci ha messo troppo' : netMsg(err);
+      warn('simposio', `rapporto PDF: ${m || symMainModel()} non risponde (${k})`, netMsg(err));
+      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || symMainModel()} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : k === 'server' ? 'il server del modello ha dato un errore' : k === 'timeout' ? 'il modello ci ha messo troppo' : netMsg(err);
       if (k === 'config') skip = m;
       else if (k === 'network' || k === 'server' || k === 'rate' || k === 'timeout') await symRepNet(g, k === 'rate' ? 15000 : 4000);
     } finally { sym.ctrl.delete(ctrl); }
@@ -186,11 +190,11 @@ async function symRepLite(g) {
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
       symStatus('📑 Scrivo almeno il riassunto…');
-      const raw = String(await callLLM([{ role: 'user', content: ask }], { system: sys, maxTokens: 1600, signal: ctrl.signal }) || '');
+      const raw = String(await callLLM([{ role: 'user', content: ask }], { system: sys, maxTokens: 1600, signal: ctrl.signal, prov: sym.mainProv || undefined }) || '');
       if (g !== sym.gen) return null;
       const sintesi = (raw.match(/RIASSUNTO\s*:\s*([\s\S]*?)(?:\n\s*ESITO\s*:|$)/i)?.[1] || raw.replace(/ESITO\s*:[\s\S]*$/i, '')).replace(/\s+/g, ' ').trim();
       const esito = (raw.match(/ESITO\s*:\s*([\s\S]*)$/i)?.[1] || '').replace(/\s+/g, ' ').trim();
-      if (sintesi.length > 40) { symRep.model = S.model; dbg('simposio', 'riassunto di riserva pronto'); return { sintesi: symTurnFix(sintesi), esito: symTurnFix(esito), lite: true }; }
+      if (sintesi.length > 40) { symRep.model = symMainModel(); dbg('simposio', 'riassunto di riserva pronto'); return { sintesi: symTurnFix(sintesi), esito: symTurnFix(esito), lite: true }; }
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       warn('simposio', 'riassunto di riserva non riuscito', netMsg(err));
@@ -511,7 +515,7 @@ function symRepBuild(j) {
   D.text('AL TAVOLO', M, chipY - 2, 7.6, 'F2', SYM_MUTED); D.y -= 10;
   x = M; let rowY = D.y - 12;
   sym.experts.forEach(e => {
-    const t = `${e.name}, ${e.role}`, w = D.tw(t, 8.4) + 20;
+    const t = `${e.name}, ${e.role}${symProvTag(e)}`, w = D.tw(t, 8.4) + 20;
     if (x + w > M + W) { x = M; rowY -= 15; }
     D.rrect(x, rowY - 4, w, 13, 6, symMix(e.color, .86)); D.circle(x + 7, rowY + 2.5, 3, e.color); D.text(t, x + 13, rowY, 8.4, 'F1', SYM_INK);
     x += w + 5;
