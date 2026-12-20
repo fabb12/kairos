@@ -16,7 +16,10 @@ let rec = null, listening = false, heard = '', heardConf = 0, reacting = false;
 const mic = { want: false, gen: 0, silence: 0, wd: 0, cap: 0, restart: 0, errs: 0, lastErr: '', lastSpeech: Date.now(),
   sess: null, endAt: 0, dead: 0, unclear: 0, quietN: 0, saidAt: 0 };   // salute del microfono: vedi micHealth e micWatch
 const micBtn = $('btnMic'), input = $('input');
-const convMode = () => !!SR && (S.hands || isFs() || dlg.on || dlg.calling || dlg.pairing);
+// conversazione a voce: il microfono si riapre da solo dopo ogni risposta. Vale a schermo intero, con «mani libere» e,
+// da quando parli con Kairos (scelta all'avvio, microfono o tocco), anche fuori dallo schermo intero (es. con la chat aperta).
+// Nel simposio il microfono resta spento (micBlocked).
+const convMode = () => !!SR && (S.hands || isFs() || mic.talk || dlg.on || dlg.calling || dlg.pairing);
 function cleanupRec() {
   clearTimeout(mic.silence); clearTimeout(mic.wd); clearTimeout(mic.cap);
   vadClose();
@@ -206,6 +209,8 @@ function voiceInput(txt, conf, err) {
   if (mood === 'ascolto') setMood(base, { i: baseI });
   scheduleRelisten(err);
 }
+// stai scrivendo nella chat: il microfono aspetta (riparte dopo la risposta o quando svuoti la casella)
+const typing = () => document.activeElement === input && !!input.value.trim();
 function scheduleRelisten(err = '') {
   clearTimeout(mic.restart);
   if (!mic.want || !convMode() || micBlocked()) return;
@@ -215,7 +220,7 @@ function scheduleRelisten(err = '') {
   // il microfono si chiude subito senza sentire nulla: non lo riapriamo a raffica (sul telefono ogni volta suona)
   const wait = mic.dead >= 3 ? Math.max(delay, Math.min(5000, 400 * 2 ** Math.min(mic.dead - 2, 4))) : delay;
   mic.restart = setTimeout(() => {
-    if (mic.want && convMode() && !busy && !talking && !reacting && !listening && !sleeping && !act.kind && !document.hidden) startListening();
+    if (mic.want && convMode() && !busy && !talking && !reacting && !listening && !sleeping && !act.kind && !document.hidden && !typing()) startListening();
   }, wait);
 }
 
@@ -250,7 +255,7 @@ function micSay(kind) {
 }
 function micFree() {
   if (busy || talking || reacting || act.kind || sleeping || offMode || sleepCmd || document.hidden) return false;
-  if (document.querySelector('.drawer.open')) return false;
+  if (document.querySelector('.drawer.open') || typing()) return false;
   try { if (clock.beep) return false; } catch {}
   return true;
 }
@@ -306,10 +311,15 @@ function toggleListening() {
     finishRec(); return;
   }
   if (busy || talking) interrupt();
-  mic.want = true; mic.lastSpeech = Date.now();
+  mic.want = true; mic.talk = true; mic.lastSpeech = Date.now();
   startListening();
 }
 micBtn.addEventListener('click', toggleListening);
+input.addEventListener('input', () => {
+  if (input.value.trim()) { if (listening && !heard.trim()) abortListening(); }
+  else scheduleRelisten();
+});
+input.addEventListener('blur', () => { if (!input.value.trim()) scheduleRelisten(); });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { abortListening(); stopSpeech(); bargeDisarm('app in background'); }
   else scheduleRelisten();
