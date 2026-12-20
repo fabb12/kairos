@@ -1341,6 +1341,24 @@ function symStop(why = 'utente') {
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
   symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «Scarica PDF» per il rapporto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
+  if (why === 'utente' || why === 'chiuso') symStopReport(sym.gen, why === 'utente');
+}
+// fermato a metà (o chiuso): come alla fine naturale si prepara il rapporto PDF, che si salva da solo nei «📚 Simposi salvati»
+async function symStopReport(g, recap) {
+  if (sym.turn < 2 || typeof symRepMake !== 'function') return;
+  symStatus('📋 Simposio fermato: preparo il rapporto PDF e lo salvo in «📚 Simposi salvati»…');
+  try {
+    const rep = sym.turn >= 3 && !sym.report ? symObserve(g, true) : null;
+    if (sym.turn >= 3) await symRepAuto(g, rep); else await symRepMake(g, rep);
+    try { await symArch.saving; } catch {}
+  } catch (err) { warn('simposio', 'rapporto dopo lo stop non riuscito', err?.message || String(err)); }
+  if (g !== sym.gen) return;
+  dbg('simposio', 'fermato: rapporto PDF', { pronto: !!symRep.blob, interventi: sym.turn });
+  symStatus(symRep.blob
+    ? `⏹ Simposio fermato dopo ${sym.turn} interventi: rapporto PDF pronto e salvato in «📚 Simposi salvati».`
+    : `⏹ Simposio fermato dopo ${sym.turn} interventi: il PDF non è riuscito${symRep.err ? ` (${symRep.err})` : ''}, tocca «Scarica PDF» per riprovare.`);
+  symButtons(); if (sym.open) symRenderObs();
+  if (recap && sym.turn >= 3 && sym.open && typeof symRecapEnd === 'function') symRecapEnd(g);
 }
 async function symFinish() {   // fine naturale: dopo il giro finale
   const g = sym.gen;
