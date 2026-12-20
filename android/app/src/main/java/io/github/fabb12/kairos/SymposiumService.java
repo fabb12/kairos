@@ -25,6 +25,8 @@ public class SymposiumService extends Service {
     static final String EXTRA_TITLE = "title", EXTRA_TEXT = "text";
 
     private PowerManager.WakeLock cpu;
+    /** inizio del simposio (ms): la notifica mostra da quanto dura, con un cronometro che avanza anche ad app chiusa */
+    static volatile long since;
 
     static void start(Context c, String title, String text) {
         Intent i = new Intent(c, SymposiumService.class).putExtra(EXTRA_TITLE, title).putExtra(EXTRA_TEXT, text);
@@ -77,8 +79,9 @@ public class SymposiumService extends Service {
                 .setContentText(text)
                 .setContentIntent(open)
                 .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setShowWhen(false);
+                .setOnlyAlertOnce(true);
+        if (since > 0) b.setWhen(since).setShowWhen(true).setUsesChronometer(true);
+        else b.setShowWhen(false);
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);
         return b.build();
     }
