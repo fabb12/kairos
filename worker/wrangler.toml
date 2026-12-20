@@ -31,6 +31,8 @@ new_sqlite_classes = ["KairosRoom"]
 # DEFAULT_ENGINE = "cartesia"
 # DEFAULT_PRESET = "openai"
 # DEFAULT_MODEL = "gpt-4o-mini"
+# modello predefinito per fornitore (simposio e cervello): DEFAULT_MODEL_OPENAI, DEFAULT_MODEL_ANTHROPIC…
+# DEFAULT_MODEL_OPENAI = "gpt-6.2-sol"
 # DEFAULT_CARTESIA_VOICE = ""
 # limite giornaliero di richieste per servizio (serve il KV qui sotto): DAILY_LIMIT vale per tutti,
 # DAILY_LIMIT_OPENAI / DAILY_LIMIT_CARTESIA / … per uno solo

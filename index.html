@@ -195,6 +195,11 @@
         <button type="button" class="primary" id="btnTest">Prova connessione</button>
         <p class="hint" id="testOut">La chiave resta solo in questo browser.</p>
       </section>
+      <section id="provModelsBox">
+        <h3>Modello per fornitore</h3>
+        <p class="hint">Il modello che usa ogni fornitore: vale per il simposio (gli esperti divisi tra Claude e OpenAI, il moderatore, il rapporto) e quando quel fornitore è il cervello di Kairos.</p>
+        <div id="provModels"></div>
+      </section>
       <section>
         <h3>Comportamento</h3>
         <label>Creatività <span class="val" id="vTemp"></span><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
@@ -596,6 +601,8 @@
       <span class="sym-status" id="symStatus" role="status"></span>
     </div>
     <button type="button" class="sym-btn" id="symPause" hidden aria-label="Pausa">⏸ <span>Pausa</span></button>
+    <button type="button" class="sym-btn" id="symSkip" hidden title="Salta il resto di questo intervento e passa al successivo" aria-label="Salta all'intervento successivo">⏭ <span>Salta</span></button>
+    <button type="button" class="sym-btn" id="symVoiceBtn" hidden title="Voce, velocità e volume, anche durante il simposio" aria-label="Impostazioni della voce" aria-expanded="false">🔊 <span>Voce</span></button>
     <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto" aria-label="Concludi">🏁 <span>Concludi</span></button>
     <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
     <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)" aria-label="Dettagli">☰ <span>Dettagli</span></button>
@@ -605,6 +612,15 @@
     <button type="button" class="sym-btn sym-pdfbtn" id="symPdf" hidden title="Rapporto PDF: sintesi, punti nuovi e interessanti, valore aggiunto, statistiche dell'Osservatorio e verbale" aria-label="Scarica il rapporto PDF">⬇️ <span>Scarica PDF</span></button>
     <button type="button" class="sym-btn" id="symExport" hidden title="Verbale in Markdown" aria-label="Esporta">📄 <span>Esporta</span></button>
     <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
+    <div class="sym-vpop" id="symVoicePop" role="dialog" aria-label="Voce del simposio" hidden>
+      <label class="check"><input type="checkbox" id="symLvVoice"> Falli parlare a voce</label>
+      <label class="sym-field">Velocità della voce <span class="val" id="symLvSpeedV"></span>
+        <input type="range" id="symLvSpeed" min="0.7" max="1.6" step="0.05"></label>
+      <label class="sym-field">Volume <span class="val" id="symLvVolV"></span>
+        <input type="range" id="symLvVol" min="0.1" max="1" step="0.05"></label>
+      <label class="check"><input type="checkbox" id="symLvReal"> Discussione realistica (interruzioni e commenti)</label>
+      <p class="hint">Vale dalla prossima frase. Con le voci cloud la velocità non cambia (la decide il servizio).</p>
+    </div>
   </header>
 
   <section class="sym-setup" id="symSetup">

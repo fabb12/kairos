@@ -384,6 +384,10 @@ export default {
     if (url.pathname === '/' || url.pathname === '/config') {
       const defaults = {};
       for (const [envName, setting] of Object.entries(DEFAULTS)) if (env[envName]) defaults[setting] = env[envName];
+      // modello predefinito di ogni fornitore (es. DEFAULT_MODEL_OPENAI = gpt-6.2-sol): l'app lo usa per quel fornitore
+      const models = {};
+      for (const k of Object.keys(env)) { const m = /^DEFAULT_MODEL_([A-Z]+)$/.exec(k); if (m && typeof env[k] === 'string' && env[k].trim()) models[m[1].toLowerCase()] = env[k].trim(); }
+      if (Object.keys(models).length) defaults.models = models;
       return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS, github: env.GITHUB_TOKEN ? ghCfg(env).repo : '' }, 200, origin);
     }
 

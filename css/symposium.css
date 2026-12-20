@@ -391,3 +391,13 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-mini.sym-half{width:auto;padding:0 10px;font-size:12.5px}
 .sym-models{margin:4px 0 8px}
 .sym-models summary{cursor:pointer;color:var(--muted);font-size:13px}
+
+/* durante il simposio: voce, velocità e volume */
+.sym-top{position:relative}
+.sym-vpop{position:absolute;right:10px;top:calc(100% + 6px);z-index:5;width:min(340px,calc(100vw - 20px));padding:12px 14px;border-radius:16px;
+  border:1px solid color-mix(in srgb,var(--glow) 40%,var(--line));background:#140d36;box-shadow:0 14px 40px rgba(0,0,0,.5)}
+.sym-vpop .sym-field{display:block;margin-top:10px;font-size:14px}
+.sym-vpop input[type=range]{width:100%;margin-top:4px}
+.sym-vpop .val{color:var(--glow);font-variant-numeric:tabular-nums;margin-left:6px}
+.sym-vpop .hint{margin:8px 0 0;font-size:12px}
+#symVoiceBtn[aria-expanded=true]{border-color:var(--glow)}
