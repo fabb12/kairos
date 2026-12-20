@@ -175,12 +175,14 @@ async function symRepAsk(g) {
       if (err?.name === 'AbortError') return null;
       const k = errKind(err);
       warn('simposio', `rapporto PDF: ${m || symMainModel()} non risponde (${k})`, netMsg(err));
-      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || symMainModel()} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : k === 'server' ? 'il server del modello ha dato un errore' : k === 'timeout' ? 'il modello ci ha messo troppo' : netMsg(err);
+      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `${m || symMainModel()} non ha accettato la richiesta: ${String(netMsg(err) || '').replace(/\s+/g, ' ').slice(0, 140)}` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : k === 'server' ? 'il server del modello ha dato un errore' : k === 'timeout' ? 'il modello ci ha messo troppo' : netMsg(err);
       if (k === 'config') skip = m;
       else if (k === 'network' || k === 'server' || k === 'rate' || k === 'timeout') await symRepNet(g, k === 'rate' ? 15000 : 4000);
     } finally { sym.ctrl.delete(ctrl); }
   }
-  // la sintesi completa non è riuscita: almeno il riassunto, con una richiesta breve e leggera
+  // la sintesi completa non è riuscita: almeno il riassunto, con una richiesta breve e leggera; tra un minuto si riprova
+  // anche la sintesi completa (un errore passeggero del server delle chiavi, per esempio mentre si cambiano le variabili)
+  if (g === sym.gen && !sym.on) setTimeout(() => { if (g === sym.gen) symRepRetryAuto(); }, 60000);
   return g === sym.gen ? symRepLite(g) : null;
 }
 // riassunto di riserva: testo semplice, verbale accorciato, poche parole in uscita (passa anche con una rete debole)
@@ -1027,7 +1029,8 @@ function symRecapEnd(g) {
 }
 // la sintesi finale non è riuscita (rete persa a schermo spento): quando torni o torna la rete, si riprova da soli
 function symRepRetryAuto() {
-  if (document.hidden || sym.on || sym.ending || symRep.busy || (symRep.j && !symRep.j.lite) || !symRep.err || sym.turn < 3 || symRep.retried >= 2) return;
+  // nell'app Android la pagina lavora anche in secondo piano; nel browser si aspetta il ritorno
+  if ((document.hidden && !window.KAIROS_APP) || sym.on || sym.ending || symRep.busy || (symRep.j && !symRep.j.lite) || !symRep.err || sym.turn < 3 || symRep.retried >= 2) return;
   symRep.retried = (symRep.retried || 0) + 1;
   dbg('simposio', 'riprovo la sintesi finale');
   const had = symRepHad();

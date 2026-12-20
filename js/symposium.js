@@ -697,17 +697,26 @@ async function symFrame(g) {
   const ask = `Esperti al tavolo: ${people}.\nObiettivo: ${SYM_GOALS[sym.setup.goal]?.[1] || ''}.\n` +
     (sym.ctx ? '\n' + symCtxBlock() + '\nLa discussione deve riguardare QUESTO documento: domanda e tesi devono nascere da ciò che dice (le sue affermazioni, le sue conclusioni, i suoi punti deboli).\n' : '') +
     (sym.topic ? `${sym.ctx ? 'Domanda del pubblico sul documento' : 'Tema proposto dal pubblico'}: «${sym.topic}».\n` : sym.ctx ? 'Il pubblico non ha fatto una domanda: scegli tu la questione più interessante e discutibile che il documento pone.\n' : 'Il pubblico non ha scelto un tema: scegline tu uno affascinante e controverso, su cui queste discipline abbiano molto da dirsi e possano dividersi.\n') +
+    (sym.topic ? 'Prima "tema": il tema o la domanda del pubblico riscritto pulito, in buon italiano: corretti ortografia, accenti, punteggiatura, maiuscole e gli errori tipici della dettatura vocale (parole sentite male, ripetizioni, intercalari), con lo stesso significato, la stessa forma (domanda resta domanda) e più o meno la stessa lunghezza; niente aggiunte. Poi ' : '') +
     'Formula: "titolo" (max 8 parole), "domanda" (la domanda centrale, una frase) e "tesi": un\'affermazione netta e discutibile, in una frase, su cui ogni esperto possa dirsi da -2 (del tutto contrario) a +2 (del tutto d\'accordo). La tesi non deve essere ovvia: deve poter dividere il tavolo.\n' +
-    'Formato: {"titolo": "...", "domanda": "...", "tesi": "..."}';
+    (sym.topic ? 'Formato: {"tema": "...", "titolo": "...", "domanda": "...", "tesi": "..."}' : 'Formato: {"titolo": "...", "domanda": "...", "tesi": "..."}');
   let j = null;
-  try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 500)); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
+  try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 800)); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
   if (g !== sym.gen) return;
+  // il tema del pubblico, sistemato dal moderatore (ortografia, punteggiatura, errori di dettatura): vale nel simposio,
+  // nel verbale e nel PDF, e resta nel riquadro dell'impostazione per la prossima volta
+  const fixed = String(j?.tema || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  if (sym.topic && fixed && fixed !== sym.topic && fixed.length >= Math.min(8, sym.topic.length / 2) && fixed.length <= sym.topic.length * 1.6 + 40) {
+    dbg('simposio', 'tema sistemato dal moderatore', { prima: sym.topic, dopo: fixed });
+    if (String(sym.setup.topic || '').trim() === sym.topic) { sym.setup.topic = fixed; symSave(); if (symEl('symTopic')) symEl('symTopic').value = fixed; }
+    sym.topic = fixed;
+  }
   sym.title = String(j?.titolo || sym.topic || sym.ctxName || 'Simposio').slice(0, 90);
   sym.question = String(j?.domanda || sym.topic || '').slice(0, 300);
   sym.thesis = String(j?.tesi || sym.topic || 'Il tema in discussione').slice(0, 300);
   symEl('symThesis').innerHTML = `<b>${symEsc(sym.title)}</b>${sym.ctx ? `<small class="sym-ctxtag">📎 ${symEsc(sym.ctxName || 'documento')}</small>` : ''}<span>Tesi: «${symEsc(sym.thesis)}»</span>`;
   symEl('symMeetTitle').textContent = sym.title; symEl('symMeetTitle').title = 'Tesi: «' + sym.thesis + '»';
-  const mod = { kind: 'mod', text: `${sym.ctx ? `Discutiamo il documento «${sym.ctxName || 'testo'}». ` : ''}${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
+  const mod = { kind: 'mod', text: `${sym.topic ? `Dal pubblico: «${sym.topic}». ` : ''}${sym.ctx ? `Discutiamo il documento «${sym.ctxName || 'testo'}». ` : ''}${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
   sym.log.push(mod); sym.script.push(mod);
   symRenderLog();
 }
