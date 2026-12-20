@@ -852,6 +852,8 @@ async function symRepRefreshed(hadJ) {
     try { const r = await symRepDownload(symRep.blob, symRep.name, false); if (r) toast(`📑 PDF aggiornato con il riassunto, salvato ${r.where}`); } catch {}
     symRep.dl = symRep.key;
   } else toast('📑 Riassunto pronto: il PDF aggiornato è nell\'archivio dei simposi.');
+  // il riassunto è arrivato dopo (riprovando): se sei fuori dall'app te lo dice una notifica
+  if (document.hidden) symNotify('📑 Resoconto pronto', `«${sym.title || 'Simposio'}»: il riassunto e il PDF aggiornato sono pronti. Tocca per aprirli.`, true);
 }
 const symRepHad = () => symRep.j ? (symRep.j.lite ? 'lite' : 'full') : '';
 // alla fine naturale del simposio: prepara il PDF insieme al rapporto dell'osservatore e lo scarica
@@ -984,20 +986,35 @@ function symRecapStop() { if (!symRecap.speaking) return; symRecap.speaking = fa
 // il simposio messo in pausa per la lettura riparte
 function symRecapResume() { if (!symRecap.paused) return; symRecap.paused = false; if (sym.on && sym.paused) symResume(); }
 // a fine simposio: subito se l'app è davanti, altrimenti notifica e resoconto al ritorno
-function symRecapEnd(g) {
-  if (g !== sym.gen) return;
-  if (!document.hidden) { symBgOff(); symRecapShow(true); return; }
-  symRecap.pending = true;
-  const title = 'Simposio concluso', text = `«${sym.title || 'Simposio'}»: torna in Kairos per il resoconto`;
-  // il lavoro in secondo piano è finito: si spegne il suono di mantenimento; nell'app Android resta la notifica «Simposio concluso»
-  try { symBg.osc?.stop(); symBg.osc?.disconnect(); symBg.gain?.disconnect(); } catch {}
-  symBg.osc = symBg.gain = null;
-  if (window.KairosBg) { try { window.KairosBg.done(title, text); } catch {} } else symBgOff();
+/* la notifica di fine simposio: arriva sempre (anche con l'app davanti) e dice se il resoconto è pronto */
+function symDoneText() {
+  const st = symRepStats(), t = `«${sym.title || 'Simposio'}» · ${sym.turn} interventi${st.mins ? ` in ${st.mins} ${st.mins === 1 ? 'minuto' : 'minuti'}` : ''}.`;
+  if (symRep.busy) return `${t} Sto scrivendo il resoconto: ti avviso quando è pronto.`;
+  if (symRep.j && !symRep.j.lite) return `${t} Il resoconto e il rapporto PDF sono pronti: tocca per aprirli.`;
+  if (symRep.j) return `${t} Il resoconto (riassunto breve) e il PDF sono pronti: tocca per aprirli.`;
+  return `${t} Il PDF è salvato, ma il riassunto non è riuscito: tocca per riprovare.`;
+}
+function symNotify(title, text, hidden = document.hidden) {
+  // nell'app Android: notifica di sistema (e si ferma il servizio in secondo piano); nel browser: notifica del service worker
+  if (window.KairosBg) { try { if (!hidden) symBgOff(); window.KairosBg.done(title, text); } catch {} return; }
+  if (!hidden) symBgOff();
   try {
     if (window.Notification && Notification.permission === 'granted')
       navigator.serviceWorker?.ready.then(r => r.showNotification(title, { body: text, tag: 'kairos-sym', renotify: true, icon: 'icons/icon-192.png' })).catch(() => { try { new Notification(title, { body: text }); } catch {} });
   } catch {}
-  dbg('simposio', 'concluso in secondo piano: resoconto al ritorno');
+}
+function symRecapEnd(g) {
+  if (g !== sym.gen) return;
+  const hidden = document.hidden;
+  if (hidden) {
+    symRecap.pending = true;
+    // il lavoro in secondo piano è finito: si spegne il suono di mantenimento
+    try { symBg.osc?.stop(); symBg.osc?.disconnect(); symBg.gain?.disconnect(); } catch {}
+    symBg.osc = symBg.gain = null;
+  }
+  symNotify('✅ Simposio concluso', symDoneText(), hidden);
+  dbg('simposio', 'concluso: notifica inviata', { secondoPiano: hidden, resoconto: symRep.j ? (symRep.j.lite ? 'breve' : 'completo') : 'no' });
+  if (!hidden) symRecapShow(true);
 }
 // la sintesi finale non è riuscita (rete persa a schermo spento): quando torni o torna la rete, si riprova da soli
 function symRepRetryAuto() {
