@@ -19,10 +19,13 @@
    Il PDF è scritto a mano come quello di files.js (A4, Helvetica, testo WinAnsi), con colori e grafici vettoriali. */
 
 const SYM_REP_STRONG = {   // il modello più capace di ogni fornitore: prima quelli trovati nell'elenco dei modelli
-  anthropic: { prefer: [/^claude-opus-5-5$/, /^claude-opus-5$/, /^claude-sonnet-5-5$/, /^claude-opus/, /^claude-sonnet/], fallback: 'claude-opus-5-5' },
+  // light: per le discussioni semplici basta un modello medio (Sonnet), più veloce e meno costoso
+  anthropic: { prefer: [/^claude-opus-5-5$/, /^claude-opus-5$/, /^claude-sonnet-5-5$/, /^claude-opus/, /^claude-sonnet/], fallback: 'claude-opus-5-5',
+    light: [/^claude-sonnet-5-5$/, /^claude-sonnet-5/, /^claude-sonnet/], lightFallback: 'claude-sonnet-5-5' },
   openai: { prefer: [/^gpt-5\.\d+$/, /^gpt-5$/, /^gpt-4\.1$/, /^gpt-4o$/], fallback: 'gpt-4.1' },
   gemini: { prefer: [/^gemini-[\d.]+-pro$/, /^gemini-[\d.]+-pro/, /pro/], fallback: 'gemini-2.5-pro' },
-  openrouter: { prefer: [/^anthropic\/claude-opus/, /^anthropic\/claude-sonnet/, /^openai\/gpt-5$/, /^openai\/gpt-4\.1$/], fallback: '' },
+  openrouter: { prefer: [/^anthropic\/claude-opus/, /^anthropic\/claude-sonnet/, /^openai\/gpt-5$/, /^openai\/gpt-4\.1$/], fallback: '',
+    light: [/^anthropic\/claude-sonnet/], lightFallback: '' },
   groq: { prefer: [/llama-3\.3-70b/, /70b/], fallback: '' },
   mistral: { prefer: [/^mistral-large-latest$/, /large/], fallback: 'mistral-large-latest' }
 };
@@ -31,7 +34,25 @@ const SYM_REP_KIND = {   // come si evidenziano i punti: [etichetta, colore]
 };
 const symRep = { busy: false, blob: null, name: '', key: '', j: null, model: '', err: '' };
 
-/* ---------- quale modello scrive il rapporto ---------- */
+/* ---------- quale modello scrive il rapporto ----------
+   Automatico: Sonnet per le discussioni semplici, Opus per quelle complesse (lunghe, con molti esperti,
+   un documento da discutere, un problema da risolvere o un dibattito a fazioni, molti cambi d'idea e fenomeni). */
+function symRepComplex() {
+  const st = sym.setup, turns = sym.turn || (st.max >= 999 ? 30 : st.max || 0), n = sym.experts.length || st.seats?.length || 0;
+  const ctx = (sym.ctx || st.ctx || '').length;
+  const cambi = sym.events?.filter(x => x.kind === 'cambio').length || 0, phen = sym.phen?.length || 0;
+  const pub = sym.log?.filter(l => l.kind === 'human').length || 0;
+  const why = []; let score = 0;
+  const add = (k, w) => { score += k; if (k) why.push(w); };
+  add(turns >= 30 ? 2 : turns >= 18 ? 1 : 0, `${turns} interventi`);
+  add(n >= 6 ? 2 : n >= 4 ? 1 : 0, `${n} esperti`);
+  add(ctx > 6000 ? 2 : ctx ? 1 : 0, 'un documento da discutere');
+  add(st.goal === 'problema' || st.goal === 'scontro' ? 1 : 0, (SYM_GOALS[st.goal]?.[0] || '').toLowerCase());
+  add(cambi >= 3 ? 1 : 0, `${cambi} cambi d'idea`);
+  add(phen >= 4 ? 1 : 0, `${phen} fenomeni emergenti`);
+  add(pub >= 2 ? 1 : 0, 'interventi del pubblico');
+  return { hard: score >= 4, score, why };
+}
 function symRepModel() {
   const want = String(sym.setup.repModel || 'auto').trim();
   if (want === 'same' || !want) return { model: '', label: S.model };
@@ -39,9 +60,15 @@ function symRepModel() {
   const R = SYM_REP_STRONG[S.preset]; if (!R) return { model: '', label: S.model };
   let list = null;
   try { list = (typeof modelCache !== 'undefined' && modelCache) || store.get(modelKey(), null)?.list || null; } catch {}
-  let pick = '';
-  if (list?.length) for (const re of R.prefer) { const m = list.find(x => re.test(x.id)); if (m) { pick = m.id; break; } }
-  else pick = R.fallback;
+  const find = (res, fb) => { if (!list?.length) return fb || ''; for (const re of res) { const m = list.find(x => re.test(x.id)); if (m) return m.id; } return ''; };
+  const cx = symRepComplex();
+  if (R.light) {   // Sonnet o Opus secondo la complessità
+    const pick = (cx.hard ? find(R.prefer, R.fallback) : find(R.light, R.lightFallback)) || find(R.prefer, R.fallback);
+    const why = cx.hard ? `discussione complessa: ${cx.why.join(', ')}` : 'discussione semplice';
+    if (!pick || pick === S.model) return { model: '', label: S.model, why };
+    return { model: pick, label: pick, why };
+  }
+  const pick = find(R.prefer, R.fallback);
   // se il modello del simposio è già il più capace (o non c'è niente di meglio) si usa quello
   const rank = (id) => { const i = R.prefer.findIndex(re => re.test(id || '')); return i < 0 ? 99 : i; };
   if (!pick || pick === S.model || rank(S.model) <= rank(pick)) return { model: '', label: S.model };
@@ -73,7 +100,7 @@ function symRepTranscript(max = 90000) {
     if (l.kind === 'human') return `[PUBBLICO, dopo il ${symTurnLbl(l.turn)}] ${l.text}`;
     const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
     const tag = [p != null ? symStance(p) : '', q != null && q !== p ? `in privato ${symStance(q)}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : '', l.idea ? `idea nuova: ${l.idea}` : ''].filter(Boolean).join('; ');
-    return `[${symTurnLbl(l.turn)}] ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero privato: ${l.thought})` : '');
+    return `[${symTurnLbl(l.turn)}] ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero nascosto di ${e?.first}${l.thoughtOn != null && symById(l.thoughtOn) ? `, mentre parlava ${symById(l.thoughtOn).first}` : ''}: ${l.thought})` : '');
   });
   let t = lines.join('\n');
   if (t.length > max) t = t.slice(0, max * .45) + '\n[… parte centrale omessa per lunghezza …]\n' + t.slice(-max * .5);
@@ -99,6 +126,7 @@ async function symRepAsk(g) {
     '{"sintesi": "6-8 frasi: di cosa si è discusso, come è andata, dove si è arrivati",\n' +
     ' "esito": "una frase netta sull\'esito",\n' +
     ' "riassunto": "il riassunto della discussione in 3-5 paragrafi separati da \\n\\n, in ordine cronologico: come si è aperta, chi ha sostenuto cosa e con quali argomenti, come hanno reagito gli altri, le svolte, come si è chiusa",\n' +
+    ' "pensieri_nascosti": "3-5 frasi: cosa pensavano davvero i partecipanti, senza dirlo, mentre parlavano gli altri (dai pensieri privati del verbale): chi dubitava, chi si irritava, chi era d\'accordo senza ammetterlo, e cosa rivela rispetto a quello che hanno detto ad alta voce",\n' +
     ' "temi": [{"titolo": "max 8 parole", "sintesi": "3-5 frasi su cosa si è detto", "posizioni": [{"chi": "Nome", "tesi": "la sua posizione in una frase"}]}],\n' +
     ' "punti": [{"testo": "il punto, 1-2 frasi", "tipo": "nuovo|interessante|controverso|condiviso", "chi": ["Nome"], "turno": 12, "perche": "perché conta, 1 frase"}],\n' +
     ' "idee_nuove": [{"idea": "l\'idea, 1-2 frasi", "origine": "come è nata: chi l\'ha lanciata, chi l\'ha ripresa, quali discipline si sono incrociate", "chi": ["Nome"], "potenziale": "dove può portare, 1 frase"}],\n' +
@@ -112,6 +140,7 @@ async function symRepAsk(g) {
     'Regole: "punti" da 6 a 12, ordinati per importanza, e marca "nuovo" SOLO ciò che è emerso durante la discussione e non era ovvio all\'inizio, "interessante" ciò che sorprende o illumina; "idee_nuove" solo idee nate davvero dal confronto (anche 0); un elemento di "contributi" per ogni partecipante; "voto" da 1 a 10 sul valore del confronto. ' +
     'Usa i nomi propri dei partecipanti. Niente markdown dentro i testi, niente emoji.';
   const pick = symRepModel();
+  dbg('simposio', 'rapporto: modello scelto', { modello: pick.label, perché: pick.why || '' });
   /* più tentativi, dal più ricco al più leggero: una risposta lunga può interrompersi a metà (rete del telefono che cambia,
      schermo spento, fornitore lento) e allora si riprova con meno ragionamento, poi con il modello del simposio e un verbale più corto */
   const tries = [
@@ -525,6 +554,21 @@ function symRepBuild(j) {
     D.gap(6);
   }
 
+  // --- i pensieri nascosti: cosa pensava ognuno mentre parlava l'altro ---
+  {
+    const gs = symThoughtGroups({ arch: false });
+    if (gs.length || j?.pensieri_nascosti) {
+      D.h1('Pensieri nascosti', 'Quello che ognuno pensava mentre parlava l\'altro, senza dirlo ad alta voce.');
+      if (j?.pensieri_nascosti) D.box([{ t: j.pensieri_nascosti, size: 10.2, lh: 1.45, gap: 0 }], { bg: '#f4f1fe', bar: '#9a6cff', pad: 11, after: 10 });
+      gs.forEach(g => {
+        D.need(40); D.para(`**${g.who}**`, { size: 10.4, after: 2 });
+        symSpread(g.items, 6).forEach(t => D.bullet(`*${t.when}:* «${t.text}»`, { size: 9.4, dot: g.color }));
+        D.gap(4);
+      });
+      D.gap(6);
+    }
+  }
+
   // --- i numeri principali ---
   D.h2('I numeri in un colpo d\'occhio');
   D.tiles([
@@ -828,10 +872,19 @@ const symRecap = { pending: false, speaking: false, mode: 'live', item: null };
 // cosa mostra il pannello: il simposio appena finito oppure uno salvato nell'archivio
 function symRecapCtx() {
   const a = symRecap.mode === 'item' && symRecap.item;
-  if (a) return { arch: true, j: a.j, title: a.title, turn: a.turn, st: a.st || {}, report: a.report || '', summary: a.summary || '', busy: false, err: '', pdf: !!a.hasPdf, t: a.t };
+  if (a) return { arch: true, thoughts: a.thoughts || [], j: a.j, title: a.title, turn: a.turn, st: a.st || {}, report: a.report || '', summary: a.summary || '', busy: false, err: '', pdf: !!a.hasPdf, t: a.t };
   const fresh = symRep.key === symRepKey();
   return { arch: false, live: sym.on || symRep.partial, stale: !!symRep.j && !fresh, j: symRep.j, title: sym.title, turn: symRep.turnAt || sym.turn, st: symRepStats(), report: sym.report, summary: sym.summary || '', busy: !!symRep.busy, err: symRep.err, pdf: !!symRep.blob };
 }
+// i pensieri nascosti, per esperto: { nome: [{ text, when }] } (dal simposio in corso o dall'archivio)
+function symThoughtGroups(c) {
+  const list = c.arch ? (c.thoughts || []) : symThoughts().map(t => ({ who: symById(t.id)?.first || '?', color: symById(t.id)?.color, text: t.text, when: symThoughtWhen(t) }));
+  const g = new Map();
+  list.forEach(t => { if (!g.has(t.who)) g.set(t.who, { who: t.who, color: t.color, items: [] }); g.get(t.who).items.push(t); });
+  return [...g.values()];
+}
+// al massimo n pensieri per esperto, distribuiti lungo la discussione
+const symSpread = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round(i * (a.length - 1) / (n - 1))]);
 const symRecapTxt = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 const symRecapVote = (v) => String(Math.round(+v * 10) / 10).replace('.', ',');
 // il testo da leggere: breve, nell'ordine in cui una persona lo racconterebbe
@@ -843,6 +896,7 @@ function symRecapSpeech(c = symRecapCtx()) {
   if (temi.length > 1) out.push(`Si è parlato di ${temi.slice(0, 4).join(', ').replace(/, ([^,]*)$/, ' e $1')}.`);
   if (!j && c.summary) out.push(symRecapTxt(c.summary));
   if (j?.esito) out.push('Esito: ' + symRecapTxt(j.esito));
+  if (j?.pensieri_nascosti) out.push('E quello che pensavano senza dirlo: ' + symRecapTxt(j.pensieri_nascosti));
   const ord = { nuovo: 0, interessante: 1 };
   const best = (Array.isArray(j?.punti) ? j.punti : []).filter(p => p?.testo && p.tipo in ord).sort((a, b) => ord[a.tipo] - ord[b.tipo]).slice(0, 3);
   if (best.length) out.push((best.some(p => p.tipo === 'nuovo') ? 'Le novità emerse: ' : 'I punti più interessanti: ') + best.map(p => symRecapTxt(p.testo).replace(/[.;:]+$/, '')).join('; ') + '.');
@@ -877,6 +931,14 @@ function symRecapHtml(c = symRecapCtx()) {
     (!c.busy && (!j || j.lite) ? `<div class="sym-rc-fail"><p>${j ? 'Questo è un riassunto breve: la sintesi completa (punti nuovi, valore aggiunto…) non è riuscita' : 'Non sono riuscito a scrivere il riassunto'}${c.err ? `: ${E(c.err)}` : ''}.</p>${!c.arch && sym.turn >= 2 ? `<button type="button" class="sym-btn" data-act="refresh">🔄 Riprova ${j ? 'la sintesi completa' : 'il riassunto'}</button>` : ''}</div>` : '') +
     (arr(j?.temi).length ? `<h4>🗂️ Di cosa si è parlato</h4>${arr(j.temi).filter(t => t.titolo || t.sintesi).map(t => `<div class="sym-rc-tema"><b>${E(t.titolo || '')}</b>${t.sintesi ? `<p>${E(t.sintesi)}</p>` : ''}` +
       `${arr(t.posizioni).filter(p => p.tesi).map(p => `<p class="sym-rc-pos"><i>${E(symFind(p.chi)?.first || p.chi || '')}</i> ${E(p.tesi)}</p>`).join('')}</div>`).join('')}` : '') +
+    (() => {   // cosa pensava ognuno, senza dirlo, mentre parlava l'altro
+      const gs = symThoughtGroups(c);
+      if (!gs.length && !j?.pensieri_nascosti) return '';
+      return `<h4>🤫 Pensieri nascosti <small>quello che pensavano mentre parlava l'altro, senza dirlo</small></h4>` +
+        (j?.pensieri_nascosti ? `<p>${E(j.pensieri_nascosti)}</p>` : '') +
+        (gs.length ? `<details class="sym-rc-th"${j?.pensieri_nascosti ? '' : ' open'}><summary>Esperto per esperto</summary>${gs.map(g => `<div class="sym-rc-thg" style="--c:${E(g.color || '#a59cd6')}"><b>${E(g.who)}</b>` +
+          symSpread(g.items, 4).map(t => `<p><small>${E(t.when)}</small> «${E(t.text)}»</p>`).join('') + '</div>').join('')}</details>` : '');
+    })() +
     `<div class="sym-rc-tiles">${tiles.map(t => `<div><small>${t[0]}</small><b>${E(t[1])}</b></div>`).join('')}</div>` +
     (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · ${E(symTurnLbl(p.turno))}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
     (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
@@ -1011,6 +1073,7 @@ async function symArchSave(extra = {}) {
     experts: sym.experts.map(e => `${e.name} (${e.role})`),
     st: { consenso: st.consenso, polar: st.polar, ideas: st.ideas, cambi: st.cambi, tagli: st.tagli, mins: st.mins },
     j: symRep.j || null, report: sym.report || '', summary: sym.summary || '', pdf: symRep.blob, partial: !!symRep.partial,
+    thoughts: symThoughts().map(t => ({ who: symById(t.id)?.first || '?', color: symById(t.id)?.color, text: t.text, when: symThoughtWhen(t) })),
     // un riassunto intermedio già visto non vale per il rapporto finale: quello torna «nuovo» finché non lo vedi
     seen: symRep.partial || (() => { const o = symArch.list.find(a => a.id === sym.t0); return !!o?.seen && !(o.partial && !symRep.partial); })(),
     uri: (() => { const o = symArch.list.find(a => a.id === sym.t0); return o && o.name === symRep.name ? o.uri || '' : ''; })(),
@@ -1197,6 +1260,14 @@ function symGhMd(j = symRep.j) {
   if (j?.riassunto) L.push(String(j.riassunto).trim(), '');
   if (j?.esito) L.push(`**Esito.** ${j.esito}`, '');
   L.push('## Come si schierano', '', symCampsText(true) || '–', '');
+  {
+    const gs = symThoughtGroups({ arch: false });
+    if (gs.length || j?.pensieri_nascosti) {
+      L.push('## Pensieri nascosti', '', '*Quello che ognuno pensava mentre parlava l\'altro, senza dirlo.*', '');
+      if (j?.pensieri_nascosti) L.push(j.pensieri_nascosti, '');
+      gs.forEach(g => { L.push(`**${g.who}**`, ''); g.items.forEach(t => L.push(`- *${t.when}:* «${t.text}»`)); L.push(''); });
+    }
+  }
   if (arr(j?.temi).length) { L.push('## Di cosa si è parlato', ''); arr(j.temi).forEach(t => { L.push(`### ${t.titolo || ''}`, '', t.sintesi || ''); arr(t.posizioni).forEach(p => p.tesi && L.push(`- **${symFind(p.chi)?.first || p.chi}:** ${p.tesi}`)); L.push(''); }); }
   if (arr(j?.punti).length) { L.push('## Punti salienti', ''); arr(j.punti).forEach(p => L.push(`- **${String(p.tipo || 'interessante').toUpperCase()}** · ${p.testo}${p.perche ? ` — ${p.perche}` : ''}`)); L.push(''); }
   if (arr(j?.idee_nuove).length) { L.push('## Idee nate dal confronto', ''); arr(j.idee_nuove).forEach(i => L.push(`- **${i.idea}**${i.origine ? ` — ${i.origine}` : ''}`)); L.push(''); }
@@ -1307,7 +1378,7 @@ function symRepInit() {
   const v = sym.setup.repModel || 'auto', known = v === 'auto' || v === 'same';
   sel.value = known ? v : 'custom'; inp.value = known ? '' : v; inp.hidden = known;
   pdf.checked = sym.setup.pdf !== false;
-  const hint = () => { const h = symEl('symRepHint'); if (h) h.textContent = sel.value === 'auto' ? `Ora: ${symRepModel().label || 'il modello del simposio'}.` : ''; };
+  const hint = () => { const h = symEl('symRepHint'); if (!h) return; const m = symRepModel(); h.textContent = sel.value === 'auto' ? `Ora: ${m.label || 'il modello del simposio'}${m.why ? ` (${m.why})` : ''}.` : ''; };
   sel.addEventListener('change', () => { inp.hidden = sel.value !== 'custom'; sym.setup.repModel = sel.value === 'custom' ? inp.value.trim() || 'auto' : sel.value; symSave(); hint(); if (sel.value === 'custom') inp.focus(); });
   inp.addEventListener('change', () => { sym.setup.repModel = inp.value.trim() || 'auto'; symSave(); });
   pdf.addEventListener('change', () => { sym.setup.pdf = pdf.checked; symSave(); });
