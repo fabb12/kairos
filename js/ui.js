@@ -383,7 +383,8 @@ function renderProvModels() {
     const P = PRESETS[p]; if (!P) return '';
     const cur = provModelOf(p), ready = typeof llmProvReady === 'function' && llmProvReady(p);
     const own = !!String(p === S.preset ? S.key : S.prov?.[p]?.key || '').trim();
-    const st = ready ? (own ? 'chiave tua' : 'chiave del server') : 'nessuna chiave: aggiungila scegliendo questo fornitore qui sopra o sul server';
+    const bad = own && keyBad.has(svcOf(PRESETS[p].base || ''));
+    const st = bad ? 'la tua chiave è stata rifiutata: uso quella del server (toglila o aggiornala)' : ready ? (own ? 'chiave tua' : 'chiave del server') : 'nessuna chiave: aggiungila scegliendo questo fornitore qui sopra o sul server';
     const sug = (PROV_MODELS[p] || []).slice();
     if (p === S.preset && modelCache?.length) for (const m of modelCache) if (!sug.some(x => x[0] === m.id)) sug.push([m.id, m.id]);
     const known = sug.some(x => x[0] === cur);
@@ -536,3 +537,12 @@ addEventListener('keydown', (e) => {
   if (e.key === 'f' || e.key === 'F') { isFs() ? exitFs() : enterFs(); }
   else if (e.key === ' ' && isFs()) { e.preventDefault(); toggleListening(); }
 });
+
+// puntatore del mouse nello schermo intero: visibile mentre lo muovi, nascosto dopo 3 secondi fermo
+(() => {
+  let t = 0;
+  addEventListener('mousemove', () => {
+    document.body.classList.remove('cursor-idle'); clearTimeout(t);
+    t = setTimeout(() => { if (isFs()) document.body.classList.add('cursor-idle'); }, 3000);
+  }, { passive: true });
+})();
