@@ -591,7 +591,10 @@
     <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge></filter></svg>
   <header class="sym-top">
     <b>🏛️ <span>Simposio</span></b>
-    <span class="sym-status" id="symStatus" role="status"></span>
+    <div class="sym-line">
+      <span class="sym-clock" id="symClock" hidden></span>
+      <span class="sym-status" id="symStatus" role="status"></span>
+    </div>
     <button type="button" class="sym-btn" id="symPause" hidden aria-label="Pausa">⏸ <span>Pausa</span></button>
     <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto" aria-label="Concludi">🏁 <span>Concludi</span></button>
     <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
@@ -671,13 +674,13 @@
     <p class="hint" id="symRepGhHint"></p>
     <label class="sym-field">Modello per il rapporto PDF
       <select id="symRepModel">
-        <option value="auto">Il più capace del fornitore (consigliato)</option>
+        <option value="auto">Automatico: Sonnet, oppure Opus se la discussione è complessa (consigliato)</option>
         <option value="same">Lo stesso del simposio</option>
         <option value="custom">Un altro: scrivo l'ID del modello…</option>
       </select>
       <input type="text" id="symRepCustom" placeholder="es. claude-opus-5-5, gpt-4.1, gemini-2.5-pro" maxlength="80" autocomplete="off" hidden>
     </label>
-    <p class="hint"><span id="symRepHint"></span> Il rapporto è una sola richiesta in più; se il modello scelto non risponde si usa quello del simposio. Puoi scaricarlo quando vuoi con «⬇️ Scarica PDF».</p>
+    <p class="hint"><span id="symRepHint"></span> In automatico il rapporto lo scrive Sonnet; Opus solo per le discussioni complesse (molti interventi o esperti, un documento, un problema o un dibattito a fazioni). Con altri fornitori, il loro modello più capace. Il rapporto è una sola richiesta in più; se il modello scelto non risponde si usa quello del simposio. Puoi scaricarlo quando vuoi con «⬇️ Scarica PDF».</p>
     <label class="sym-field">Voci
       <select id="symEngine"></select>
     </label>

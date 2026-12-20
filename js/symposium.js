@@ -446,7 +446,7 @@ function symOpen() {
 }
 function symClose() {
   if (sym.on) symStop('chiuso');
-  sym.open = false;
+  sym.open = false; symClockRun();
   const v = symEl('sym'); v.classList.remove('show'); setTimeout(() => { if (!sym.open) v.hidden = true; }, 250);
   document.body.classList.remove('sym-open');
   mic.want = sym.prevWant;
@@ -470,10 +470,49 @@ function symButtons() {
   symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
+  symClockRun();
   if (typeof symRepButtons === 'function') symRepButtons();
   symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
+/* ---------- l'orologio del simposio: quando è iniziato, da quanto si discute, quanti interventi mancano ---------- */
+const symClock = { timer: 0 };
+function symDur(ms) {
+  const t = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(t / 3600), m = Math.floor(t / 60) % 60, sec = String(t % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+function symClockText() {
+  if (!sym.t0) return null;
+  const end = sym.on ? 0 : sym.t1, ms = (end || Date.now()) - sym.t0;
+  const start = new Date(sym.t0).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
+  const max = sym.setup.max >= 999 ? 0 : sym.setup.max, done = sym.turn;
+  // nell'ultimo giro (anche se hai toccato «Concludi» prima) mancano le dichiarazioni finali di chi non l'ha ancora fatta
+  // (gli interventi già scritti ma non ancora detti, più le dichiarazioni finali ancora da scrivere)
+  const finals = sym.closing ? sym.script.filter(l => l.kind === 'exp' && !l.shown).length +
+    sym.experts.filter(e => !sym.script.some(l => l.kind === 'exp' && l.id === e.id && l.phase === 'chiusura')).length : null;
+  const left = finals != null ? finals : max ? Math.max(0, max - done) : null;
+  return { start, dur: symDur(ms), live: sym.on, done, max, left };
+}
+function symClockTick() {
+  const el = symEl('symClock'); if (!el) return;
+  const c = sym.open && !symEl('symLive').hidden && (sym.on || sym.ending || sym.turn) ? symClockText() : null;
+  el.hidden = !c;
+  if (!c) return;
+  const E = symEsc;
+  const turns = c.max
+    ? (c.live
+      ? `<span class="left${c.left <= 3 ? ' few' : ''}${c.left === 0 ? ' done' : ''}" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>· ${c.left === 0 ? 'ultime parole' : c.left === 1 ? 'ne manca 1' : `ne mancano ${c.left}`}${sym.closing && c.left ? ' (dichiarazioni finali)' : ''}</small></span>`
+      : `<span class="left done" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>interventi</small></span>`)
+    : `<span class="left" title="Interventi fatti (senza limite)">💬 ${c.done} <small>interventi · ${c.live && sym.closing ? (c.left === 1 ? 'ne manca 1 (dichiarazioni finali)' : `ne mancano ${c.left} (dichiarazioni finali)`) : 'senza limite'}</small></span>`;
+  el.innerHTML = `<span title="Ora di inizio">🕒 <small class="wide">iniziato alle</small> ${E(c.start)}</span>` +
+    `<span title="${c.live ? 'Da quanto dura la discussione' : 'Durata della discussione'}">${c.live && sym.paused ? '⏸' : '⏱'} <small class="wide">${c.live ? (sym.paused ? 'in pausa ·' : 'da') : 'durata'}</small> ${c.dur}</span>` + turns;
+  el.setAttribute('aria-label', `Iniziato alle ${c.start}, ${c.live ? 'in corso da' : 'durato'} ${c.dur}; ${c.max ? `${c.done} interventi su ${c.max}${c.live ? `, ne mancano ${c.left}` : ''}` : `${c.done} interventi`}`);
+}
+function symClockRun() {
+  clearInterval(symClock.timer); symClock.timer = 0;
+  symClockTick();
+  if (sym.open && (sym.on || sym.ending)) symClock.timer = setInterval(() => { if (!document.hidden) symClockTick(); }, 1000);
+}
 // tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)
 function symStageMode() { const m = sym.setup.stage; return m === 'round' || m === 'compact' ? m : (innerWidth < 1000 || innerHeight < 760 ? 'compact' : 'round'); }
 
@@ -604,7 +643,7 @@ function symPrompt(e) {
     `Poi, su una riga a parte, la tua scheda per l'osservatore, che il pubblico non sente:\n` +
     `META {"posizione": numero da -2 a 2 (quanto il tuo intervento sostiene la tesi), "convinzione": numero da -2 a 2 (cosa pensi davvero, in privato: può essere diverso), ` +
     `"daccordo_con": ["Nome"], "in_disaccordo_con": ["Nome"], "idea": "l'idea nuova che porti, in max 6 parole, o vuoto", "ripresa_da": "Nome di chi ha avuto l'idea che riprendi o sviluppi, o vuoto", ` +
-    `"cambio_idea": true o false, "pensiero": "quello che pensi davvero e non dici, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}\n` +
+    `"cambio_idea": true o false, "pensiero": "quello che hai pensato davvero mentre parlava chi ti ha preceduto (o che pensi adesso) e non dici ad alta voce, in prima persona, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}\n` +
     `I numeri della scheda sono solo per l'osservatore: quando parli non dire mai punteggi o numeri di posizione («sono a +1», «-2»); schierati come una persona vera, con le tue ragioni e le tue sfumature.`;
 }
 // la discussione già decisa (detta o in arrivo): è quella che conosce chi parla dopo
@@ -892,6 +931,7 @@ function symSpeakItem(item, alive) {
   const hand = (over) => { if (handed) return; handed = true; sp.overlapped = !!over; handRes(); };
   // entra nel verbale e nei numeri
   item.shown = true; item.speaking = true; item.turn = ++sym.turn;
+  symClockTick();
   sym.script.forEach(x => { if (x !== item) x.speaking = false; });
   sym.log.push(item); symAbsorb(e, item);
   if (item.spec?.human) sym.humanNote = '';
@@ -997,6 +1037,11 @@ async function symBackchannel(b, overlapping) {
   if (overlapping || !b.job) { symMouth(L.id, true); const p = symSayOne(L, b.text, { rate: 1.12, vol: .9 }); if (!overlapping) await p; p.then(() => symMouth(L.id, false)); }
 }
 
+/* i pensieri nascosti: cosa pensava ognuno, senza dirlo, mentre parlava l'altro */
+function symThoughts() {
+  return sym.log.filter(l => l.kind === 'exp' && l.thought).map(l => ({ id: l.id, turn: l.turn, text: l.thought, on: l.thoughtOn ?? -1, at: l.thoughtAt }));
+}
+const symThoughtWhen = (t) => t.on >= 0 && symById(t.on) ? `mentre parlava ${symById(t.on).first}${t.at ? ` (${symTurnLbl(t.at)})` : ''}` : `prima del suo ${symTurnLbl(t.turn)}`;
 /* ---------- i numeri dell'osservatorio ---------- */
 function symAbsorb(e, entry) {
   const m = entry.meta || {}, t = entry.turn;
@@ -1005,7 +1050,12 @@ function symAbsorb(e, entry) {
   const prevPub = e.pub.length ? e.pub[e.pub.length - 1].v : null;
   if (pub != null) e.pub.push({ t, v: pub });
   if (priv != null) e.priv.push({ t, v: priv });
-  if (m.pensiero) { e.thought = String(m.pensiero).slice(0, 160); entry.thought = e.thought; }
+  if (m.pensiero) {
+    e.thought = symTurnFix(String(m.pensiero)).slice(0, 160); entry.thought = e.thought;
+    // il pensiero è nato mentre parlava chi l'ha preceduto (l'ultimo esperto prima di questo intervento)
+    const i = sym.log.indexOf(entry), prev = [...sym.log.slice(0, i < 0 ? sym.log.length : i)].reverse().find(l => l.kind === 'exp' && l.id !== e.id);
+    if (prev) { entry.thoughtOn = prev.id; entry.thoughtAt = prev.turn; }
+  }
   const pro = symList(m.daccordo_con).filter(x => x.id !== e.id), contra = symList(m.in_disaccordo_con).filter(x => x.id !== e.id);
   pro.forEach(x => { symRel(e.id, x.id, 1); x.cited++; });
   contra.forEach(x => { symRel(e.id, x.id, -1); x.cited += .5; });
