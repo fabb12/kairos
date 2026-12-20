@@ -70,10 +70,10 @@ const symRepSaid = (l) => l.cut && (l.say || l.sents)?.length ? (l.say || l.sent
 function symRepTranscript(max = 90000) {
   const lines = sym.log.map(l => {
     if (l.kind === 'mod') return `[MODERATORE] ${l.text}`;
-    if (l.kind === 'human') return `[PUBBLICO, dopo l'intervento #${l.turn}] ${l.text}`;
+    if (l.kind === 'human') return `[PUBBLICO, dopo il ${symTurnLbl(l.turn)}] ${l.text}`;
     const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
     const tag = [p != null ? symStance(p) : '', q != null && q !== p ? `in privato ${symStance(q)}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : '', l.idea ? `idea nuova: ${l.idea}` : ''].filter(Boolean).join('; ');
-    return `#${l.turn} ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero privato: ${l.thought})` : '');
+    return `[${symTurnLbl(l.turn)}] ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero privato: ${l.thought})` : '');
   });
   let t = lines.join('\n');
   if (t.length > max) t = t.slice(0, max * .45) + '\n[… parte centrale omessa per lunghezza …]\n' + t.slice(-max * .5);
@@ -86,12 +86,12 @@ async function symRepAsk(g) {
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const sys = 'Sei un analista e redattore esperto: scrivi il rapporto finale di un simposio tra esperti di discipline diverse, per una persona che non l\'ha seguito e vuole capire in pochi minuti di cosa si è parlato, cosa è emerso di nuovo e quanto è valso il confronto. ' +
     'Sei preciso, concreto, mai generico: ogni affermazione si appoggia a ciò che è stato detto davvero (chi, quando). Scrivi in italiano. Rispondi SOLO con un oggetto JSON valido, senza altro testo e senza blocchi di codice. ' +
-    'Le posizioni dei partecipanti descrivile sempre a parole, come farebbe una persona (a favore, contro, in bilico, convinto, dubbioso, con le sue ragioni): mai numeri o punteggi come +1, -2 o «posizione 0».' +
+    'Le posizioni dei partecipanti descrivile sempre a parole, come farebbe una persona (a favore, contro, in bilico, convinto, dubbioso, con le sue ragioni): mai numeri o punteggi come +1, -2 o «posizione 0».' + SYM_NO_SIGLE +
     (sym.on ? ' ATTENZIONE: il simposio è ANCORA IN CORSO. Questo è un riassunto intermedio di quanto detto finora: non inventare una conclusione; in "esito" scrivi a che punto è la discussione e dove sta andando, e in "valore_aggiunto" giudica il confronto fin qui.' : '');
   const mkAsk = (maxChars) => `TITOLO: ${sym.title}\nDOMANDA: ${sym.question || '–'}\nTESI IN ESAME: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1] || ''}\nPARTECIPANTI: ${people}\n` +
     (sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (inizio: ${sym.ctx.slice(0, 3000).replace(/\s+/g, ' ')}…)\n` : '') +
     `\nNUMERI DELL'OSSERVATORIO:\n${symStatsText()}\nConsenso iniziale ${symPct(st.consenso0)}, finale ${symPct(st.consenso)}; polarizzazione iniziale ${symPct(st.polar0)}, finale ${symPct(st.polar)}. Idee nuove ${st.ideas}, idee riprese da altri ${st.riprese}, cambi d'idea ${st.cambi}, interruzioni ${st.tagli}.\n` +
-    `FENOMENI EMERGENTI SEGNALATI: ${sym.phen.map(p => `#${p.t} ${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n` +
+    `FENOMENI EMERGENTI SEGNALATI: ${sym.phen.map(p => `al ${symTurnLbl(p.t)}, ${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n` +
     (sym.report ? `RAPPORTO DELL'OSSERVATORE:\n${sym.report}\n` : '') +
     `\nVERBALE COMPLETO:\n${symRepTranscript(maxChars)}\n\n` +
     `SCHIERAMENTI ADESSO: ${symCampsText(true) || '–'}\n` +
@@ -127,16 +127,17 @@ async function symRepAsk(g) {
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
       symStatus(`📑 Scrivo il resoconto con ${m || S.model}…`);
-      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 7000, signal: ctrl.signal, model: m || undefined, effort: t.effort, onDelta: () => {} });
+      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 8000, signal: ctrl.signal, model: m || undefined, effort: t.effort, onDelta: () => {} });
       if (g !== sym.gen) return null;
-      const j = symJson(raw);
-      if (j && (j.sintesi || j.punti)) { symRep.model = m || S.model; dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return j; }
+      // se la risposta è stata tagliata a metà si salva la parte completa (sintesi e riassunto vengono per primi)
+      const j = symJson(raw) || symJsonRepair(raw);
+      if (j && (j.sintesi || j.punti)) { symRep.model = m || S.model; dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return symTurnFixDeep(j); }
       warn('simposio', 'rapporto PDF: risposta non leggibile', `${m || S.model}: ${String(raw || '').slice(0, 160)}`);
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       const k = errKind(err);
       warn('simposio', `rapporto PDF: ${m || S.model} non risponde (${k})`, netMsg(err));
-      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || S.model} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : netMsg(err);
+      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || S.model} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : k === 'server' ? 'il server del modello ha dato un errore' : k === 'timeout' ? 'il modello ci ha messo troppo' : netMsg(err);
       if (k === 'config') skip = m;
       else if (k === 'network' || k === 'server' || k === 'rate' || k === 'timeout') await symRepNet(g, k === 'rate' ? 15000 : 4000);
     } finally { sym.ctrl.delete(ctrl); }
@@ -148,7 +149,7 @@ async function symRepAsk(g) {
 async function symRepLite(g) {
   const people = sym.experts.map(e => `${e.name} (${e.role})`).join('; ');
   const sys = 'Riassumi in italiano una discussione tra esperti per una persona che non l\'ha seguita. Testo semplice, niente markdown, niente elenchi, niente emoji. ' +
-    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi.';
+    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi.' + SYM_NO_SIGLE;
   const ask = `TITOLO: ${sym.title}\nTESI IN ESAME: «${sym.thesis}»\nPARTECIPANTI: ${people}\nCOME SI SCHIERANO: ${symCampsText(true) || '–'}\n` +
     (sym.summary ? `NOTA DELL'OSSERVATORE: ${sym.summary}\n` : '') + `\nVERBALE:\n${symRepTranscript(24000)}\n\n` +
     'Rispondi esattamente in questo formato:\nRIASSUNTO: 8-12 frasi: di cosa si è parlato, chi ha sostenuto cosa e con quali argomenti, come si è evoluta la discussione, dove si è arrivati.\nESITO: una frase netta.';
@@ -160,7 +161,7 @@ async function symRepLite(g) {
       if (g !== sym.gen) return null;
       const sintesi = (raw.match(/RIASSUNTO\s*:\s*([\s\S]*?)(?:\n\s*ESITO\s*:|$)/i)?.[1] || raw.replace(/ESITO\s*:[\s\S]*$/i, '')).replace(/\s+/g, ' ').trim();
       const esito = (raw.match(/ESITO\s*:\s*([\s\S]*)$/i)?.[1] || '').replace(/\s+/g, ' ').trim();
-      if (sintesi.length > 40) { symRep.model = S.model; dbg('simposio', 'riassunto di riserva pronto'); return { sintesi, esito, lite: true }; }
+      if (sintesi.length > 40) { symRep.model = S.model; dbg('simposio', 'riassunto di riserva pronto'); return { sintesi: symTurnFix(sintesi), esito: symTurnFix(esito), lite: true }; }
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       warn('simposio', 'riassunto di riserva non riuscito', netMsg(err));
@@ -172,6 +173,12 @@ async function symRepLite(g) {
 // prima di riprovare: una pausa, e se il telefono è offline si aspetta che torni la rete (al massimo un minuto)
 async function symRepNet(g, ms = 3000) {
   await new Promise(r => setTimeout(r, ms));
+  // nel browser una pagina nascosta (app in secondo piano, schermo spento) viene congelata e la risposta lunga si interrompe:
+  // si riprova quando torni nell'app (nell'app Android il servizio in primo piano la tiene sveglia)
+  if (document.hidden && !window.KAIROS_APP && g === sym.gen) {
+    dbg('simposio', 'rapporto PDF: pagina nascosta, riprovo quando torni nell\'app');
+    await new Promise(r => { const t = setTimeout(r, 30 * 60e3), f = () => { if (!document.hidden) { clearTimeout(t); removeEventListener('visibilitychange', f); setTimeout(r, 800); } }; addEventListener('visibilitychange', f); });
+  }
   if (navigator.onLine !== false || g !== sym.gen) return;
   await new Promise(r => { const t = setTimeout(r, 60000); addEventListener('online', () => { clearTimeout(t); setTimeout(r, 1500); }, { once: true }); });
 }
@@ -369,7 +376,7 @@ function symPdfLine(D) {
   // i fenomeni emergenti: una tacca sull'asse del tempo
   sym.phen.forEach(p => { if (p.t >= t0 && p.t <= t1) { D.line(X(p.t), B, X(p.t), T, '#f0d9c8', .6, true); } });
   const step = Math.max(1, Math.ceil((t1 - t0) / 10));
-  for (let t = t0; t <= t1; t += step) D.text(`#${t}`, X(t), B - 11, 7, 'F1', SYM_MUTED, 'center');
+  for (let t = t0; t <= t1; t += step) D.text(`${t}°`, X(t), B - 11, 7, 'F1', SYM_MUTED, 'center');
   D.poly(h.map(p => [X(p.t), Y(p.consenso)]), '#2f7fd8', 1.8);
   D.poly(h.map(p => [X(p.t), Y(p.polar)]), '#e0632a', 1.8);
   D.poly(h.map(p => [X(p.t), Y(p.conform)]), '#9a6cff', 1.4, true);
@@ -465,7 +472,7 @@ function symRepBuild(j) {
   D.text(sym.on ? 'RIASSUNTO INTERMEDIO · SIMPOSIO IN CORSO' : 'RAPPORTO DEL SIMPOSIO', M, D.PH - 46, 8.5, 'F2', '#b9a8ff');
   D.y = D.PH - 54;
   D.draw(D.lay(title, 22, W, 'b'), M, 22, 26, '#ffffff', false);
-  const metaLine = [d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }), `${sym.turn} interventi`, st.mins ? `${st.mins} minuti` : '',
+  const metaLine = [d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }), `${sym.turn} interventi`, st.mins ? `${st.mins} ${st.mins === 1 ? 'minuto' : 'minuti'}` : '',
     `${sym.experts.length} esperti`, `obiettivo: ${SYM_GOALS[sym.setup.goal]?.[0] || '–'}`].filter(Boolean).join('  ·  ');
   D.y -= 4; D.draw(D.lay(metaLine, 9, W), M, 9, 13, '#cfc8ee', false);
   if (sym.ctx) { D.draw(D.lay(`Documento discusso: ${sym.ctxName || 'testo'}`, 8.6, W, 'i'), M, 8.6, 12, '#cfc8ee', false); }
@@ -489,13 +496,18 @@ function symRepBuild(j) {
     D.h2('In breve', SYM_ACC);
     D.box([{ t: j.sintesi, size: 10.8, lh: 1.48, gap: j.esito ? 7 : 0 }, ...(j.esito ? [{ t: `**Esito.** ${j.esito}`, size: 10.8, c: '#2b2165', gap: 0 }] : [])], { bg: '#f1edff', bar: SYM_ACC, pad: 12, after: 12 });
   } else {
-    D.box([{ t: `**Sintesi non disponibile.** Il modello non ha risposto${symRep.err ? ` (${symRep.err})` : ''}: qui trovi i numeri dell'Osservatorio, ${sym.report ? 'il rapporto dell\'osservatore ' : ''}e il verbale completo. Puoi riprovare con «Scarica PDF».`, size: 9.6, gap: 0 }], { bg: '#fff3ea', bar: '#e0632a', after: 12 });
+    const why = symRep.err ? ` (${symRep.err})` : '';
+    const note = j?.lite
+      ? `**Versione essenziale.** La sintesi completa non è riuscita${why}: qui sotto trovi il riassunto della discussione, i numeri dell'Osservatorio e il verbale. Kairos riprova da solo e aggiorna questo PDF; puoi anche toccare «Riprova la sintesi completa» nel resoconto.`
+      : `**Il riassunto non è ancora pronto.** Non sono riuscito a farlo scrivere al modello${why}. Succede soprattutto se l'app va in secondo piano o lo schermo si spegne mentre lo scrive. Kairos riprova da solo appena torni nell'app e aggiorna questo PDF (lo trovi in «Simposi salvati»); puoi anche toccare «Riprova il riassunto» nel resoconto. Intanto qui trovi i numeri dell'Osservatorio, ${sym.report ? 'il rapporto dell\'osservatore ' : ''}e il verbale completo.`;
+    D.box([{ t: note, size: 9.6, gap: 0 }], { bg: '#fff3ea', bar: '#e0632a', after: 12 });
   }
 
   // --- il riassunto della discussione: il racconto, dall'apertura alla chiusura ---
   {
     const paras = (t) => String(t || '').split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
-    const story = paras(j?.riassunto).length ? paras(j.riassunto) : j?.lite ? paras(j.sintesi) : [];
+    const temi = (Array.isArray(j?.temi) ? j.temi : []).filter(t => t?.sintesi).map(t => `${t.titolo ? `**${t.titolo}.** ` : ''}${t.sintesi}`);
+    const story = paras(j?.riassunto).length ? paras(j.riassunto) : j?.lite ? paras(j.sintesi) : temi.length ? temi : paras(j?.sintesi);
     D.h1('Riassunto della discussione', story.length ? 'Com\'è andata, dall\'apertura alla chiusura.' : 'Il filo della discussione, intervento per intervento.');
     if (story.length) {
       story.forEach(t => D.para(t, { size: 10.4, after: 8 }));
@@ -507,7 +519,7 @@ function symRepBuild(j) {
         const said = symRepSaid(l).replace(/\s+/g, ' ').trim(), first = (said.match(/^.{20,260}?[.!?…](?=\s|$)/) || [said.slice(0, 220) + (said.length > 220 ? '…' : '')])[0];
         if (l.kind === 'human') { D.bullet(`**Dal pubblico:** ${first}`, { size: 9.4, dot: SYM_MUTED }); return; }
         const e = symById(l.id), p = symNum(l.meta?.posizione);
-        D.bullet(`**${e?.first || '?'}** (#${l.turn}${p != null ? `, ${symStance(p)}` : ''}): ${first}`, { size: 9.4, dot: e?.color });
+        D.bullet(`**${e?.first || '?'}** (${symTurnLbl(l.turn)}${p != null ? `, ${symStance(p)}` : ''}): ${first}`, { size: 9.4, dot: e?.color });
       });
     }
     D.gap(6);
@@ -576,7 +588,7 @@ function symRepBuild(j) {
       const k = SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante, by = who(p.chi);
       D.box([{ t: `**${p.testo}**`, size: 10.4, badge: k, gap: 3 },
         ...(p.perche ? [{ t: p.perche, size: 9.4, c: '#45455a', gap: 2 }] : []),
-        ...(by || p.turno ? [{ t: [by, p.turno ? `intervento #${p.turno}` : ''].filter(Boolean).join(' · '), size: 8.2, c: SYM_MUTED, base: 'i', gap: 0 }] : [])],
+        ...(by || p.turno ? [{ t: [by, p.turno ? symTurnLbl(p.turno) : ''].filter(Boolean).join(' · '), size: 8.2, c: SYM_MUTED, base: 'i', gap: 0 }] : [])],
       { bg: symMix(k[1], .92), bar: k[1], pad: 9, after: 7 });
     });
   }
@@ -613,9 +625,9 @@ function symRepBuild(j) {
   if (svolte.length) {
     D.h1('Le svolte della discussione');
     svolte.forEach(s => {
-      const ls = D.lay(s.descrizione, 10, W - 58), h = ls.length * 14 + 6; D.need(h); const top = D.y;
+      const ls = D.lay(s.turno ? `Al ${symTurnLbl(s.turno)}: ${s.descrizione}` : s.descrizione, 10, W - 58), h = ls.length * 14 + 6; D.need(h); const top = D.y;
       D.line(M + 20, top, M + 20, top - h, '#d8d0fb', 1.4); D.circle(M + 20, top - 9, 9, SYM_ACC);
-      D.text(s.turno ? `#${s.turno}` : '•', M + 20, top - 12, 7, 'F2', '#ffffff', 'center');
+      D.text(s.turno ? `${s.turno}°` : '•', M + 20, top - 12, 7, 'F2', '#ffffff', 'center');
       D.y = top; D.draw(ls, M + 40, 10, 14, SYM_INK, false); D.y = top - h - 4;
     });
   }
@@ -641,7 +653,7 @@ function symRepBuild(j) {
   const cit = arr(j?.citazioni).filter(c => c?.testo);
   if (cit.length) {
     D.h1('Le frasi da ricordare');
-    cit.forEach(c => D.box([{ t: `«${c.testo}»`, size: 10.6, base: 'i', gap: 3 }, { t: `${symFind(c.chi)?.name || c.chi}${c.turno ? ` · intervento #${c.turno}` : ''}`, size: 8.4, c: SYM_MUTED, gap: 0 }],
+    cit.forEach(c => D.box([{ t: `«${c.testo}»`, size: 10.6, base: 'i', gap: 3 }, { t: `${symFind(c.chi)?.name || c.chi}${c.turno ? ` · ${symTurnLbl(c.turno)}` : ''}`, size: 8.4, c: SYM_MUTED, gap: 0 }],
       { bar: colorOf(c.chi), bg: '#fafafc', pad: 9, after: 6 }));
   }
 
@@ -691,7 +703,7 @@ function symRepBuild(j) {
     const [lab] = SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente;
     D.box([{ t: `**${p.titolo}**`, size: 10.2, badge: [lab.toUpperCase(), '#7a52e8'], gap: 3 }, { t: p.descrizione, size: 9.5, gap: p.prova ? 3 : 2 },
       ...(p.prova ? [{ t: `«${p.prova}»`, size: 9, base: 'i', c: '#45455a', gap: 2 }] : []),
-      { t: `intervento #${p.t}${p.chi.length ? ' · ' + p.chi.map(id => symById(id)?.first).join(', ') : ''}`, size: 8, c: SYM_MUTED, gap: 0 }], { bg: '#f4f1fe', pad: 9, after: 6 });
+      { t: `${symTurnLbl(p.t)}${p.chi.length ? ' · ' + p.chi.map(id => symById(id)?.first).join(', ') : ''}`, size: 8, c: SYM_MUTED, gap: 0 }], { bg: '#f4f1fe', pad: 9, after: 6 });
   });
   else D.para('L\'osservatore non ha segnalato comportamenti emergenti.', { size: 9.5, c: SYM_MUTED });
   if (sym.summary) { D.h2(`Ultima sintesi dell'osservatore${sym.clima ? ` · clima: ${sym.clima}` : ''}`); D.para(sym.summary, { size: 9.8 }); }
@@ -721,8 +733,8 @@ function symRepBuild(j) {
     const note = [p != null ? sgn(p) : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : ''].filter(Boolean).join(' · ');
     D.need(40); const top = D.y;
     D.circle(M + 4, top - 7.5, 3.2, e.color);
-    D.text(`#${l.turn}  ${e.name}`, M + 12, top - 10, 9.2, 'F2', SYM_INK);
-    D.text(`${e.role}${note ? ' · ' + note : ''}`, M + 18 + D.tw(`#${l.turn}  ${e.name}`, 9.2, 'F2'), top - 10, 7.8, 'F1', SYM_MUTED);
+    D.text(`${l.turn}° · ${e.name}`, M + 12, top - 10, 9.2, 'F2', SYM_INK);
+    D.text(`${e.role}${note ? ' · ' + note : ''}`, M + 18 + D.tw(`${l.turn}° · ${e.name}`, 9.2, 'F2'), top - 10, 7.8, 'F1', SYM_MUTED);
     D.y = top - 13;
     D.para(symRepSaid(l), { size: 9.4, x: M + 12, after: 2 });
     if (l.idea) D.para(`*Idea nuova:* ${l.idea}`, { size: 8.6, x: M + 12, c: '#0a7f62', after: 2 });
@@ -757,6 +769,7 @@ async function symRepMake(g, report = null) {
       const blob = symRepBuild(j);
       symRep.blob = blob; symRep.name = symRepName(); symRep.key = symRepKey(); symRep.partial = sym.on; symRep.turnAt = sym.turn;
       symArch.saving = symArchSave();   // nell'archivio dell'app: si rivede anche dopo averla chiusa
+      if (!sym.on && sym.setup.gh !== false) symArch.saving.then(() => symGhSave(true));   // e su GitHub, per gli altri dispositivi
       dbg('simposio', 'rapporto PDF pronto', { nome: symRep.name, kB: Math.round(blob.size / 1024), sintesi: !!j });
       return blob;
     } catch (err) { warn('simposio', 'rapporto PDF non riuscito', err?.message || String(err)); symRep.err = err?.message || String(err); return null; }
@@ -775,6 +788,7 @@ async function symRepDownload(blob, name, gesture) {
 // pulsante «⬇️ PDF»: prepara (se serve) e scarica
 async function symRepClick() {
   if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un rapporto.'); return; }
+  if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // PDF senza sintesi completa: si riprova a scriverla
   const fresh = symRep.blob && symRep.key === symRepKey();
   if (!fresh) toast(sym.on ? '📑 Preparo il PDF di quanto detto finora (il simposio continua): ci vuole un minuto…' : '📑 Preparo il rapporto PDF: ci vuole un minuto…');
   const g = sym.gen;
@@ -783,16 +797,26 @@ async function symRepClick() {
   const blob = await symRepMake(g, rep);
   if (!blob) { toast('Non sono riuscito a preparare il PDF' + (symRep.err ? `: ${symRep.err}` : '.')); return; }
   const r = await symRepDownload(blob, symRep.name, true);
-  if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}`);
+  if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}${symRep.j ? '' : ' (senza la sintesi del modello: ' + (symRep.err || 'non ha risposto') + ')'}`);
+  symRep.dl = symRep.key;
   symStatus(`📑 Rapporto PDF pronto: ${symRep.name}`);
 }
+// la sintesi è arrivata dopo (nuovo tentativo): il PDF già scaricato non l'aveva, quindi si salva quello aggiornato
+async function symRepRefreshed(hadJ) {
+  if (!symRep.blob || sym.on || !symRep.j || hadJ === 'full') return;
+  if (symRep.dl && sym.setup.pdf !== false) {
+    try { const r = await symRepDownload(symRep.blob, symRep.name, false); if (r) toast(`📑 PDF aggiornato con il riassunto, salvato ${r.where}`); } catch {}
+    symRep.dl = symRep.key;
+  } else toast('📑 Riassunto pronto: il PDF aggiornato è nell\'archivio dei simposi.');
+}
+const symRepHad = () => symRep.j ? (symRep.j.lite ? 'lite' : 'full') : '';
 // alla fine naturale del simposio: prepara il PDF insieme al rapporto dell'osservatore e lo scarica
 async function symRepAuto(g, report) {
   if (sym.turn < 3) return report;
   symStatus('📋 Preparo il resoconto del simposio…');
   const blob = await symRepMake(g, report);
   if (!blob || g !== sym.gen || sym.setup.pdf === false) return;
-  try { const r = await symRepDownload(blob, symRep.name, false); if (r) { toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); if (r.uri) symArchSave({ uri: r.uri }); } }
+  try { const r = await symRepDownload(blob, symRep.name, false); if (r) { symRep.dl = symRep.key; toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); if (r.uri) symArchSave({ uri: r.uri }); } }
   catch { toast('📑 Rapporto PDF pronto: tocca «Scarica PDF».'); }
 }
 /* ---------- il resoconto a fine simposio ----------
@@ -843,6 +867,7 @@ function symRecapHtml(c = symRecapCtx()) {
   const tiles = [['Consenso', symPct(st.consenso)], ['Polarizzazione', symPct(st.polar)], ['Idee nuove', st.ideas], ['Cambi d\'idea', st.cambi], ['Interruzioni', st.tagli], ['Minuti', st.mins ?? '–']];
   const va = j?.valore_aggiunto;
   return `<h3>📋 ${c.live ? 'Riassunto fin qui' : 'Resoconto'} <small>${E(c.title || 'Simposio')}${c.arch ? ` · ${E(symArchDate(c.t))}` : ''} · ${c.turn} interventi${st.mins ? ` · ${st.mins} min` : ''}${c.live ? ' · il simposio è in corso' : ''}</small></h3>` +
+    (!c.arch && !c.busy && symRep.blob && symGhOn() && (sym.on || sym.setup.gh === false || symGh.err) ? `<p class="sym-rc-stale">${symGh.err ? `GitHub: ${E(symGh.err)}. ` : ''}<button type="button" class="sym-btn" data-act="ghsave">☁️ Salva su GitHub</button></p>` : '') +
     (c.stale && !c.busy ? `<p class="sym-rc-stale">Nel frattempo ci sono stati altri interventi. <button type="button" class="sym-btn" data-act="refresh">🔄 Aggiorna il riassunto</button></p>` : '') +
     `<h4 class="sym-rc-h">📝 Riassunto della discussione</h4>` +
     (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : c.busy ? '<p class="sym-muted">Sto scrivendo il riassunto…</p>'
@@ -853,7 +878,7 @@ function symRecapHtml(c = symRecapCtx()) {
     (arr(j?.temi).length ? `<h4>🗂️ Di cosa si è parlato</h4>${arr(j.temi).filter(t => t.titolo || t.sintesi).map(t => `<div class="sym-rc-tema"><b>${E(t.titolo || '')}</b>${t.sintesi ? `<p>${E(t.sintesi)}</p>` : ''}` +
       `${arr(t.posizioni).filter(p => p.tesi).map(p => `<p class="sym-rc-pos"><i>${E(symFind(p.chi)?.first || p.chi || '')}</i> ${E(p.tesi)}</p>`).join('')}</div>`).join('')}` : '') +
     `<div class="sym-rc-tiles">${tiles.map(t => `<div><small>${t[0]}</small><b>${E(t[1])}</b></div>`).join('')}</div>` +
-    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · #${E(p.turno)}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
+    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · ${E(symTurnLbl(p.turno))}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
     (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
     (va ? `<h4>➕ Valore aggiunto${va.voto ? ` <span class="sym-rc-vote">${E(symRecapVote(va.voto))}/10</span>` : ''}</h4>${va.giudizio ? `<p>${E(va.giudizio)}</p>` : ''}` +
       (va.prima || va.dopo ? `<div class="sym-rc-pd"><div><small>All'inizio</small><p>${E(va.prima || '–')}</p></div><div><small>Alla fine</small><p>${E(va.dopo || '–')}</p></div></div>` : '') : '') +
@@ -917,10 +942,11 @@ function symRepRetryAuto() {
   if (document.hidden || sym.on || sym.ending || symRep.busy || (symRep.j && !symRep.j.lite) || !symRep.err || sym.turn < 3 || symRep.retried >= 2) return;
   symRep.retried = (symRep.retried || 0) + 1;
   dbg('simposio', 'riprovo la sintesi finale');
+  const had = symRepHad();
   symRep.blob = null;
   const pr = symRepMake(sym.gen, null);
   if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender();
-  pr.then(() => { if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender(); });
+  pr.then(() => { if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender(); symRepRefreshed(had); });
 }
 function symRecapReturn() {
   symRepRetryAuto();
@@ -936,9 +962,11 @@ async function symRecapClick() {
   symRecapShow(false);
   if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // senza sintesi completa: si riprova a scriverla
   if (!(symRep.blob && symRep.key === symRepKey())) {
+    const had = symRepHad();
     const g = sym.gen, rep = !sym.on && !sym.report && sym.turn >= 3 && !sym.ending ? symObserve(g, true) : null;
     const pr = symRepMake(g, rep); symRecapRender();
     await pr;
+    symRepRefreshed(had);
   }
   symRecapRender();
 }
@@ -985,7 +1013,8 @@ async function symArchSave(extra = {}) {
     j: symRep.j || null, report: sym.report || '', summary: sym.summary || '', pdf: symRep.blob, partial: !!symRep.partial,
     // un riassunto intermedio già visto non vale per il rapporto finale: quello torna «nuovo» finché non lo vedi
     seen: symRep.partial || (() => { const o = symArch.list.find(a => a.id === sym.t0); return !!o?.seen && !(o.partial && !symRep.partial); })(),
-    uri: (() => { const o = symArch.list.find(a => a.id === sym.t0); return o && o.name === symRep.name ? o.uri || '' : ''; })(), ...extra
+    uri: (() => { const o = symArch.list.find(a => a.id === sym.t0); return o && o.name === symRep.name ? o.uri || '' : ''; })(),
+    gh: symArch.list.find(a => a.id === sym.t0)?.gh || '', ...extra
   };
   try {
     await symArchTx('readwrite', s => s.put(item));
@@ -1017,11 +1046,14 @@ function symArchButton() {
   }
 }
 function symArchHtml() {
+  return symArchLocalHtml() + `<div class="sym-gh">${symGhHtml()}</div>`;
+}
+function symArchLocalHtml() {
   const E = symEsc;
   if (!symArch.list.length) return '<h3>📚 Simposi salvati</h3><p class="sym-muted">Ancora nessuno. A fine simposio il rapporto PDF e il resoconto si salvano qui da soli; durante il simposio puoi salvare quello che si è detto finora con «📋 Riassunto» o «⬇️ PDF finora».</p>';
   return `<h3>📚 Simposi salvati <small>${symArch.list.length} · restano in quest'app anche dopo averla chiusa (gli ultimi ${SYM_ARCH_MAX})</small></h3>` +
     symArch.list.map(a => `<div class="sym-arch-row${a.seen ? '' : ' new'}" data-id="${a.id}">
-      <button type="button" class="sym-arch-main" data-act="open"><b>${a.seen ? '' : '<i class="sym-arch-new">nuovo</i> '}${a.partial ? '<i class="sym-arch-new part">intermedio</i> ' : ''}${E(a.title)}</b>
+      <button type="button" class="sym-arch-main" data-act="open"><b>${a.seen ? '' : '<i class="sym-arch-new">nuovo</i> '}${a.partial ? '<i class="sym-arch-new part">intermedio</i> ' : ''}${a.gh ? '<i class="sym-arch-cloud" title="Salvato anche su GitHub">☁️</i> ' : ''}${E(a.title)}</b>
         <small>${E(symArchDate(a.t))} · ${a.turn} interventi${a.st?.mins ? ` · ${a.st.mins} min` : ''}${a.j?.valore_aggiunto?.voto ? ` · valore aggiunto ${E(symRecapVote(a.j.valore_aggiunto.voto))}/10` : ''}</small>
         ${a.j?.esito || a.j?.sintesi ? `<span>${E(symRecapTxt(a.j.esito || a.j.sintesi).slice(0, 160))}${symRecapTxt(a.j.esito || a.j.sintesi).length > 160 ? '…' : ''}</span>` : ''}</button>
       <div class="sym-arch-act"><button type="button" class="sym-btn" data-act="pdf" ${a.hasPdf ? '' : 'disabled'} title="Apri il PDF" aria-label="Apri il PDF">📄</button><button type="button" class="sym-btn" data-act="del" title="Elimina" aria-label="Elimina">🗑</button></div>
@@ -1034,12 +1066,15 @@ async function symArchShow(id = null) {
   if (id != null) {
     const a = symArch.list.find(x => x.id === id); if (!a) return;
     symRecap.mode = 'item'; symRecap.item = a; symArchSeen(id).then(symArchButton);
-  } else { symRecap.mode = 'list'; symRecap.item = null; }
+  } else { symRecap.mode = 'list'; symRecap.item = null; symGhLoad(true); }
   box.hidden = false; symRecapRender(); symEl('symRecapBody').scrollTop = 0;
 }
 async function symArchClick(ev) {
   const b = ev.target.closest('[data-act]');
   if (b?.dataset.act === 'refresh') return symRecapClick();
+  if (b?.dataset.act === 'ghrefresh') return symGhLoad(true);
+  if (b?.dataset.act === 'ghpdf') return symGhOpen(b.closest('[data-gh]')?.dataset.gh);
+  if (b?.dataset.act === 'ghsave') return symGhSave();
   const row = b?.closest('.sym-arch-row'); if (!row) return;
   const id = +row.dataset.id, a = symArch.list.find(x => x.id === id); if (!a) return;
   if (b.dataset.act === 'open') return symArchShow(id);
@@ -1055,12 +1090,15 @@ async function symArchOpenPdf(a) {
   if (!a) return;
   const full = await symArchGet(a.id), blob = full?.pdf;
   if (!blob) { toast('Il PDF di questo simposio non è più disponibile.'); return; }
-  const name = a.name || 'simposio-rapporto.pdf';
+  if (window.KairosFiles && a.uri) { try { KairosFiles.openFile(a.uri, 'application/pdf'); return; } catch {} }
+  await symOpenPdf(blob, a.name || 'simposio-rapporto.pdf', (uri) => { a.uri = uri; symArchTx('readwrite', s => s.put({ ...full, uri })).catch(() => {}); });
+}
+// apre un PDF: nell'app Android con il lettore del telefono (passando dalla cartella Download › Kairos), altrove in una scheda
+async function symOpenPdf(blob, name, onUri) {
   if (window.KairosFiles) {
     try {
-      if (a.uri) { KairosFiles.openFile(a.uri, 'application/pdf'); return; }
       const r = await saveFile(name, blob, true); rememberSaved(r, blob);
-      if (r.uri) { a.uri = r.uri; symArchTx('readwrite', s => s.put({ ...full, uri: r.uri })).catch(() => {}); KairosFiles.openFile(r.uri, r.mime || 'application/pdf'); }
+      if (r.uri) { onUri?.(r.uri); KairosFiles.openFile(r.uri, r.mime || 'application/pdf'); }
       else toast(`📑 PDF salvato ${r.where}`);
       return;
     } catch (e) { warn('simposio', 'PDF non aperto', e?.message || String(e)); }
@@ -1078,6 +1116,152 @@ function symArchNotice() {
     toast(`📚 Il simposio «${a.title}» è concluso: resoconto e PDF sono in Impostazioni → Carattere → «📚 Simposi salvati» (o di' «simposi salvati»).`);
     clearTimeout(toast.t); toast.t = setTimeout(() => symEl('toast')?.classList.remove('show'), 9000);   // più tempo per leggerlo
   }, 2500);
+}
+
+/* ---------- archivio su GitHub: i PDF visibili da tutti i dispositivi ----------
+   A fine simposio il rapporto PDF e il resoconto in Markdown vanno anche su GitHub, nel ramo «simposi» (cartella
+   «simposi») del repository: con il server delle chiavi (che ha GITHUB_TOKEN) oppure con un token personale scritto in
+   Impostazioni → Carattere. Da qualsiasi dispositivo «📚 Simposi salvati» li elenca e li apre; si vedono anche su github.com. */
+const SYM_GH_BRANCH = 'simposi', SYM_GH_DIR = 'simposi';
+const symGh = { list: null, url: '', err: '', busy: false, loading: false };
+const symGhToken = () => String(S.ghToken || '').trim();
+const symGhSrv = () => !symGhToken() && !!proxy.github && proxy.base === proxyBase();
+const symGhOn = () => !!symGhToken() || symGhSrv();
+function symGhRepo() {
+  const own = String(S.ghRepo || '').trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$|\/+$/g, '');
+  if (own) return own;
+  if (symGhSrv()) return proxy.github;
+  const m = /^([\w-]+)\.github\.io$/.exec(location.hostname), seg = location.pathname.split('/').filter(Boolean)[0];
+  return m && seg ? `${m[1]}/${seg}` : 'fabb12/kairos';
+}
+const symGhWhere = () => `github.com/${symGhRepo()} › ${SYM_GH_BRANCH}`;
+// con il token personale: le stesse chiamate del Worker, direttamente dal browser
+async function symGhApi(path, opt = {}) {
+  const r = await netFetch(`https://api.github.com/repos/${symGhRepo()}${path}`, { method: opt.method || 'GET', body: opt.body ? JSON.stringify(opt.body) : undefined,
+    headers: { authorization: `Bearer ${symGhToken()}`, accept: opt.raw ? 'application/vnd.github.raw' : 'application/vnd.github+json', 'x-github-api-version': '2022-11-28', ...(opt.body ? { 'content-type': 'application/json' } : {}) } });
+  if (opt.raw && r.ok) return r;
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { const e = new Error(r.status === 401 ? 'token GitHub non valido' : r.status === 403 || r.status === 404 ? `il token non può scrivere in ${symGhRepo()}` : `GitHub ${r.status}: ${d.message || 'errore'}`); e.status = r.status; throw e; }
+  return d;
+}
+async function symGhHead() {
+  try { return (await symGhApi(`/git/ref/heads/${SYM_GH_BRANCH}`)).object.sha; } catch (e) { if (e.status !== 404) throw e; }
+  const tree = await symGhApi('/git/trees', { method: 'POST', body: { tree: [{ path: 'README.md', mode: '100644', type: 'blob', content: '# Simposi di Kairos\n\nRapporti PDF e resoconti dei simposi, salvati dall\'app nella cartella `simposi`.\n' }] } });
+  const c = await symGhApi('/git/commits', { method: 'POST', body: { message: 'Archivio dei simposi di Kairos', tree: tree.sha, parents: [] } });
+  await symGhApi('/git/refs', { method: 'POST', body: { ref: `refs/heads/${SYM_GH_BRANCH}`, sha: c.sha } });
+  return c.sha;
+}
+async function symGhPut(files, message) {
+  if (symGhSrv()) {
+    const r = await netFetch(proxy.base + '/simposi', { method: 'POST', headers: { 'content-type': 'application/json', ...(S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {}) }, body: JSON.stringify({ files, message }) });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'server delle chiavi: errore ' + r.status); return d;
+  }
+  const head = await symGhHead(), base = await symGhApi(`/git/commits/${head}`), tree = [];
+  for (const f of files) { const b = await symGhApi('/git/blobs', { method: 'POST', body: { content: f.b64, encoding: 'base64' } }); tree.push({ path: `${SYM_GH_DIR}/${f.name}`, mode: '100644', type: 'blob', sha: b.sha }); }
+  const t = await symGhApi('/git/trees', { method: 'POST', body: { base_tree: base.tree.sha, tree } });
+  const c = await symGhApi('/git/commits', { method: 'POST', body: { message, tree: t.sha, parents: [head] } });
+  await symGhApi(`/git/refs/heads/${SYM_GH_BRANCH}`, { method: 'PATCH', body: { sha: c.sha } });
+  return { ok: true, url: `https://github.com/${symGhRepo()}/tree/${SYM_GH_BRANCH}/${SYM_GH_DIR}` };
+}
+async function symGhGetList() {
+  if (symGhSrv()) {
+    const r = await netFetch(proxy.base + '/simposi', { headers: S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {} });
+    const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || 'errore ' + r.status); return d;
+  }
+  const url = `https://github.com/${symGhRepo()}/tree/${SYM_GH_BRANCH}/${SYM_GH_DIR}`;
+  let items; try { items = await symGhApi(`/contents/${SYM_GH_DIR}?ref=${SYM_GH_BRANCH}`); } catch (e) { if (e.status === 404) return { files: [], url }; throw e; }
+  return { url, files: items.filter(x => x.type === 'file' && /\.(pdf|md)$/.test(x.name)).map(x => ({ name: x.name, size: x.size, url: x.html_url })) };
+}
+async function symGhGetFile(name) {
+  if (symGhSrv()) {
+    const r = await netFetch(proxy.base + '/simposi?file=' + encodeURIComponent(name), { headers: S.proxyPass ? { 'x-kairos-pass': S.proxyPass } : {} });
+    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'errore ' + r.status); return r.blob();
+  }
+  const r = await symGhApi(`/contents/${SYM_GH_DIR}/${encodeURIComponent(name)}?ref=${SYM_GH_BRANCH}`, { raw: true });
+  return new Blob([await r.arrayBuffer()], { type: name.endsWith('.pdf') ? 'application/pdf' : 'text/markdown' });
+}
+const symGhB64 = async (blob) => { const u = new Uint8Array(await blob.arrayBuffer()); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
+const symGhUtf8 = (t) => btoa(unescape(encodeURIComponent(t)));
+// il nome nel repository: data e ora d'inizio, poi il titolo (lo stesso simposio si sovrascrive, non si duplica)
+function symGhBase(t0 = sym.t0, title = sym.title) {
+  const d = new Date(t0 || Date.now()), p = (n) => String(n).padStart(2, '0');
+  const slug = symNorm(title || '').split(' ').filter(Boolean).slice(0, 6).join('-') || 'simposio';
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}-${slug}`;
+}
+// il resoconto in Markdown: si legge direttamente su github.com, anche dal telefono
+function symGhMd(j = symRep.j) {
+  const st = symRepStats(), arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [], d = new Date(sym.t1 || Date.now());
+  const L = [`# Simposio: ${sym.title || 'senza titolo'}`, '', `*${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })} · ${sym.turn} interventi${st.mins ? ` · ${st.mins} ${st.mins === 1 ? 'minuto' : 'minuti'}` : ''}${symRep.partial ? ' · riassunto intermedio, simposio in corso' : ''}*`, '',
+    `**Al tavolo:** ${sym.experts.map(e => `${e.name} (${e.role})`).join(', ')}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', `📄 Rapporto completo: [${symGhBase()}.pdf](${symGhBase()}.pdf)`, ''];
+  L.push('## Riassunto della discussione', '', j?.sintesi || sym.summary || '_Sintesi non disponibile._', '');
+  if (j?.riassunto) L.push(String(j.riassunto).trim(), '');
+  if (j?.esito) L.push(`**Esito.** ${j.esito}`, '');
+  L.push('## Come si schierano', '', symCampsText(true) || '–', '');
+  if (arr(j?.temi).length) { L.push('## Di cosa si è parlato', ''); arr(j.temi).forEach(t => { L.push(`### ${t.titolo || ''}`, '', t.sintesi || ''); arr(t.posizioni).forEach(p => p.tesi && L.push(`- **${symFind(p.chi)?.first || p.chi}:** ${p.tesi}`)); L.push(''); }); }
+  if (arr(j?.punti).length) { L.push('## Punti salienti', ''); arr(j.punti).forEach(p => L.push(`- **${String(p.tipo || 'interessante').toUpperCase()}** · ${p.testo}${p.perche ? ` — ${p.perche}` : ''}`)); L.push(''); }
+  if (arr(j?.idee_nuove).length) { L.push('## Idee nate dal confronto', ''); arr(j.idee_nuove).forEach(i => L.push(`- **${i.idea}**${i.origine ? ` — ${i.origine}` : ''}`)); L.push(''); }
+  const va = j?.valore_aggiunto;
+  if (va) L.push('## Valore aggiunto', '', `${va.voto ? `**${symRecapVote(va.voto)}/10.** ` : ''}${va.giudizio || ''}`, '', ...(va.prima ? [`- **All'inizio:** ${va.prima}`] : []), ...(va.dopo ? [`- **Alla fine:** ${va.dopo}`] : []), '');
+  if (arr(j?.domande_aperte).length) { L.push('## Domande aperte', ''); arr(j.domande_aperte).forEach(q => L.push(`- ${q}`)); L.push(''); }
+  L.push(`## Numeri`, '', `Consenso ${symPct(st.consenso)} · polarizzazione ${symPct(st.polar)} · idee nuove ${st.ideas} · cambi d'idea ${st.cambi} · interruzioni ${st.tagli}`, '', '---', '*Salvato da Kairos*', '');
+  return L.join('\n');
+}
+// salva PDF e resoconto del simposio in corso di lettura (dopo la fine, o a mano dall'archivio)
+async function symGhSave(quiet = false) {
+  if (!symGhOn() || !symRep.blob || symGh.busy) return null;
+  symGh.busy = true; symGh.err = '';
+  const base = symGhBase(), id = sym.t0;
+  try {
+    const files = [{ name: base + '.pdf', b64: await symGhB64(symRep.blob) }, { name: base + '.md', b64: symGhUtf8(symGhMd()) }];
+    const r = await symGhPut(files, `Simposio: ${sym.title || 'senza titolo'} (${sym.turn} interventi${symRep.partial ? ', intermedio' : ''})`);
+    symGh.list = null;
+    symArchSave({ gh: base });   // nell'archivio locale: ☁️
+    dbg('simposio', 'salvato su GitHub', { file: base, dove: symGhWhere() });
+    if (!quiet || !document.hidden) toast(`☁️ Salvato su GitHub (${symGhWhere()}): lo vedi da qualsiasi dispositivo`);
+    return r;
+  } catch (e) {
+    symGh.err = e?.message || String(e);
+    warn('simposio', 'salvataggio su GitHub non riuscito', symGh.err);
+    toast(`☁️ Non sono riuscito a salvare su GitHub: ${symGh.err}`);
+    return null;
+  } finally { symGh.busy = false; if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender(); void id; }
+}
+async function symGhLoad(force = false) {
+  if (!symGhOn() || symGh.loading || (symGh.list && !force)) return;
+  symGh.loading = true; symGh.err = '';
+  try { const d = await symGhGetList(); symGh.list = (d.files || []).sort((a, b) => b.name.localeCompare(a.name)); symGh.url = d.url || ''; }
+  catch (e) { symGh.err = e?.message || String(e); symGh.list = null; }
+  symGh.loading = false;
+  if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender();
+}
+function symGhHtml() {
+  const E = symEsc;
+  if (!symGhOn()) return `<h4>☁️ Su GitHub</h4><p class="sym-muted">Per vedere i simposi da altri dispositivi, salvali su GitHub: aggiungi <b>GITHUB_TOKEN</b> al server delle chiavi oppure scrivi un token in Impostazioni → Carattere → «Archivio su GitHub».</p>`;
+  const head = `<h4>☁️ Su GitHub <small>${E(symGhWhere())}${symGh.url ? ` · <a href="${E(symGh.url)}" target="_blank" rel="noopener">apri su github.com</a>` : ''}</small> <button type="button" class="sym-btn" data-act="ghrefresh" title="Aggiorna l'elenco">🔄</button></h4>`;
+  if (symGh.loading && !symGh.list) return head + '<p class="sym-muted">Carico l\'elenco…</p>';
+  if (symGh.err && !symGh.list) return head + `<p class="sym-muted">Non riesco a leggere l'elenco: ${E(symGh.err)}</p>`;
+  const pdfs = (symGh.list || []).filter(f => f.name.endsWith('.pdf'));
+  if (!pdfs.length) return head + '<p class="sym-muted">Ancora nessun simposio su GitHub: il prossimo che finisce si salva lì da solo.</p>';
+  const md = new Map((symGh.list || []).filter(f => f.name.endsWith('.md')).map(f => [f.name.replace(/\.md$/, ''), f]));
+  return head + pdfs.map(f => {
+    const b = f.name.replace(/\.pdf$/, ''), m = /^(\d{4})-(\d\d)-(\d\d)-(\d\d)(\d\d)-(.*)$/.exec(b);
+    const title = m ? m[6].replace(/-/g, ' ') : b, when = m ? `${+m[3]}/${+m[2]}/${m[1]} · ${m[4]}:${m[5]}` : '';
+    return `<div class="sym-arch-row gh" data-gh="${E(f.name)}"><button type="button" class="sym-arch-main" data-act="ghpdf"><b>${E(title.charAt(0).toUpperCase() + title.slice(1))}</b><small>${E(when)}${f.size ? ` · ${Math.round(f.size / 1024)} kB` : ''}</small></button>` +
+      `<div class="sym-arch-act"><button type="button" class="sym-btn" data-act="ghpdf" title="Apri il PDF" aria-label="Apri il PDF">📄</button>${md.get(b)?.url ? `<a class="sym-btn" href="${E(md.get(b).url)}" target="_blank" rel="noopener" title="Resoconto su github.com" aria-label="Resoconto su github.com">📝</a>` : ''}</div></div>`;
+  }).join('');
+}
+async function symGhOpen(name) {
+  toast('☁️ Scarico il PDF da GitHub…');
+  try { await symOpenPdf(await symGhGetFile(name), name); }
+  catch (e) { toast(`Non riesco ad aprire il PDF: ${e?.message || e}`); }
+}
+
+// dove finiscono i simposi su GitHub (sotto la casella del simposio e in Impostazioni)
+function symGhHint() {
+  const txt = symGhToken() ? `Con il tuo token, in ${symGhWhere()} (cartella «${SYM_GH_DIR}»).`
+    : symGhSrv() ? `Con il server delle chiavi, in ${symGhWhere()} (cartella «${SYM_GH_DIR}»).`
+    : 'Non attivo: serve un token GitHub (qui sotto) oppure GITHUB_TOKEN sul server delle chiavi.';
+  for (const id of ['symRepGhHint', 'sGhHint']) { const h = symEl(id); if (h) h.textContent = txt; }
 }
 
 function symRepButtons(busy = !!symRep.busy) {
@@ -1127,8 +1311,16 @@ function symRepInit() {
   sel.addEventListener('change', () => { inp.hidden = sel.value !== 'custom'; sym.setup.repModel = sel.value === 'custom' ? inp.value.trim() || 'auto' : sel.value; symSave(); hint(); if (sel.value === 'custom') inp.focus(); });
   inp.addEventListener('change', () => { sym.setup.repModel = inp.value.trim() || 'auto'; symSave(); });
   pdf.addEventListener('change', () => { sym.setup.pdf = pdf.checked; symSave(); });
+  const gh = symEl('symRepGh');
+  if (gh) {
+    gh.checked = sym.setup.gh !== false;
+    gh.addEventListener('change', () => { sym.setup.gh = gh.checked; symSave(); symGhHint(); });
+    symGhHint(); setTimeout(symGhHint, 4000);   // il server delle chiavi risponde dopo l'avvio
+  }
+  for (const id of ['sGhRepo', 'sGhToken']) symEl(id)?.addEventListener('input', () => { symGh.list = null; symGhHint(); });
+  symEl('btnShowGhToken')?.addEventListener('click', () => { const t = symEl('sGhToken'), sh = t.type === 'password'; t.type = sh ? 'text' : 'password'; symEl('btnShowGhToken').textContent = sh ? 'Nascondi' : 'Mostra'; });
   symEl('symGo')?.addEventListener('click', () => {
-    symRep.blob = null; symRep.j = null; symRep.model = ''; symRep.partial = false; symRep.turnAt = 0; symRep.err = ''; symRep.retried = 0; symRecap.pending = false; symRecapHide();
+    symRep.blob = null; symRep.j = null; symRep.model = ''; symRep.partial = false; symRep.turnAt = 0; symRep.err = ''; symRep.retried = 0; symRep.dl = ''; symRecap.pending = false; symRecapHide();
     // per avvisarti quando il simposio finisce mentre l'app è in secondo piano (nel browser; l'app Android ha la sua notifica)
     try { if (!window.KAIROS_APP && window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch {}
   });

@@ -41,9 +41,9 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); i
 let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
-  name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), gestures: $('sGestures'), lang: $('sLang'),
+  name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), startAsk: $('sStartAsk'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), gestures: $('sGestures'), lang: $('sLang'),
   voice: $('sVoice'), rate: $('sRate'), pitch: $('sPitch'), lipDelay: $('sLipDelay'), replyLen: $('sReplyLen'), histLen: $('sHistLen'),
-  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'), link: $('sLink'), linkRoom: $('sLinkRoom'),
+  bargeIn: $('sBargeIn'), bargeSens: $('sBargeSens'), micQuiet: $('sMicQuiet'), nudge: $('sNudge'), nudgeMin: $('sNudgeMin'), debug: $('sDebug'), camMode: $('sCamMode'), tlEvery: $('sTlEvery'), tlCam: $('sTlCam'), tlMax: $('sTlMax'), auddKey: $('sAuddKey'), musicSecs: $('sMusicSecs'), musicApp: $('sMusicApp'), clockMode: $('sClockMode'), gClientId: $('sGClientId'), spClientId: $('sSpClientId'), ttKey: $('sTtKey'), homeAddr: $('sHomeAddr'), workAddr: $('sWorkAddr'), proxyUrl: $('sProxyUrl'), proxyPass: $('sProxyPass'), ghRepo: $('sGhRepo'), ghToken: $('sGhToken'), link: $('sLink'), linkRoom: $('sLinkRoom'),
   engine: $('sEngine'), elKey: $('sElKey'), elVoice: $('sElVoice'), elModel: $('sElModel'), elExpr: $('sElExpr'), elCache: $('sElCache'), elCap: $('sElCap'),
   webSearch: $('sWebSearch'), caKey: $('sCaKey'), caVoice: $('sCaVoice'), caModel: $('sCaModel'), caExpr: $('sCaExpr'), caCache: $('sCaCache'), caCap: $('sCaCap'),
   gmKey: $('sGmKey'), gmVoice: $('sGmVoice'), gmModel: $('sGmModel'), gmCache: $('sGmCache'), gmCap: $('sGmCap') };
@@ -137,7 +137,7 @@ for (const k in f) {
     if ((k === 'name' || k === 'userName') && !(e instanceof InputEvent && e.inputType)) { n.value = S[k] || ''; dbg('nome', 'riempimento automatico del browser ignorato', k); return; }
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
-    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl' || k === 'gmKey') S[k] = String(S[k]).trim();
+    if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl' || k === 'gmKey' || k === 'ghRepo' || k === 'ghToken') S[k] = String(S[k]).trim();
     if (k === 'gmKey' || k === 'gmModel') { gm.pick = ''; gm.coolUntil = 0; gm.noStream = false; }
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
     if (k === 'lang') loadVoices();
@@ -423,7 +423,7 @@ async function enterFs(opts = {}) {
   closeDrawers(); document.body.classList.add('fs');
   triedNative = false;
   const hint = $('fsHint');
-  hint.textContent = llmReady() ? 'Tocca per parlare · tocca occhi o bocca e reagisce · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
+  hint.textContent = llmReady() ? 'Tocca per parlare · tocca occhi o bocca e reagisce · doppio tocco per la chat e i comandi' : 'Doppio tocco per i comandi e le impostazioni';
   hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), opts.initial ? 4000 : 2500);
   if (!opts.initial) { triedNative = true; await goNative(); }   // senza un gesto il browser non lo permette
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}
@@ -447,7 +447,7 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden && is
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState === 'visible' && isFs() && !wakeLock) { try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {} }
 });
-addEventListener('pointerdown', (e) => { if (symActive()) { swipe = null; return; } if (isFs()) swipe = { y: e.clientY, x: e.clientX }; }, true);
+addEventListener('pointerdown', (e) => { if (symActive() || e.target.closest?.('.start-pick')) { swipe = null; return; } if (isFs()) swipe = { y: e.clientY, x: e.clientX }; }, true);
 addEventListener('pointerup', (e) => {
   if (isFs() && swipe && e.clientY - swipe.y > 120 && Math.abs(e.clientX - swipe.x) < 100) { exitFs(); swipeExit = true; setTimeout(() => swipeExit = false, 50); }
   swipe = null;
@@ -457,7 +457,7 @@ document.addEventListener('pointerup', (e) => {
   if (!isFs() || swipeExit || symActive()) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   // pulsanti sopra il volto (apri l'app, ferma la sveglia, timer attivi, immagini): non sono tocchi per parlare
-  if (e.target.closest?.('.launch-card,.clock-chip,.img-view,.cam-view,.cam-thumb,.drawer,.scrim,button,a,input,select,textarea')) return;
+  if (e.target.closest?.('.start-pick,.launch-card,.clock-chip,.img-view,.cam-view,.cam-thumb,.drawer,.scrim,button,a,input,select,textarea')) return;
   if (!triedNative) { triedNative = true; goNative(); }   // anche dopo essere tornato da un'altra app
   if (held) { held = false; return; }                 // era una coccola
   if (pokeTap) { pokeTap = false; return; }            // ha toccato occhi, naso, bocca o guance: ha già reagito
@@ -480,7 +480,7 @@ document.addEventListener('pointerup', (e) => {
   if (isFs() || swipeExit || held || symActive()) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   if (pokeTap) { pokeTap = false; fsTap.t = 0; return; }
-  if (e.target.closest('.top,.composer,.drawer,.scrim,.img-view,.cam-view,.cam-thumb,button,input,textarea,select,a,label,#bubble')) { fsTap.t = 0; return; }
+  if (e.target.closest('.start-pick,.top,.composer,.drawer,.scrim,.img-view,.cam-view,.cam-thumb,button,input,textarea,select,a,label,#bubble')) { fsTap.t = 0; return; }
   const now = Date.now();
   if (now - fsTap.t < 350 && Math.hypot(e.clientX - fsTap.x, e.clientY - fsTap.y) < 50) {
     fsTap.t = 0; haptic(15); dbg('ui', 'doppio tocco: schermo intero'); enterFs();

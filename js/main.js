@@ -9,16 +9,55 @@ $('dlgChip')?.addEventListener('click', () => dlgEnd('utente'));
 $('btnDialog')?.addEventListener('click', () => { if (dlg.on || dlg.calling || dlg.pairing) dlgEnd('utente'); else { closeDrawers(); dlgCall(); } });
 requestAnimationFrame(render);
 const proxyReady = loadProxy().then(() => { fillForm(); preconnect(); if (S.engine === 'cartesia' && hasKey('cartesia') && !S.caVoice) loadCaVoices(true); if (S.engine === 'gemini' && (gemKey() || proxyHas('gemini')) && !gm.models?.list?.length) gmLoadModels(true); });
-setTimeout(async () => {
-  await Promise.race([proxyReady, new Promise(r => setTimeout(r, 4000))]);
-  if (!S.userName) askName();   // prima volta: chiede come ti chiami e se lo ricorda
-  else if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) {
+/* saluto iniziale di Kairos (dopo la scelta all'avvio, o subito se non si chiede) */
+function startGreet(opts = {}) {
+  if (!S.userName) { askName(); return; }   // prima volta: chiede come ti chiami e se lo ricorda
+  if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) {
     setMood('felice');
     showBubble(`Ciao ${S.userName}! Sono ${S.name}. Per darmi un cervello apri le impostazioni (l'ingranaggio in alto) e inserisci la chiave API del tuo LLM.`, { typing: true });
-  } else {
-    restMood();
-    showBubble(chatHistory.length ? `Bentornato, ${S.userName}! Ti ricordi di me? Io sì.` : `${persona().greet} Scrivimi o tocca il microfono per parlare.`, { typing: true });
+    return;
   }
+  restMood();
+  const P = persona();
+  const text = opts.mode === 'voce' ? (chatHistory.length ? `Bentornato, ${S.userName}! Dimmi pure, ti ascolto.` : `${P.greet} Dimmi pure, ti ascolto.`)
+    : chatHistory.length ? `Bentornato, ${S.userName}! Ti ricordi di me? Io sì.` : `${P.greet} Scrivimi o tocca il microfono per parlare.`;
+  showBubble(text, { typing: true });
+  if (opts.speak && S.tts) {   // il tocco sulla scelta permette al browser di far partire l'audio
+    const done = speakSegments([{ emo: P.rest || 'felice', i: P.restI || .7, text }], { raw: true });
+    if (opts.listen) Promise.resolve(done).catch(() => {}).then(() => { if (!sym.open && !listening && !busy) { mic.want = true; mic.lastSpeech = Date.now(); startListening(); } });
+  } else if (opts.listen) { mic.want = true; mic.lastSpeech = Date.now(); startListening(); }
+}
+
+/* ---------- scelta all'avvio: parlare con Kairos (a voce, o in chat con il doppio tocco) o il simposio ---------- */
+function startPickShow() {
+  const v = $('startPick');
+  $('startPickSub').textContent = S.userName ? `Ciao ${S.userName}! Puoi cambiare idea in qualsiasi momento.` : 'Puoi cambiare idea in qualsiasi momento.';
+  $('startAskOff').checked = false;
+  v.hidden = false; requestAnimationFrame(() => v.classList.add('show'));
+  document.body.classList.add('start-open');
+  setMood('curioso', { temp: 3000, i: .6 });
+  if (typeof symArchLoad === 'function') symArchLoad().then(l => { $('startArch').hidden = !(l || symArch.list).length; }).catch(() => {});
+  dbg('ui', 'avvio: chiedo cosa fare');
+}
+function startPickHide() {
+  const v = $('startPick');
+  if ($('startAskOff').checked) { S.startAsk = false; save(); fillForm(); toast('Va bene: all\'avvio non te lo chiedo più (lo riattivi in Impostazioni → Comportamento).'); }
+  v.classList.remove('show'); document.body.classList.remove('start-open');
+  setTimeout(() => { v.hidden = true; }, 250);
+}
+function startPick(mode) {
+  dbg('ui', 'avvio: scelta', mode);
+  startPickHide(); activity();
+  if (mode === 'simposio') { symOpen(); return; }
+  if (mode === 'archivio') { symOpen(); symArchShow(); return; }
+  startGreet({ mode: 'voce', speak: true, listen: !!SR && !!S.userName });
+}
+$('startGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-start]'); if (b) startPick(b.dataset.start); });
+$('startArch').addEventListener('click', () => startPick('archivio'));
+setTimeout(async () => {
+  await Promise.race([proxyReady, new Promise(r => setTimeout(r, 4000))]);
+  if (S.startAsk && !sym.open) startPickShow();
+  else startGreet();
 }, 500);
 preconnect();
 if (S.startFs) enterFs({ initial: true });

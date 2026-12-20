@@ -133,6 +133,22 @@
   </button>
 </form>
 
+<!-- scelta all'avvio: parlare con Kairos o il simposio -->
+<div class="start-pick" id="startPick" hidden role="dialog" aria-modal="true" aria-labelledby="startPickT">
+  <div class="sp-card">
+    <h2 id="startPickT">Cosa vuoi fare?</h2>
+    <p class="sp-sub" id="startPickSub"></p>
+    <div class="sp-grid" id="startGrid">
+      <button type="button" data-start="voce"><span class="sp-ic">🎙️</span><b>Parla con Kairos</b><small>A voce ti ascolta e ti risponde; doppio tocco sullo schermo per scrivere in chat.</small></button>
+      <button type="button" data-start="simposio"><span class="sp-ic">🏛️</span><b>Simposio di esperti</b><small>Più esperti discutono un tema che scegli tu; alla fine resoconto e PDF.</small></button>
+    </div>
+    <div class="sp-foot">
+      <button type="button" class="sp-arch" id="startArch" hidden>📚 Simposi salvati</button>
+      <label class="check sp-ask"><input type="checkbox" id="startAskOff"> Non chiedermelo più (lo riattivi in Impostazioni → Comportamento)</label>
+    </div>
+  </div>
+</div>
+
 <!-- HISTORY -->
 <aside class="drawer left" id="history" aria-hidden="true">
   <div class="drawer-head">
@@ -244,6 +260,15 @@
         <button type="button" class="ghost" id="btnSymArchive" title="Resoconti e PDF dei simposi passati">📚 Simposi salvati</button>
         <p class="hint">Ogni simposio concluso si salva da solo qui, con il resoconto e il rapporto PDF. Durante il simposio «📋 Riassunto» e «⬇️ PDF finora»
           riassumono quello che si è detto fino a quel momento, senza fermare la discussione.</p>
+        <h4>☁️ Archivio su GitHub</h4>
+        <p class="hint">Ogni simposio concluso si salva anche su GitHub (rapporto PDF e resoconto in Markdown), nel ramo <code>simposi</code> del repository,
+          così lo apri da qualsiasi dispositivo in «📚 Simposi salvati» o su github.com. Basta che il server delle chiavi abbia <code>GITHUB_TOKEN</code>;
+          altrimenti scrivi qui un tuo token (GitHub → Settings → Developer settings → Fine-grained tokens, solo questo repository, permesso «Contents: Read and write»).
+          <b>Attenzione:</b> se il repository è pubblico, i simposi li può leggere chiunque: meglio un repository privato.</p>
+        <label>Repository <input id="sGhRepo" type="text" placeholder="proprietario/nome (vuoto = quello dell'app)" autocomplete="off" spellcheck="false"></label>
+        <label>Token GitHub
+          <span class="row"><input id="sGhToken" type="password" placeholder="github_pat_… (facoltativo con il server delle chiavi)" autocomplete="off"><button type="button" class="ghost small" id="btnShowGhToken">Mostra</button></span></label>
+        <p class="hint" id="sGhHint"></p>
       </section>
       <section>
         <h3>Risposte e memoria</h3>
@@ -259,6 +284,7 @@
       </section>
       <section>
         <h3>Comportamento</h3>
+        <label class="check"><input id="sStartAsk" type="checkbox"> All'avvio chiedimi se parlare con Kairos o aprire il simposio di esperti</label>
         <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero (doppio tocco per i comandi)</label>
         <label class="check"><input id="sMotion" type="checkbox"> Reagisce ai movimenti del telefono</label>
         <p class="hint" id="motionOut"></p>
@@ -641,6 +667,8 @@
     <label class="check"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
     <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
     <label class="check"><input type="checkbox" id="symRepPdf"> Alla fine scarica il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
+    <label class="check"><input type="checkbox" id="symRepGh"> ☁️ Salva anche su GitHub, per vederlo da altri dispositivi</label>
+    <p class="hint" id="symRepGhHint"></p>
     <label class="sym-field">Modello per il rapporto PDF
       <select id="symRepModel">
         <option value="auto">Il più capace del fornitore (consigliato)</option>

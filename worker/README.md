@@ -29,6 +29,15 @@ Facoltativi:
 - `RATE_PER_MINUTE` (Text, predefinito 120): richieste al minuto per persona e per servizio;
 - limite giornaliero: crea un namespace KV (**Storage & Databases → KV**), collegalo al Worker con il nome `USAGE` (**Settings → Bindings**) e aggiungi `DAILY_LIMIT` (es. `2000` richieste al giorno per servizio) o `DAILY_LIMIT_OPENAI`, `DAILY_LIMIT_CARTESIA`…
 
+Archivio dei simposi su GitHub (facoltativo): con `GITHUB_TOKEN` (Secret) l'app salva il rapporto PDF e il resoconto in Markdown
+di ogni simposio concluso su GitHub, e da qualsiasi dispositivo li elenca e li apre in «📚 Simposi salvati».
+- `GITHUB_TOKEN` (Secret): un *fine-grained token* (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens)
+  con accesso **solo** al repository scelto e il permesso **Contents: Read and write**;
+- `GITHUB_REPO` (Text, predefinito `fabb12/kairos`): il repository, nella forma `proprietario/nome`. **Attenzione:** se è pubblico,
+  i simposi li può leggere chiunque; meglio un repository privato creato apposta (es. `fabb12/kairos-simposi`);
+- `GITHUB_BRANCH` (Text, predefinito `simposi`): il ramo dove finiscono i file (cartella `simposi`); se non c'è, il Worker lo crea vuoto,
+  senza il codice dell'app, così non parte nessuna pubblicazione su GitHub Pages.
+
 Agente di ricerca online (facoltativo): il server sa già cercare sul web gratis: interroga insieme Bing, Bing News, DuckDuckGo, Google News e Wikipedia (ognuno con un tempo massimo) e unisce i risultati, perché dai server di Cloudflare DuckDuckGo spesso blocca e Google News a volte risponde "troppe richieste". Per risultati ancora più affidabili
 aggiungi una di queste chiavi (Secret): `BRAVE_API_KEY` (<https://brave.com/search/api/>, piano gratuito) oppure `TAVILY_API_KEY`
 (<https://tavily.com>, piano gratuito). Le ricerche contano nel limite al minuto e, se lo imposti, nel limite giornaliero (`DAILY_LIMIT_AGENT`).
