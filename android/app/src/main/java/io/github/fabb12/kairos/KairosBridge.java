@@ -42,7 +42,7 @@ import java.util.Set;
  * Gli eventi tornano alla pagina come window.__kairosNative(tipo, dati).
  */
 public class KairosBridge {
-    private final MainActivity act;
+    private MainActivity act;   // cambia se l'app viene chiusa e riaperta durante il simposio (la pagina resta la stessa)
     private final WebView web;
     private final Handler ui = new Handler(Looper.getMainLooper());
 
@@ -58,6 +58,9 @@ public class KairosBridge {
         this.web = web;
         ui.post(this::initTts);
     }
+
+    /** la nuova attività che mostra la stessa pagina (riaperta dopo una chiusura durante il simposio) */
+    void attach(MainActivity a) { if (a != null) act = a; }
 
     // ---------- verso la pagina ----------
     private void emit(String type, JSONObject data) {
