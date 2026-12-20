@@ -87,6 +87,7 @@ public class MainActivity extends Activity {
                 else toast("Questo file non si può scaricare da qui.");
             });
             web.onResume();
+            refreshPage();
             return;
         }
 
@@ -419,10 +420,22 @@ public class MainActivity extends Activity {
         super.onPause();
     }
 
+    /* la pagina tornata davanti dopo la chiusura dell'app: la WebView staccata era «nascosta» e non sempre se ne accorge
+       da sola; si forza il ricalcolo della visibilità e si avvisa la pagina (orologio, voci, schermo acceso) */
+    private void refreshPage() {
+        web.resumeTimers();
+        web.post(() -> {
+            web.setVisibility(View.INVISIBLE);
+            web.setVisibility(View.VISIBLE);
+            web.evaluateJavascript("try{dispatchEvent(new Event('kairos-resume'))}catch(e){}", null);
+        });
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
         web.onResume();
+        if (bgKeep) refreshPage();
         if (pendingApk != null && (Build.VERSION.SDK_INT < 26 || getPackageManager().canRequestPackageInstalls())) {
             Uri u = pendingApk; pendingApk = null; launchInstaller(u);
         }
@@ -436,6 +449,7 @@ public class MainActivity extends Activity {
             root.removeView(web);
             if (web.getContext() instanceof MutableContextWrapper) ((MutableContextWrapper) web.getContext()).setBaseContext(getApplicationContext());
             keptWeb = web; keptBridge = bridge;   // il ponte resta legato a questa attività finché una nuova non la sostituisce
+            web.resumeTimers();                   // i timer della pagina non devono fermarsi mentre è staccata
             super.onDestroy();
             return;
         }

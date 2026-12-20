@@ -453,6 +453,10 @@ public class KairosBridge {
     @JavascriptInterface
     public void bgStop() { act.setBackground(false, null, null); }
 
+    // inizio del simposio (ms, 0 = nessuno): il cronometro della notifica «Simposio in corso»
+    @JavascriptInterface
+    public void bgSince(double ms) { SymposiumService.since = ms > 0 ? (long) ms : 0; }
+
     @JavascriptInterface
     public void bgDone(String title, String text) { act.doneBackground(title, text); }
 

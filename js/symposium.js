@@ -566,8 +566,12 @@ function symClockTick() {
 function symClockRun() {
   clearInterval(symClock.timer); symClock.timer = 0;
   symClockTick();
-  if (sym.open && (sym.on || sym.ending)) symClock.timer = setInterval(() => { if (!document.hidden) symClockTick(); }, 1000);
+  // il tempo si calcola dall'ora d'inizio: anche se la pagina è stata ferma (app chiusa) al primo battito torna giusto
+  if (sym.open && (sym.on || sym.ending)) symClock.timer = setInterval(symClockTick, 1000);
 }
+// al ritorno (app riaperta, scheda di nuovo davanti) l'orologio si aggiorna subito, senza aspettare il battito
+['focus', 'pageshow', 'kairos-resume'].forEach(ev => addEventListener(ev, () => symClockTick()));
+document.addEventListener('visibilitychange', () => symClockTick());
 // tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)
 function symStageMode() { const m = sym.setup.stage; return m === 'round' || m === 'compact' ? m : (innerWidth < 1000 || innerHeight < 760 ? 'compact' : 'round'); }
 
@@ -1297,7 +1301,7 @@ function symBgOn() {
     }
     if (actx?.state === 'suspended') actx.resume().catch(() => {});
   } catch (err) { dbg('simposio', 'mantenimento in secondo piano non avviato', err?.message || ''); }
-  try { window.KairosBg?.start(`Simposio: ${sym.title || sym.topic || 'in corso'}`, 'Continua in silenzio anche a schermo spento'); } catch {}
+  try { window.KairosBg?.since?.(sym.t0); window.KairosBg?.start(`Simposio: ${sym.title || sym.topic || 'in corso'}`, 'Continua in silenzio anche a schermo spento'); } catch {}
 }
 // testo della notifica dell'app Android (chi sta parlando)
 function symBgState(text) {
@@ -1310,7 +1314,7 @@ function symBgOff() {
   symBg.text = '';
   try { symBg.osc?.stop(); symBg.osc?.disconnect(); symBg.gain?.disconnect(); } catch {}
   symBg.osc = symBg.gain = null;
-  try { window.KairosBg?.stop(); } catch {}
+  try { window.KairosBg?.since?.(0); window.KairosBg?.stop(); } catch {}
 }
 // app nascosta: zittisce subito chi sta parlando (la discussione va avanti in silenzio)
 function symHushAll() {
@@ -1821,6 +1825,8 @@ function symInit() {
     if (!document.hidden) { symFaceStart(); if (sym.on || sym.ending) { symWakeLock(); symBgOn(); dbg('simposio', 'di nuovo in primo piano: tornano le voci'); } }
     else if (sym.on) { symHushAll(); dbg('simposio', 'in secondo piano: continua in silenzio', { mantenimento: !!symBg.osc, app: !!window.KairosBg }); }
   });
+  // app Android riaperta dopo la chiusura: la pagina è rimasta viva, si riprendono schermo acceso e mantenimento
+  addEventListener('kairos-resume', () => { if (!document.hidden && (sym.on || sym.ending)) { symFaceStart(); symWakeLock(); symBgOn(); dbg('simposio', 'app riaperta: il simposio è andato avanti'); } });
   symOnDoubleTap(symEl('symLive').querySelector('.sym-stage'), () => symSetView('meet'));
   symOnDoubleTap(symEl('symNow'), () => symSetView('meet'));
   if ('ResizeObserver' in window) new ResizeObserver(() => { if (sym.open && symMeetView()) symGalleryLayout(); }).observe(symEl('symGallery'));
