@@ -154,8 +154,46 @@ function symNameSeat(seat, used = new Set(sym.setup.seats.filter(s => s !== seat
   seat.first = symRand(pool.length ? pool : (seat.g === 'f' ? SYM_NAMES_F : SYM_NAMES_M));
   seat.last = symRand(SYM_SURN);
 }
+// il fornitore accanto al ruolo, solo quando gli esperti sono divisi tra più fornitori
+const symProvTag = (e) => e?.prov && new Set(sym.experts.map(x => x.prov)).size > 1 ? ` · ${symProvLbl(e.prov)}` : '';
 const symSeatName = (s) => /bambin/.test(symRoleOf(s).label) ? s.first : `${s.first} ${s.last}`;
 
+/* ---------- i fornitori del modello: gli esperti divisi tra Claude e OpenAI ----------
+   Di default metà Claude e metà OpenAI; se c'è la chiave di uno solo, tutti con quello. Ogni posto può sceglierne uno
+   (seat.prov), gli altri si dividono in parti uguali. Moderatore, osservatore e rapporto usano il fornitore delle impostazioni. */
+const SYM_PROVS = ['anthropic', 'openai'], SYM_PROV_LBL = { anthropic: 'Claude', openai: 'OpenAI' };
+const symProvLbl = (p) => SYM_PROV_LBL[p] || PRESETS[p]?.label || p || '';
+const symProvs = () => SYM_PROVS.filter(p => typeof llmProvReady === 'function' && llmProvReady(p));
+function symSeatProvs(seats = sym.setup.seats) {
+  const avail = symProvs();
+  if (avail.length < 2) return seats.map(() => avail[0] || '');
+  const n = Object.fromEntries(avail.map(p => [p, 0]));
+  seats.forEach(s => { if (avail.includes(s.prov)) n[s.prov]++; });
+  return seats.map(s => {
+    if (avail.includes(s.prov)) return s.prov;
+    const p = avail.reduce((a, b) => n[b] < n[a] ? b : a);   // a chi ne ha meno (a parità, Claude)
+    n[p]++; return p;
+  });
+}
+// il modello di un fornitore per il simposio: quello scritto qui, se no quello salvato nelle impostazioni di quel fornitore
+const symProvModel = (p) => String(sym.setup.models?.[p] || '').trim() || (typeof llmCfg === 'function' ? llmCfg(p).model : S.model);
+function symRenderProv() {
+  const box = symEl('symProv'); if (!box) return;
+  const avail = symProvs(), st = sym.setup, ps = symSeatProvs();
+  if (!avail.length) { box.innerHTML = ''; box.hidden = true; return; }
+  box.hidden = false;
+  if (avail.length === 1) {
+    const other = SYM_PROVS.find(p => p !== avail[0]);
+    box.innerHTML = `<p class="hint">🧠 Tutti gli esperti usano <b>${symProvLbl(avail[0])}</b> (${symEsc(symProvModel(avail[0]))}). Per dividerli con ${symProvLbl(other)} aggiungi la sua chiave in Impostazioni → Cervello (o sul server delle chiavi).</p>`;
+    return;
+  }
+  const cnt = avail.map(p => `${ps.filter(x => x === p).length} ${symProvLbl(p)}`).join(' · ');
+  box.innerHTML = `<p class="hint">🧠 Fornitori: <b>${cnt}</b> (tocca «Claude» o «OpenAI» accanto a un esperto per cambiarlo)
+      <button type="button" class="sym-mini sym-half" data-half="1" title="Metà Claude e metà OpenAI">⚖️ Metà e metà</button></p>
+    <details class="sym-models"><summary>Modelli</summary>${avail.map(p => `<label class="sym-field">${symProvLbl(p)}
+      <input type="text" data-model="${p}" value="${symEsc(st.models?.[p] || '')}" placeholder="${symEsc(llmCfg(p).model || '')}" maxlength="80" autocomplete="off" spellcheck="false"></label>`).join('')}
+      <p class="hint">Vuoto = il modello scelto per quel fornitore in Impostazioni → Cervello.</p></details>`;
+}
 function symRenderSetup() {
   const st = sym.setup, chips = symEl('symRoles'), list = symEl('symSeats');
   if (!chips || !list) return;
@@ -163,15 +201,18 @@ function symRenderSetup() {
     const n = st.seats.filter(s => s.role === i).length;
     return `<button type="button" class="sym-chip${n ? ' on' : ''}" data-role="${i}" aria-pressed="${n ? 'true' : 'false'}">${r[2]} ${symEsc(r[0])}${n > 1 ? ` ×${n}` : ''}</button>`;
   }).join('');
+  const provs = symProvs(), ps = symSeatProvs();
   list.innerHTML = st.seats.length ? st.seats.map((s, i) => {
     const r = symRoleOf(s);
     return `<li style="--c:${SYM_COLORS[i % 8]}"><span class="sym-dot${i >= 8 ? ' dash' : ''}"></span>
       <span class="sym-who"><b>${symEsc(symSeatName(s))}</b><small>${r.emoji} ${symEsc(r.label)}</small></span>
       <button type="button" class="sym-mini" data-g="${i}" title="Cambia genere (e nome)" aria-label="Cambia genere e nome">${s.g === 'f' ? '♀' : '♂'}</button>
+      ${provs.length > 1 ? `<button type="button" class="sym-mini sym-prov p-${ps[i]}" data-p="${i}" title="Fornitore del modello per questo esperto${s.prov ? '' : ' (scelto in automatico per fare metà e metà)'}" aria-label="Fornitore: ${symProvLbl(ps[i])}">${symProvLbl(ps[i])}</button>` : ''}
       <select data-t="${i}" aria-label="Temperamento di ${symEsc(symSeatName(s))}"><option value="casuale">🎲 a caso</option>${SYM_TEMPERS.map(t => `<option value="${t[0]}"${s.temper === t[0] ? ' selected' : ''}>${t[0]}</option>`).join('')}</select>
       <button type="button" class="sym-mini" data-x="${i}" aria-label="Togli dal tavolo">✕</button></li>`;
   }).join('') : '<li class="sym-empty">Nessuno al tavolo: tocca le discipline qui sopra (almeno 2, al massimo 10).</li>';
   symEl('symCount').textContent = `${st.seats.length}/${SYM_MAX_EXPERTS}`;
+  symRenderProv();
   symEl('symTopic').value = st.topic || '';
   symEl('symCtx').value = st.ctx || ''; symCtxRender();
   symEl('symGoal').value = st.goal; symEl('symLen').value = st.len; symEl('symMax').value = String(st.max);
@@ -349,9 +390,23 @@ function symSetupEvents() {
     if (at >= 0) { sym.setup.seats.splice(at, 1); symSave(); symRenderSetup(); } else symAddSeat(i);
   });
   symEl('symSeats').addEventListener('click', (e) => {
-    const x = e.target.closest('[data-x]'), g = e.target.closest('[data-g]');
+    const x = e.target.closest('[data-x]'), g = e.target.closest('[data-g]'), pv = e.target.closest('[data-p]');
+    if (pv) {   // il fornitore di questo esperto: si passa all'altro
+      // gli altri restano come sono (si fissano), cambia solo quello toccato
+      const i = +pv.dataset.p, avail = symProvs(), ps = symSeatProvs();
+      sym.setup.seats.forEach((x, k) => { x.prov = ps[k]; });
+      sym.setup.seats[i].prov = avail[(avail.indexOf(ps[i]) + 1) % avail.length]; symSave(); symRenderSetup(); return;
+    }
     if (x) { sym.setup.seats.splice(+x.dataset.x, 1); symSave(); symRenderSetup(); }
     if (g) { const s = sym.setup.seats[+g.dataset.g]; s.g = s.g === 'f' ? 'm' : 'f'; symNameSeat(s); symSave(); symRenderSetup(); }
+  });
+  symEl('symProv')?.addEventListener('click', (e) => {
+    if (!e.target.closest('[data-half]')) return;
+    sym.setup.seats.forEach(s => { s.prov = ''; }); symSave(); symRenderSetup(); toast('Esperti divisi metà Claude e metà OpenAI.');
+  });
+  symEl('symProv')?.addEventListener('change', (e) => {
+    const m = e.target.closest('[data-model]'); if (!m) return;
+    sym.setup.models = { ...(sym.setup.models || {}), [m.dataset.model]: m.value.trim() }; symSave();
   });
   symEl('symSeats').addEventListener('change', (e) => {
     const t = e.target.closest('[data-t]'); if (!t) return;
@@ -520,19 +575,21 @@ function symStageMode() { const m = sym.setup.stage; return m === 'round' || m =
 async function symStart() {
   const st = sym.setup;
   if (st.seats.length < 2) { toast('Servono almeno due esperti al tavolo.'); return; }
-  if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) { toast('Per il simposio serve il modello: inserisci la chiave in Impostazioni → Assistente.'); return; }
+  if (!llmReady() && !symProvs().length && !/localhost|127\.0\.0\.1/.test(S.base)) { toast('Per il simposio serve il modello: inserisci la chiave in Impostazioni → Cervello.'); return; }
   // voce e audio si sbloccano con il tocco (iPhone)
   if (st.voice && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} }
   try { ensureAudio(); } catch {}
   const g = ++sym.gen;
-  const used = new Set();
+  const used = new Set(), provs = symSeatProvs();
+  // moderatore, osservatore e rapporto: il fornitore delle impostazioni, o il primo disponibile tra Claude e OpenAI
+  sym.mainProv = llmReady() ? '' : symProvs()[0] || '';
   sym.experts = st.seats.map((s, i) => {
     const r = symRoleOf(s);
     let temper = s.temper;
     if (temper === 'casuale') { const free = SYM_TEMPERS.filter(t => !used.has(t[0]) && t[0] !== 'conformista'); temper = symRand(free.length ? free : SYM_TEMPERS)[0]; }
     used.add(temper);
     const T = SYM_TEMPERS.find(t => t[0] === temper) || SYM_TEMPERS[0];
-    return { id: i, name: symSeatName(s), first: s.first, g: s.g, role: r.label, emoji: r.emoji, lens: r.lens, temper, temperText: T[1], talk: T[2],
+    return { id: i, name: symSeatName(s), first: s.first, g: s.g, role: r.label, emoji: r.emoji, lens: r.lens, temper, temperText: T[1], talk: T[2], prov: provs[i] || '',
       color: SYM_COLORS[i % 8], dash: i >= 8, emo: 'sereno', pub: [], priv: [], spoke: 0, lastTurn: -99, cited: 0, ideas: 0, adopted: 0, thought: '', cuts: 0, cutBy: 0 };
   });
   symCast(sym.experts);
@@ -575,9 +632,10 @@ async function symFrame(g) {
 }
 
 /* ---------- il modello ---------- */
-async function symLLM(messages, system, maxTokens, ctrl = new AbortController()) {
+async function symLLM(messages, system, maxTokens, ctrl = new AbortController(), prov = sym.mainProv) {
   sym.ctrl.add(ctrl);
-  try { return await callLLM(messages, { system, maxTokens, signal: ctrl.signal }); }
+  const model = prov ? String(sym.setup.models?.[prov] || '').trim() : '';
+  try { return await callLLM(messages, { system, maxTokens, signal: ctrl.signal, prov: prov || undefined, model: model || undefined }); }
   finally { sym.ctrl.delete(ctrl); }
 }
 function symAbortAll() { sym.ctrl.forEach(c => { try { c.abort(); } catch {} }); sym.ctrl.clear(); sym.pend.clear(); }
@@ -724,11 +782,22 @@ function symGen(spec, gate = Promise.resolve()) {
     let lastErr = null;
     for (let k = 0; k < 2; k++) {
       try {
-        const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), spec.phase === 'taglio' ? 300 : SYM_LEN[sym.setup.len]?.[1] || 520, g.ctrl);
+        const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), spec.phase === 'taglio' ? 300 : SYM_LEN[sym.setup.len]?.[1] || 520, g.ctrl, e.prov || sym.mainProv);
         const r = symParse(raw, e);
         if (r.text) return r;
         lastErr = new Error('risposta vuota');
-      } catch (err) { if (err?.name === 'AbortError' || g.ctrl.signal.aborted) throw err; lastErr = err; }
+      } catch (err) {
+        if (err?.name === 'AbortError' || g.ctrl.signal.aborted) throw err;
+        lastErr = err;
+        // il fornitore di questo esperto non si può usare (chiave, crediti, modello): passa all'altro, una volta sola
+        const other = errKind(err) === 'config' && e.prov && !e.provWas && symProvs().find(p => p !== e.prov);
+        if (other) {
+          warn('simposio', `${symProvLbl(e.prov)} non risponde per ${e.first}: passo a ${symProvLbl(other)}`, netMsg(err));
+          toast(`${symProvLbl(e.prov)} non risponde (${netMsg(err)}): ${e.first} continua con ${symProvLbl(other)}.`);
+          sym.experts.filter(x => x.prov === e.prov).forEach(x => { x.provWas = x.prov; x.prov = other; });
+          k--;   // il tentativo con l'altro fornitore non conta
+        }
+      }
     }
     throw lastErr || new Error('il modello non risponde');
   })();
@@ -1416,7 +1485,7 @@ function symRenderTable() {
     t.dataset.k = key;
     t.innerHTML = `<svg class="sym-net" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"></svg>` +
       sym.experts.map((e, i) => `<div class="sym-seat" id="symSeat${e.id}" style="left:${pos[i].x}%;top:${pos[i].y}%;--c:${e.color}" title="${symEsc(`${e.name}, ${e.role} (${e.temper}) · voce: ${e.voiceName || '–'}`)}">` +
-        `<span class="sym-pop" aria-hidden="true"></span><div class="sym-face emo-sereno">${symFaceSvg(e)}</div><b>${symEsc(e.first)}</b><small>${e.emoji} ${symEsc(e.role)}</small></div>`).join('');
+        `<span class="sym-pop" aria-hidden="true"></span><div class="sym-face emo-sereno">${symFaceSvg(e)}</div><b>${symEsc(e.first)}</b><small>${e.emoji} ${symEsc(e.role)}${symProvTag(e)}</small></div>`).join('');
   }
   // le relazioni: linee blu per le alleanze, rosse per i conflitti; lo spessore è la forza
   t.querySelector('.sym-net').innerHTML = mode === 'compact' ? '' : symNetLines(pos, 'non-scaling');
@@ -1545,7 +1614,7 @@ function symEntryHtml(l) {
     l.phase === 'chiusura' ? '<span class="sym-tag">finale</span>' : '',
     ...(l.bcDone || []).map(b => `<span class="sym-tag bc" style="--c:${symById(b.id)?.color}">💬 ${symEsc(symById(b.id)?.first)}: ${symEsc(b.text)}</span>`)].join('');
   const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato: ${symStance(q)}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
-  return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)} · ${symTurnLbl(l.turn)}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
+  return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)}${symProvTag(e)} · ${symTurnLbl(l.turn)}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
 }
 function symRenderLog() {
   const box = symEl('symLog'); if (!box) return;

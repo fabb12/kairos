@@ -64,18 +64,28 @@ function systemPrompt() {
 }
 
 const ANTH_BASE = 'https://api.anthropic.com/v1', GEM_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-const baseUrl = () => (S.base || PRESETS[S.preset]?.base || '').trim().replace(/\/+$/, '');
-const llmBase = () => baseUrl() || (S.kind === 'anthropic' ? ANTH_BASE : S.kind === 'gemini' ? GEM_BASE : '');
+/* il fornitore di una richiesta: di solito quello delle impostazioni (S), ma una richiesta può usarne un altro tra quelli
+   configurati (opt.prov, es. gli esperti del simposio divisi tra Claude e OpenAI) senza toccare le impostazioni */
+const curCfg = () => ({ preset: S.preset, key: S.key || '', model: S.model || '', base: S.base || '', kind: S.kind });
+function llmCfg(p) {
+  if (!p || p === S.preset || !PRESETS[p]) return curCfg();
+  const c = S.prov?.[p] || {}, d = PRESETS[p];
+  return { preset: p, key: c.key || '', model: c.model || d.model || '', base: c.base || d.base || '', kind: c.kind || d.kind };
+}
+const baseUrl = (C = curCfg()) => (C.base || PRESETS[C.preset]?.base || '').trim().replace(/\/+$/, '');
+const llmBase = (C = curCfg()) => baseUrl(C) || (C.kind === 'anthropic' ? ANTH_BASE : C.kind === 'gemini' ? GEM_BASE : '');
 const llmReady = () => !!S.key.trim() || !PRESETS[S.preset]?.key || proxyHas(svcOf(llmBase()));
-const anthHeaders = () => ({ 'content-type': 'application/json', 'x-api-key': S.key.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
-function oaiHeaders() {
+// un fornitore si può usare? (la sua chiave salvata nelle impostazioni o quella del server delle chiavi)
+const llmProvReady = (p) => p === S.preset ? llmReady() : !!PRESETS[p] && (!!String(llmCfg(p).key).trim() || proxyHas(svcOf(llmBase(llmCfg(p)))));
+const anthHeaders = (C = curCfg()) => ({ 'content-type': 'application/json', 'x-api-key': C.key.trim(), 'anthropic-version': '2023-06-01', 'anthropic-dangerous-direct-browser-access': 'true' });
+function oaiHeaders(C = curCfg()) {
   const h = { 'content-type': 'application/json' };
-  if (S.key.trim()) h.authorization = `Bearer ${S.key.trim()}`;
-  if (/openrouter\.ai/.test(baseUrl())) { h['HTTP-Referer'] = location.origin; h['X-Title'] = S.name; }
+  if (C.key.trim()) h.authorization = `Bearer ${C.key.trim()}`;
+  if (/openrouter\.ai/.test(baseUrl(C))) { h['HTTP-Referer'] = location.origin; h['X-Title'] = S.name; }
   return h;
 }
-function needKey() {
-  if ((PRESETS[S.preset]?.key || S.kind !== 'openai') && !S.key.trim() && !proxyHas(svcOf(llmBase()))) throw new Error(`Manca la chiave API di ${PRESETS[S.preset]?.label || 'questo fornitore'}. Inseriscila nelle impostazioni.`);
+function needKey(C = curCfg()) {
+  if ((PRESETS[C.preset]?.key || C.kind !== 'openai') && !C.key.trim() && !proxyHas(svcOf(llmBase(C)))) throw new Error(`Manca la chiave API di ${PRESETS[C.preset]?.label || 'questo fornitore'}. Inseriscila nelle impostazioni.`);
 }
 // apre in anticipo la connessione (DNS + TLS) verso il fornitore: la prima risposta arriva prima
 function preconnect() {
@@ -134,11 +144,12 @@ function nowCtx() {
 }
 // ricerca web lato fornitore: Claude (strumento web_search) e Gemini 2+ (Google Search)
 let provSearchOff = false;   // la ricerca del fornitore è stata rifiutata (permessi o quote della chiave): si usa quella di Kairos
-const searchOn = () => !!S.webSearch && !provSearchOff && (S.kind === 'anthropic' || (S.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(S.model || '')));
+const searchOn = (C = curCfg()) => !!S.webSearch && !provSearchOff && (C.kind === 'anthropic' || (C.kind === 'gemini' && /gemini-(?:[2-9]|\d{2})/i.test(C.model || '')));
 const SEARCH_RULE = `RICERCA WEB: puoi cercare su internet. Usala quando ti chiedono notizie, meteo, risultati sportivi, prezzi, orari, eventi recenti o qualunque cosa che non sai con certezza: ` +
   `non inventare e non dire che non puoi cercare. Prima di cercare di' una frase brevissima (es. "Controllo subito!"), poi rispondi in breve con quello che hai trovato, senza leggere link o fonti.`;
 async function callLLM(messages, opt = {}) {
-  const U = { in: 0, out: 0, cache: 0, write: 0, search: 0 }, svc = S.preset;
+  const C = llmCfg(opt.prov); opt = { ...opt, cfg: C };
+  const U = { in: 0, out: 0, cache: 0, write: 0, search: 0 }, svc = C.preset;
   try { return await callLLMRaw(messages, opt, U); }
   catch (err) { if (err.name !== 'AbortError') usageErr(svc, netMsg(err)); throw err; }
   finally {
@@ -155,18 +166,18 @@ async function callLLMRaw(messages, opt, U) {
     // "chiave API non valida o senza permessi" anche se la chiave funzionava. Riproviamo senza: cerca l'agente di Kairos
     if (!err.searchTried || ![400, 401, 403, 429].includes(err.status) || opt.signal?.aborted) throw err;
     warn('llm', 'ricerca web del fornitore rifiutata: riprovo senza', err.message);
-    try { const r = await callLLMOnce(orig, { ...opt, noSearch: true }, U); provSearchOff = true; toast('La ricerca web di ' + (S.kind === 'gemini' ? 'Gemini' : 'Claude') + ' non è disponibile con questa chiave: uso la ricerca di Kairos.'); return r; }
+    try { const r = await callLLMOnce(orig, { ...opt, noSearch: true }, U); provSearchOff = true; toast('La ricerca web di ' + (opt.cfg.kind === 'gemini' ? 'Gemini' : 'Claude') + ' non è disponibile con questa chiave: uso la ricerca di Kairos.'); return r; }
     catch { throw err; }
   }
 }
 async function callLLMOnce(messages, opt, U) {
-  const { onDelta = null, signal } = opt, stream = !!onDelta, svc = S.preset;
+  const C = opt.cfg || curCfg(), { onDelta = null, signal } = opt, stream = !!onDelta, svc = C.preset;
   // meta: dati diagnostici sulla risposta (motivo di fine, blocco dei filtri, token di ragionamento)
   const meta = opt.meta || {}; meta.finish = null; meta.blocked = null; meta.reasoning = 0; meta.refusal = '';
   const alive = () => opt.onAlive?.();
   let full = '';
   const emit = (t) => { if (t) { full += t; onDelta?.(t); } };
-  const search = !opt.system && !opt.noSearch && searchOn();
+  const search = !opt.system && !opt.noSearch && searchOn(C);
   const sys = opt.system || systemPrompt() + (search ? '\n' + SEARCH_RULE : '') + '\nDATA E ORA: ogni domanda dell\'utente termina con l\'ora del suo telefono tra parentesi quadre: usala per rispondere a "che ore sono", "che giorno è" e simili.' + (opt.nudge ? '\n\n' + opt.nudge : '');
   // con boost diamo molto più spazio: serve ai modelli che "ragionano" e finiscono i token prima di rispondere
   // long: risposte che devono essere più articolate (il racconto dell'osservazione)
@@ -179,11 +190,11 @@ async function callLLMOnce(messages, opt, U) {
   const capOf = (p, k) => p.label || (photos.length > 1 ? `Foto ${k + 1}` : '');
   if (messages[lastIdx]?.role === 'user') messages[lastIdx] = { ...messages[lastIdx], content: messages[lastIdx].content + '\n' + nowCtx() };
   // opt.model: un altro modello dello stesso fornitore per una sola richiesta (es. il rapporto finale del simposio)
-  const model = (opt.model || S.model || '').trim();
+  const model = (opt.model || C.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
-  needKey();
-  const base = baseUrl();
-  if (S.kind === 'anthropic') {
+  needKey(C);
+  const base = baseUrl(C);
+  if (C.kind === 'anthropic') {
     if (photo) messages[lastIdx] = { role: 'user', content: [...photos.flatMap((p, k) => [...(capOf(p, k) ? [{ type: 'text', text: capOf(p, k) }] : []), { type: 'image', source: { type: 'base64', media_type: p.mime, data: p.b64 } }]), { type: 'text', text: messages[lastIdx].content }] };
     const body = { model, max_tokens: maxTok(), system: sys, messages };
     // Claude 5 (e Opus 4.7/4.8, Fable, Mythos): niente temperature (la rifiutano) e ragionamento al minimo,
@@ -207,7 +218,7 @@ async function callLLMOnce(messages, opt, U) {
     if (search) body.tools = [{ type: 'web_search_20250305', name: 'web_search', max_uses: 2,
       user_location: { type: 'approximate', country: 'IT', ...(place?.city ? { city: place.city.split(',')[0] } : {}), timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome' } }];
     if (stream) body.stream = true;
-    const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(), body, [
+    const res = await postAdaptive(`${base || ANTH_BASE}/messages`, anthHeaders(C), body, [
       { test: (m, b) => /temperature/.test(m) && 'temperature' in b, apply: b => { delete b.temperature; } },
       { test: (m, b) => /thinking/.test(m) && b.thinking, apply: b => { delete b.thinking; b.max_tokens = maxTok() + 2048; } },
       { test: (m, b) => /effort|output_config/.test(m) && b.output_config, apply: b => { delete b.output_config; } },
@@ -242,7 +253,7 @@ async function callLLMOnce(messages, opt, U) {
     emit((data.content || []).filter(b => b.type === 'text').map(b => b.text).join(''));
     return full;
   }
-  if (S.kind === 'gemini') {
+  if (C.kind === 'gemini') {
     const gen = { temperature: +S.temp, maxOutputTokens: maxTok() };
     // i modelli "thinking" consumano token per ragionare: per i flash lo spegniamo, per gli altri diamo margine
     if (/flash/.test(model) && /2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
@@ -259,7 +270,7 @@ async function callLLMOnce(messages, opt, U) {
     if (search) body.tools = [{ google_search: {} }];
     const mid = encodeURIComponent(model.replace(/^models\//, ''));
     const url = `${base || GEM_BASE}/models/${mid}:${stream ? 'streamGenerateContent?alt=sse' : 'generateContent'}`;
-    const res = await postAdaptive(url, { 'content-type': 'application/json', 'x-goog-api-key': S.key.trim() }, body, [
+    const res = await postAdaptive(url, { 'content-type': 'application/json', 'x-goog-api-key': C.key.trim() }, body, [
       { test: (m, b) => /thinking/.test(m) && b.generationConfig.thinkingConfig, apply: b => { delete b.generationConfig.thinkingConfig; b.generationConfig.maxOutputTokens = maxTok() + 2048; } },
       { test: (m, b) => /safety/.test(m) && b.safetySettings, apply: b => { delete b.safetySettings; } },
       { test: (m, b) => /search|tool|grounding/.test(m) && b.tools, apply: b => { delete b.tools; warn('llm', 'ricerca Google non disponibile con questo modello'); } }
@@ -299,7 +310,7 @@ async function callLLMOnce(messages, opt, U) {
   if (stream) body.stream = true;
   // chiede il conteggio dei token anche in streaming (OpenAI, OpenRouter); chi non lo accetta viene riprovato senza
   if (stream && /api\.openai\.com|openrouter\.ai/.test(base)) body.stream_options = { include_usage: true };
-  const res = await postAdaptive(`${base}/chat/completions`, oaiHeaders(), body, [
+  const res = await postAdaptive(`${base}/chat/completions`, oaiHeaders(C), body, [
     { test: (m, b) => /stream_options|include_usage/.test(m) && b.stream_options, apply: b => { delete b.stream_options; } },
     { test: (m, b) => /reasoning/.test(m) && 'reasoning_effort' in b, apply: b => { if (b.reasoning_effort === 'minimal') b.reasoning_effort = 'low'; else delete b.reasoning_effort; } },
     { test: (m, b) => /max_tokens/.test(m) && 'max_tokens' in b, apply: b => { b.max_completion_tokens = b.max_tokens; delete b.max_tokens; } },
