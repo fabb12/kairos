@@ -769,18 +769,18 @@ async function symFrame(g) {
     'Formula: "titolo" (max 8 parole), "domanda" (la domanda centrale, una frase) e "tesi": un\'affermazione netta e discutibile, in una frase, su cui ogni esperto possa dirsi da -2 (del tutto contrario) a +2 (del tutto d\'accordo). La tesi non deve essere ovvia: deve poter dividere il tavolo.\n' +
     (sym.topic ? 'Formato: {"tema": "...", "titolo": "...", "domanda": "...", "tesi": "..."}' : 'Formato: {"titolo": "...", "domanda": "...", "tesi": "..."}');
   let j = null;
-  try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 800)); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
+  try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 800 + Math.ceil(sym.topic.length / 2))); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
   if (g !== sym.gen) return;
   // il tema del pubblico, sistemato dal moderatore (ortografia, punteggiatura, errori di dettatura): vale nel simposio,
   // nel verbale e nel PDF, e resta nel riquadro dell'impostazione per la prossima volta
-  const fixed = String(j?.tema || '').replace(/\s+/g, ' ').trim().slice(0, 400);
+  const fixed = String(j?.tema || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
   if (sym.topic && fixed && fixed !== sym.topic && fixed.length >= Math.min(8, sym.topic.length / 2) && fixed.length <= sym.topic.length * 1.6 + 40) {
     dbg('simposio', 'tema sistemato dal moderatore', { prima: sym.topic, dopo: fixed });
     if (String(sym.setup.topic || '').trim() === sym.topic) { sym.setup.topic = fixed; symSave(); if (symEl('symTopic')) symEl('symTopic').value = fixed; }
     sym.topic = fixed;
   }
   sym.title = String(j?.titolo || sym.topic || sym.ctxName || 'Simposio').slice(0, 90);
-  sym.question = String(j?.domanda || sym.topic || '').slice(0, 300);
+  sym.question = String(j?.domanda || sym.topic || '').slice(0, 400);
   sym.thesis = String(j?.tesi || sym.topic || 'Il tema in discussione').slice(0, 300);
   symEl('symThesis').innerHTML = `<b>${symEsc(sym.title)}</b>${sym.ctx ? `<small class="sym-ctxtag">📎 ${symEsc(sym.ctxName || 'documento')}</small>` : ''}<span>Tesi: «${symEsc(sym.thesis)}»</span>`;
   symEl('symMeetTitle').textContent = sym.title; symEl('symMeetTitle').title = 'Tesi: «' + sym.thesis + '»';
@@ -893,6 +893,8 @@ function symTranscript(maxItems = 14, list = sym.script) {
 function symAsk(spec) {
   const max = sym.setup.max >= 999 ? 'senza limite' : `circa ${sym.setup.max}`;
   let s = `TEMA: ${sym.title}${sym.question ? ' — ' + sym.question : ''}\nTESI IN ESAME: «${sym.thesis}» (-2 = del tutto contrario, 0 = incerto, +2 = del tutto d'accordo)\n`;
+  // un tema lungo (con dettagli, casi, vincoli) non sta nel titolo e nella domanda: chi parla lo legge per intero
+  if (sym.topic.length > 160) s += `IL TEMA COME L'HA POSTO IL PUBBLICO (tienine conto, dettagli compresi): «${sym.topic}»\n`;
   if (sym.summary) s += `\nSINTESI DELLA DISCUSSIONE FINORA (dall'osservatore): ${sym.summary}\n`;
   const tr = symTranscript();
   s += tr ? `\nGLI ULTIMI INTERVENTI:\n${tr}\n` : '\nNessuno ha ancora parlato: apri tu.\n';
