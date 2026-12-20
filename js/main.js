@@ -50,6 +50,7 @@ function startPick(mode) {
   startPickHide(); activity();
   if (mode === 'simposio') { symOpen(); return; }
   if (mode === 'archivio') { symOpen(); symArchShow(); return; }
+  if (SR) mic.talk = true;   // conversazione a voce: il microfono resta attivo anche fuori dallo schermo intero
   startGreet({ mode: 'voce', speak: true, listen: !!SR && !!S.userName });
 }
 $('startGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-start]'); if (b) startPick(b.dataset.start); });
