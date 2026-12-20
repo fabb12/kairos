@@ -127,9 +127,10 @@ async function symRepAsk(g) {
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
       symStatus(`📑 Scrivo il resoconto con ${m || S.model}…`);
-      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 7000, signal: ctrl.signal, model: m || undefined, effort: t.effort, onDelta: () => {} });
+      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 8000, signal: ctrl.signal, model: m || undefined, effort: t.effort, onDelta: () => {} });
       if (g !== sym.gen) return null;
-      const j = symJson(raw);
+      // se la risposta è stata tagliata a metà si salva la parte completa (sintesi e riassunto vengono per primi)
+      const j = symJson(raw) || symJsonRepair(raw);
       if (j && (j.sintesi || j.punti)) { symRep.model = m || S.model; dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return j; }
       warn('simposio', 'rapporto PDF: risposta non leggibile', `${m || S.model}: ${String(raw || '').slice(0, 160)}`);
     } catch (err) {
@@ -495,7 +496,8 @@ function symRepBuild(j) {
   // --- il riassunto della discussione: il racconto, dall'apertura alla chiusura ---
   {
     const paras = (t) => String(t || '').split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
-    const story = paras(j?.riassunto).length ? paras(j.riassunto) : j?.lite ? paras(j.sintesi) : [];
+    const temi = (Array.isArray(j?.temi) ? j.temi : []).filter(t => t?.sintesi).map(t => `${t.titolo ? `**${t.titolo}.** ` : ''}${t.sintesi}`);
+    const story = paras(j?.riassunto).length ? paras(j.riassunto) : j?.lite ? paras(j.sintesi) : temi.length ? temi : paras(j?.sintesi);
     D.h1('Riassunto della discussione', story.length ? 'Com\'è andata, dall\'apertura alla chiusura.' : 'Il filo della discussione, intervento per intervento.');
     if (story.length) {
       story.forEach(t => D.para(t, { size: 10.4, after: 8 }));
@@ -776,6 +778,7 @@ async function symRepDownload(blob, name, gesture) {
 // pulsante «⬇️ PDF»: prepara (se serve) e scarica
 async function symRepClick() {
   if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un rapporto.'); return; }
+  if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // PDF senza sintesi completa: si riprova a scriverla
   const fresh = symRep.blob && symRep.key === symRepKey();
   if (!fresh) toast(sym.on ? '📑 Preparo il PDF di quanto detto finora (il simposio continua): ci vuole un minuto…' : '📑 Preparo il rapporto PDF: ci vuole un minuto…');
   const g = sym.gen;
@@ -784,16 +787,26 @@ async function symRepClick() {
   const blob = await symRepMake(g, rep);
   if (!blob) { toast('Non sono riuscito a preparare il PDF' + (symRep.err ? `: ${symRep.err}` : '.')); return; }
   const r = await symRepDownload(blob, symRep.name, true);
-  if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}`);
+  if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}${symRep.j ? '' : ' (senza la sintesi del modello: ' + (symRep.err || 'non ha risposto') + ')'}`);
+  symRep.dl = symRep.key;
   symStatus(`📑 Rapporto PDF pronto: ${symRep.name}`);
 }
+// la sintesi è arrivata dopo (nuovo tentativo): il PDF già scaricato non l'aveva, quindi si salva quello aggiornato
+async function symRepRefreshed(hadJ) {
+  if (!symRep.blob || sym.on || !symRep.j || hadJ === 'full') return;
+  if (symRep.dl && sym.setup.pdf !== false) {
+    try { const r = await symRepDownload(symRep.blob, symRep.name, false); if (r) toast(`📑 PDF aggiornato con il riassunto, salvato ${r.where}`); } catch {}
+    symRep.dl = symRep.key;
+  } else toast('📑 Riassunto pronto: il PDF aggiornato è nell\'archivio dei simposi.');
+}
+const symRepHad = () => symRep.j ? (symRep.j.lite ? 'lite' : 'full') : '';
 // alla fine naturale del simposio: prepara il PDF insieme al rapporto dell'osservatore e lo scarica
 async function symRepAuto(g, report) {
   if (sym.turn < 3) return report;
   symStatus('📋 Preparo il resoconto del simposio…');
   const blob = await symRepMake(g, report);
   if (!blob || g !== sym.gen || sym.setup.pdf === false) return;
-  try { const r = await symRepDownload(blob, symRep.name, false); if (r) { toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); if (r.uri) symArchSave({ uri: r.uri }); } }
+  try { const r = await symRepDownload(blob, symRep.name, false); if (r) { symRep.dl = symRep.key; toast(`📑 Rapporto PDF scaricato ${r.where}: ${r.name}`); if (r.uri) symArchSave({ uri: r.uri }); } }
   catch { toast('📑 Rapporto PDF pronto: tocca «Scarica PDF».'); }
 }
 /* ---------- il resoconto a fine simposio ----------
@@ -919,10 +932,11 @@ function symRepRetryAuto() {
   if (document.hidden || sym.on || sym.ending || symRep.busy || (symRep.j && !symRep.j.lite) || !symRep.err || sym.turn < 3 || symRep.retried >= 2) return;
   symRep.retried = (symRep.retried || 0) + 1;
   dbg('simposio', 'riprovo la sintesi finale');
+  const had = symRepHad();
   symRep.blob = null;
   const pr = symRepMake(sym.gen, null);
   if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender();
-  pr.then(() => { if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender(); });
+  pr.then(() => { if (symEl('symRecap') && !symEl('symRecap').hidden) symRecapRender(); symRepRefreshed(had); });
 }
 function symRecapReturn() {
   symRepRetryAuto();
@@ -938,9 +952,11 @@ async function symRecapClick() {
   symRecapShow(false);
   if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // senza sintesi completa: si riprova a scriverla
   if (!(symRep.blob && symRep.key === symRepKey())) {
+    const had = symRepHad();
     const g = sym.gen, rep = !sym.on && !sym.report && sym.turn >= 3 && !sym.ending ? symObserve(g, true) : null;
     const pr = symRepMake(g, rep); symRecapRender();
     await pr;
+    symRepRefreshed(had);
   }
   symRecapRender();
 }
@@ -1294,7 +1310,7 @@ function symRepInit() {
   for (const id of ['sGhRepo', 'sGhToken']) symEl(id)?.addEventListener('input', () => { symGh.list = null; symGhHint(); });
   symEl('btnShowGhToken')?.addEventListener('click', () => { const t = symEl('sGhToken'), sh = t.type === 'password'; t.type = sh ? 'text' : 'password'; symEl('btnShowGhToken').textContent = sh ? 'Nascondi' : 'Mostra'; });
   symEl('symGo')?.addEventListener('click', () => {
-    symRep.blob = null; symRep.j = null; symRep.model = ''; symRep.partial = false; symRep.turnAt = 0; symRep.err = ''; symRep.retried = 0; symRecap.pending = false; symRecapHide();
+    symRep.blob = null; symRep.j = null; symRep.model = ''; symRep.partial = false; symRep.turnAt = 0; symRep.err = ''; symRep.retried = 0; symRep.dl = ''; symRecap.pending = false; symRecapHide();
     // per avvisarti quando il simposio finisce mentre l'app è in secondo piano (nel browser; l'app Android ha la sua notifica)
     try { if (!window.KAIROS_APP && window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch {}
   });

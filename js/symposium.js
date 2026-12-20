@@ -548,6 +548,21 @@ function symJson(text) {
   try { return JSON.parse(raw); } catch {}
   try { return JSON.parse(raw.replace(/,\s*([}\]])/g, '$1').replace(/[“”]/g, '"')); } catch { return null; }
 }
+// JSON troncato (il modello ha finito le parole a metà): si tiene tutto fino all'ultimo elemento completo e si chiudono le parentesi
+function symJsonRepair(text) {
+  const s = String(text || ''), a = s.indexOf('{'); if (a < 0) return null;
+  const st = []; let inStr = false, esc = false, cut = -1, cutSt = [];
+  for (let k = a; k < s.length; k++) {
+    const ch = s[k];
+    if (inStr) { if (esc) esc = false; else if (ch === '\\') esc = true; else if (ch === '"') inStr = false; continue; }
+    if (ch === '"') inStr = true;
+    else if (ch === '{' || ch === '[') st.push(ch === '{' ? '}' : ']');
+    else if (ch === '}' || ch === ']') { st.pop(); if (!st.length) return symJson(s.slice(a, k + 1)); cut = k + 1; cutSt = st.slice(); }
+    else if (ch === ',') { cut = k; cutSt = st.slice(); }
+  }
+  if (cut < 0) return null;
+  try { return JSON.parse(s.slice(a, cut).replace(/,\s*$/, '') + cutSt.reverse().join('')); } catch { return null; }
+}
 const symRxEsc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const symById = (id) => sym.experts.find(e => e.id === id);
 // "Elena", "Ferri", "la psicologa" → l'esperto
