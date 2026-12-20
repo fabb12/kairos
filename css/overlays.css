@@ -76,3 +76,30 @@ body.fs .dlg-chip{top:calc(env(safe-area-inset-top,0px) + 12px)}
 .folder-view li:hover{background:rgba(255,255,255,.06)}
 .folder-view li.hit{background:rgba(79,240,255,.16);outline:1px solid var(--glow)}
 .folder-view .hint{margin:0;font-size:12px;color:var(--muted)}
+
+/* scelta all'avvio: parlare con Kairos, chat scritta, un personaggio o il simposio */
+.start-pick{position:fixed;inset:0;z-index:32;display:flex;align-items:flex-end;justify-content:center;padding:16px 12px calc(16px + var(--safe-b));
+  background:linear-gradient(to bottom,rgba(10,6,32,0) 0%,rgba(10,6,32,.55) 35%,rgba(10,6,32,.92) 100%);opacity:0;transition:opacity .25s;user-select:none;-webkit-user-select:none}
+.start-pick[hidden]{display:none}
+.start-pick.show{opacity:1}
+.sp-card{width:min(560px,100%);max-height:calc(100% - 24px);overflow:auto;padding:16px 14px 12px;border-radius:20px;background:var(--panel);border:1px solid var(--line);
+  box-shadow:0 0 30px rgba(79,240,255,.18);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);transform:translateY(16px);transition:transform .25s}
+.start-pick.show .sp-card{transform:none}
+.sp-card h2{margin:0 0 2px;font-size:21px;text-align:center}
+.sp-sub{margin:0 0 12px;text-align:center;font-size:13.5px;color:var(--muted)}
+.sp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sp-grid[hidden],.sp-personas[hidden]{display:none}
+.sp-grid button,.sp-plist button{font:inherit;color:var(--ink);text-align:left;cursor:pointer;display:flex;flex-direction:column;gap:3px;padding:12px;border-radius:14px;
+  border:1px solid var(--line);background:rgba(255,255,255,.04);transition:background .15s,border-color .15s}
+.sp-grid button:hover,.sp-grid button:focus-visible,.sp-plist button:hover,.sp-plist button:focus-visible{border-color:var(--glow);background:rgba(79,240,255,.08);outline:none}
+.sp-grid .sp-ic{font-size:26px;line-height:1}
+.sp-grid b,.sp-plist b{font-size:15.5px}
+.sp-grid small,.sp-plist small{font-size:12.5px;color:var(--muted);line-height:1.3}
+.sp-grid button[data-start="simposio"]{border-color:rgba(255,79,216,.4)}
+.sp-plist{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.sp-plist button[aria-pressed="true"]{border-color:var(--glow)}
+.sp-back,.sp-arch{font:inherit;font-size:14px;padding:8px 12px;border-radius:12px;border:1px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.sp-foot{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 12px;margin-top:12px}
+.sp-foot .sp-arch[hidden]{display:none}
+.sp-ask{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px;margin:0}
+@media (max-width:360px){.sp-grid,.sp-plist{grid-template-columns:1fr}}

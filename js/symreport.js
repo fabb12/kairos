@@ -70,10 +70,10 @@ const symRepSaid = (l) => l.cut && (l.say || l.sents)?.length ? (l.say || l.sent
 function symRepTranscript(max = 90000) {
   const lines = sym.log.map(l => {
     if (l.kind === 'mod') return `[MODERATORE] ${l.text}`;
-    if (l.kind === 'human') return `[PUBBLICO, dopo l'intervento #${l.turn}] ${l.text}`;
+    if (l.kind === 'human') return `[PUBBLICO, dopo il ${symTurnLbl(l.turn)}] ${l.text}`;
     const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
     const tag = [p != null ? symStance(p) : '', q != null && q !== p ? `in privato ${symStance(q)}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : '', l.idea ? `idea nuova: ${l.idea}` : ''].filter(Boolean).join('; ');
-    return `#${l.turn} ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero privato: ${l.thought})` : '');
+    return `[${symTurnLbl(l.turn)}] ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero privato: ${l.thought})` : '');
   });
   let t = lines.join('\n');
   if (t.length > max) t = t.slice(0, max * .45) + '\n[… parte centrale omessa per lunghezza …]\n' + t.slice(-max * .5);
@@ -86,12 +86,12 @@ async function symRepAsk(g) {
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const sys = 'Sei un analista e redattore esperto: scrivi il rapporto finale di un simposio tra esperti di discipline diverse, per una persona che non l\'ha seguito e vuole capire in pochi minuti di cosa si è parlato, cosa è emerso di nuovo e quanto è valso il confronto. ' +
     'Sei preciso, concreto, mai generico: ogni affermazione si appoggia a ciò che è stato detto davvero (chi, quando). Scrivi in italiano. Rispondi SOLO con un oggetto JSON valido, senza altro testo e senza blocchi di codice. ' +
-    'Le posizioni dei partecipanti descrivile sempre a parole, come farebbe una persona (a favore, contro, in bilico, convinto, dubbioso, con le sue ragioni): mai numeri o punteggi come +1, -2 o «posizione 0».' +
+    'Le posizioni dei partecipanti descrivile sempre a parole, come farebbe una persona (a favore, contro, in bilico, convinto, dubbioso, con le sue ragioni): mai numeri o punteggi come +1, -2 o «posizione 0».' + SYM_NO_SIGLE +
     (sym.on ? ' ATTENZIONE: il simposio è ANCORA IN CORSO. Questo è un riassunto intermedio di quanto detto finora: non inventare una conclusione; in "esito" scrivi a che punto è la discussione e dove sta andando, e in "valore_aggiunto" giudica il confronto fin qui.' : '');
   const mkAsk = (maxChars) => `TITOLO: ${sym.title}\nDOMANDA: ${sym.question || '–'}\nTESI IN ESAME: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1] || ''}\nPARTECIPANTI: ${people}\n` +
     (sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (inizio: ${sym.ctx.slice(0, 3000).replace(/\s+/g, ' ')}…)\n` : '') +
     `\nNUMERI DELL'OSSERVATORIO:\n${symStatsText()}\nConsenso iniziale ${symPct(st.consenso0)}, finale ${symPct(st.consenso)}; polarizzazione iniziale ${symPct(st.polar0)}, finale ${symPct(st.polar)}. Idee nuove ${st.ideas}, idee riprese da altri ${st.riprese}, cambi d'idea ${st.cambi}, interruzioni ${st.tagli}.\n` +
-    `FENOMENI EMERGENTI SEGNALATI: ${sym.phen.map(p => `#${p.t} ${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n` +
+    `FENOMENI EMERGENTI SEGNALATI: ${sym.phen.map(p => `al ${symTurnLbl(p.t)}, ${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n` +
     (sym.report ? `RAPPORTO DELL'OSSERVATORE:\n${sym.report}\n` : '') +
     `\nVERBALE COMPLETO:\n${symRepTranscript(maxChars)}\n\n` +
     `SCHIERAMENTI ADESSO: ${symCampsText(true) || '–'}\n` +
@@ -131,13 +131,13 @@ async function symRepAsk(g) {
       if (g !== sym.gen) return null;
       // se la risposta è stata tagliata a metà si salva la parte completa (sintesi e riassunto vengono per primi)
       const j = symJson(raw) || symJsonRepair(raw);
-      if (j && (j.sintesi || j.punti)) { symRep.model = m || S.model; dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return j; }
+      if (j && (j.sintesi || j.punti)) { symRep.model = m || S.model; dbg('simposio', 'rapporto PDF: sintesi pronta', { modello: symRep.model }); return symTurnFixDeep(j); }
       warn('simposio', 'rapporto PDF: risposta non leggibile', `${m || S.model}: ${String(raw || '').slice(0, 160)}`);
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       const k = errKind(err);
       warn('simposio', `rapporto PDF: ${m || S.model} non risponde (${k})`, netMsg(err));
-      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || S.model} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : netMsg(err);
+      symRep.err = k === 'network' ? 'la connessione con il modello si è interrotta' : k === 'config' ? `il modello ${m || S.model} non è disponibile` : k === 'rate' ? 'il fornitore chiede di aspettare un po\'' : k === 'server' ? 'il server del modello ha dato un errore' : k === 'timeout' ? 'il modello ci ha messo troppo' : netMsg(err);
       if (k === 'config') skip = m;
       else if (k === 'network' || k === 'server' || k === 'rate' || k === 'timeout') await symRepNet(g, k === 'rate' ? 15000 : 4000);
     } finally { sym.ctrl.delete(ctrl); }
@@ -149,7 +149,7 @@ async function symRepAsk(g) {
 async function symRepLite(g) {
   const people = sym.experts.map(e => `${e.name} (${e.role})`).join('; ');
   const sys = 'Riassumi in italiano una discussione tra esperti per una persona che non l\'ha seguita. Testo semplice, niente markdown, niente elenchi, niente emoji. ' +
-    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi.';
+    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi.' + SYM_NO_SIGLE;
   const ask = `TITOLO: ${sym.title}\nTESI IN ESAME: «${sym.thesis}»\nPARTECIPANTI: ${people}\nCOME SI SCHIERANO: ${symCampsText(true) || '–'}\n` +
     (sym.summary ? `NOTA DELL'OSSERVATORE: ${sym.summary}\n` : '') + `\nVERBALE:\n${symRepTranscript(24000)}\n\n` +
     'Rispondi esattamente in questo formato:\nRIASSUNTO: 8-12 frasi: di cosa si è parlato, chi ha sostenuto cosa e con quali argomenti, come si è evoluta la discussione, dove si è arrivati.\nESITO: una frase netta.';
@@ -161,7 +161,7 @@ async function symRepLite(g) {
       if (g !== sym.gen) return null;
       const sintesi = (raw.match(/RIASSUNTO\s*:\s*([\s\S]*?)(?:\n\s*ESITO\s*:|$)/i)?.[1] || raw.replace(/ESITO\s*:[\s\S]*$/i, '')).replace(/\s+/g, ' ').trim();
       const esito = (raw.match(/ESITO\s*:\s*([\s\S]*)$/i)?.[1] || '').replace(/\s+/g, ' ').trim();
-      if (sintesi.length > 40) { symRep.model = S.model; dbg('simposio', 'riassunto di riserva pronto'); return { sintesi, esito, lite: true }; }
+      if (sintesi.length > 40) { symRep.model = S.model; dbg('simposio', 'riassunto di riserva pronto'); return { sintesi: symTurnFix(sintesi), esito: symTurnFix(esito), lite: true }; }
     } catch (err) {
       if (err?.name === 'AbortError') return null;
       warn('simposio', 'riassunto di riserva non riuscito', netMsg(err));
@@ -173,6 +173,12 @@ async function symRepLite(g) {
 // prima di riprovare: una pausa, e se il telefono è offline si aspetta che torni la rete (al massimo un minuto)
 async function symRepNet(g, ms = 3000) {
   await new Promise(r => setTimeout(r, ms));
+  // nel browser una pagina nascosta (app in secondo piano, schermo spento) viene congelata e la risposta lunga si interrompe:
+  // si riprova quando torni nell'app (nell'app Android il servizio in primo piano la tiene sveglia)
+  if (document.hidden && !window.KAIROS_APP && g === sym.gen) {
+    dbg('simposio', 'rapporto PDF: pagina nascosta, riprovo quando torni nell\'app');
+    await new Promise(r => { const t = setTimeout(r, 30 * 60e3), f = () => { if (!document.hidden) { clearTimeout(t); removeEventListener('visibilitychange', f); setTimeout(r, 800); } }; addEventListener('visibilitychange', f); });
+  }
   if (navigator.onLine !== false || g !== sym.gen) return;
   await new Promise(r => { const t = setTimeout(r, 60000); addEventListener('online', () => { clearTimeout(t); setTimeout(r, 1500); }, { once: true }); });
 }
@@ -370,7 +376,7 @@ function symPdfLine(D) {
   // i fenomeni emergenti: una tacca sull'asse del tempo
   sym.phen.forEach(p => { if (p.t >= t0 && p.t <= t1) { D.line(X(p.t), B, X(p.t), T, '#f0d9c8', .6, true); } });
   const step = Math.max(1, Math.ceil((t1 - t0) / 10));
-  for (let t = t0; t <= t1; t += step) D.text(`#${t}`, X(t), B - 11, 7, 'F1', SYM_MUTED, 'center');
+  for (let t = t0; t <= t1; t += step) D.text(`${t}°`, X(t), B - 11, 7, 'F1', SYM_MUTED, 'center');
   D.poly(h.map(p => [X(p.t), Y(p.consenso)]), '#2f7fd8', 1.8);
   D.poly(h.map(p => [X(p.t), Y(p.polar)]), '#e0632a', 1.8);
   D.poly(h.map(p => [X(p.t), Y(p.conform)]), '#9a6cff', 1.4, true);
@@ -466,7 +472,7 @@ function symRepBuild(j) {
   D.text(sym.on ? 'RIASSUNTO INTERMEDIO · SIMPOSIO IN CORSO' : 'RAPPORTO DEL SIMPOSIO', M, D.PH - 46, 8.5, 'F2', '#b9a8ff');
   D.y = D.PH - 54;
   D.draw(D.lay(title, 22, W, 'b'), M, 22, 26, '#ffffff', false);
-  const metaLine = [d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }), `${sym.turn} interventi`, st.mins ? `${st.mins} minuti` : '',
+  const metaLine = [d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }), `${sym.turn} interventi`, st.mins ? `${st.mins} ${st.mins === 1 ? 'minuto' : 'minuti'}` : '',
     `${sym.experts.length} esperti`, `obiettivo: ${SYM_GOALS[sym.setup.goal]?.[0] || '–'}`].filter(Boolean).join('  ·  ');
   D.y -= 4; D.draw(D.lay(metaLine, 9, W), M, 9, 13, '#cfc8ee', false);
   if (sym.ctx) { D.draw(D.lay(`Documento discusso: ${sym.ctxName || 'testo'}`, 8.6, W, 'i'), M, 8.6, 12, '#cfc8ee', false); }
@@ -490,7 +496,11 @@ function symRepBuild(j) {
     D.h2('In breve', SYM_ACC);
     D.box([{ t: j.sintesi, size: 10.8, lh: 1.48, gap: j.esito ? 7 : 0 }, ...(j.esito ? [{ t: `**Esito.** ${j.esito}`, size: 10.8, c: '#2b2165', gap: 0 }] : [])], { bg: '#f1edff', bar: SYM_ACC, pad: 12, after: 12 });
   } else {
-    D.box([{ t: `**Sintesi non disponibile.** Il modello non ha risposto${symRep.err ? ` (${symRep.err})` : ''}: qui trovi i numeri dell'Osservatorio, ${sym.report ? 'il rapporto dell\'osservatore ' : ''}e il verbale completo. Puoi riprovare con «Scarica PDF».`, size: 9.6, gap: 0 }], { bg: '#fff3ea', bar: '#e0632a', after: 12 });
+    const why = symRep.err ? ` (${symRep.err})` : '';
+    const note = j?.lite
+      ? `**Versione essenziale.** La sintesi completa non è riuscita${why}: qui sotto trovi il riassunto della discussione, i numeri dell'Osservatorio e il verbale. Kairos riprova da solo e aggiorna questo PDF; puoi anche toccare «Riprova la sintesi completa» nel resoconto.`
+      : `**Il riassunto non è ancora pronto.** Non sono riuscito a farlo scrivere al modello${why}. Succede soprattutto se l'app va in secondo piano o lo schermo si spegne mentre lo scrive. Kairos riprova da solo appena torni nell'app e aggiorna questo PDF (lo trovi in «Simposi salvati»); puoi anche toccare «Riprova il riassunto» nel resoconto. Intanto qui trovi i numeri dell'Osservatorio, ${sym.report ? 'il rapporto dell\'osservatore ' : ''}e il verbale completo.`;
+    D.box([{ t: note, size: 9.6, gap: 0 }], { bg: '#fff3ea', bar: '#e0632a', after: 12 });
   }
 
   // --- il riassunto della discussione: il racconto, dall'apertura alla chiusura ---
@@ -509,7 +519,7 @@ function symRepBuild(j) {
         const said = symRepSaid(l).replace(/\s+/g, ' ').trim(), first = (said.match(/^.{20,260}?[.!?…](?=\s|$)/) || [said.slice(0, 220) + (said.length > 220 ? '…' : '')])[0];
         if (l.kind === 'human') { D.bullet(`**Dal pubblico:** ${first}`, { size: 9.4, dot: SYM_MUTED }); return; }
         const e = symById(l.id), p = symNum(l.meta?.posizione);
-        D.bullet(`**${e?.first || '?'}** (#${l.turn}${p != null ? `, ${symStance(p)}` : ''}): ${first}`, { size: 9.4, dot: e?.color });
+        D.bullet(`**${e?.first || '?'}** (${symTurnLbl(l.turn)}${p != null ? `, ${symStance(p)}` : ''}): ${first}`, { size: 9.4, dot: e?.color });
       });
     }
     D.gap(6);
@@ -578,7 +588,7 @@ function symRepBuild(j) {
       const k = SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante, by = who(p.chi);
       D.box([{ t: `**${p.testo}**`, size: 10.4, badge: k, gap: 3 },
         ...(p.perche ? [{ t: p.perche, size: 9.4, c: '#45455a', gap: 2 }] : []),
-        ...(by || p.turno ? [{ t: [by, p.turno ? `intervento #${p.turno}` : ''].filter(Boolean).join(' · '), size: 8.2, c: SYM_MUTED, base: 'i', gap: 0 }] : [])],
+        ...(by || p.turno ? [{ t: [by, p.turno ? symTurnLbl(p.turno) : ''].filter(Boolean).join(' · '), size: 8.2, c: SYM_MUTED, base: 'i', gap: 0 }] : [])],
       { bg: symMix(k[1], .92), bar: k[1], pad: 9, after: 7 });
     });
   }
@@ -615,9 +625,9 @@ function symRepBuild(j) {
   if (svolte.length) {
     D.h1('Le svolte della discussione');
     svolte.forEach(s => {
-      const ls = D.lay(s.descrizione, 10, W - 58), h = ls.length * 14 + 6; D.need(h); const top = D.y;
+      const ls = D.lay(s.turno ? `Al ${symTurnLbl(s.turno)}: ${s.descrizione}` : s.descrizione, 10, W - 58), h = ls.length * 14 + 6; D.need(h); const top = D.y;
       D.line(M + 20, top, M + 20, top - h, '#d8d0fb', 1.4); D.circle(M + 20, top - 9, 9, SYM_ACC);
-      D.text(s.turno ? `#${s.turno}` : '•', M + 20, top - 12, 7, 'F2', '#ffffff', 'center');
+      D.text(s.turno ? `${s.turno}°` : '•', M + 20, top - 12, 7, 'F2', '#ffffff', 'center');
       D.y = top; D.draw(ls, M + 40, 10, 14, SYM_INK, false); D.y = top - h - 4;
     });
   }
@@ -643,7 +653,7 @@ function symRepBuild(j) {
   const cit = arr(j?.citazioni).filter(c => c?.testo);
   if (cit.length) {
     D.h1('Le frasi da ricordare');
-    cit.forEach(c => D.box([{ t: `«${c.testo}»`, size: 10.6, base: 'i', gap: 3 }, { t: `${symFind(c.chi)?.name || c.chi}${c.turno ? ` · intervento #${c.turno}` : ''}`, size: 8.4, c: SYM_MUTED, gap: 0 }],
+    cit.forEach(c => D.box([{ t: `«${c.testo}»`, size: 10.6, base: 'i', gap: 3 }, { t: `${symFind(c.chi)?.name || c.chi}${c.turno ? ` · ${symTurnLbl(c.turno)}` : ''}`, size: 8.4, c: SYM_MUTED, gap: 0 }],
       { bar: colorOf(c.chi), bg: '#fafafc', pad: 9, after: 6 }));
   }
 
@@ -693,7 +703,7 @@ function symRepBuild(j) {
     const [lab] = SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente;
     D.box([{ t: `**${p.titolo}**`, size: 10.2, badge: [lab.toUpperCase(), '#7a52e8'], gap: 3 }, { t: p.descrizione, size: 9.5, gap: p.prova ? 3 : 2 },
       ...(p.prova ? [{ t: `«${p.prova}»`, size: 9, base: 'i', c: '#45455a', gap: 2 }] : []),
-      { t: `intervento #${p.t}${p.chi.length ? ' · ' + p.chi.map(id => symById(id)?.first).join(', ') : ''}`, size: 8, c: SYM_MUTED, gap: 0 }], { bg: '#f4f1fe', pad: 9, after: 6 });
+      { t: `${symTurnLbl(p.t)}${p.chi.length ? ' · ' + p.chi.map(id => symById(id)?.first).join(', ') : ''}`, size: 8, c: SYM_MUTED, gap: 0 }], { bg: '#f4f1fe', pad: 9, after: 6 });
   });
   else D.para('L\'osservatore non ha segnalato comportamenti emergenti.', { size: 9.5, c: SYM_MUTED });
   if (sym.summary) { D.h2(`Ultima sintesi dell'osservatore${sym.clima ? ` · clima: ${sym.clima}` : ''}`); D.para(sym.summary, { size: 9.8 }); }
@@ -723,8 +733,8 @@ function symRepBuild(j) {
     const note = [p != null ? sgn(p) : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : ''].filter(Boolean).join(' · ');
     D.need(40); const top = D.y;
     D.circle(M + 4, top - 7.5, 3.2, e.color);
-    D.text(`#${l.turn}  ${e.name}`, M + 12, top - 10, 9.2, 'F2', SYM_INK);
-    D.text(`${e.role}${note ? ' · ' + note : ''}`, M + 18 + D.tw(`#${l.turn}  ${e.name}`, 9.2, 'F2'), top - 10, 7.8, 'F1', SYM_MUTED);
+    D.text(`${l.turn}° · ${e.name}`, M + 12, top - 10, 9.2, 'F2', SYM_INK);
+    D.text(`${e.role}${note ? ' · ' + note : ''}`, M + 18 + D.tw(`${l.turn}° · ${e.name}`, 9.2, 'F2'), top - 10, 7.8, 'F1', SYM_MUTED);
     D.y = top - 13;
     D.para(symRepSaid(l), { size: 9.4, x: M + 12, after: 2 });
     if (l.idea) D.para(`*Idea nuova:* ${l.idea}`, { size: 8.6, x: M + 12, c: '#0a7f62', after: 2 });
@@ -868,7 +878,7 @@ function symRecapHtml(c = symRecapCtx()) {
     (arr(j?.temi).length ? `<h4>🗂️ Di cosa si è parlato</h4>${arr(j.temi).filter(t => t.titolo || t.sintesi).map(t => `<div class="sym-rc-tema"><b>${E(t.titolo || '')}</b>${t.sintesi ? `<p>${E(t.sintesi)}</p>` : ''}` +
       `${arr(t.posizioni).filter(p => p.tesi).map(p => `<p class="sym-rc-pos"><i>${E(symFind(p.chi)?.first || p.chi || '')}</i> ${E(p.tesi)}</p>`).join('')}</div>`).join('')}` : '') +
     `<div class="sym-rc-tiles">${tiles.map(t => `<div><small>${t[0]}</small><b>${E(t[1])}</b></div>`).join('')}</div>` +
-    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · #${E(p.turno)}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
+    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · ${E(symTurnLbl(p.turno))}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
     (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
     (va ? `<h4>➕ Valore aggiunto${va.voto ? ` <span class="sym-rc-vote">${E(symRecapVote(va.voto))}/10</span>` : ''}</h4>${va.giudizio ? `<p>${E(va.giudizio)}</p>` : ''}` +
       (va.prima || va.dopo ? `<div class="sym-rc-pd"><div><small>All'inizio</small><p>${E(va.prima || '–')}</p></div><div><small>Alla fine</small><p>${E(va.dopo || '–')}</p></div></div>` : '') : '') +

@@ -429,6 +429,7 @@ function symCtxBlock(max = SYM_CTX_MAX) {
 
 /* ---------- aprire e chiudere ---------- */
 function symOpen() {
+  if (typeof startPickHide === 'function' && !document.getElementById('startPick')?.hidden) startPickHide();   // la scelta all'avvio
   if (typeof dlg !== 'undefined' && (dlg.on || dlg.calling || dlg.pairing)) dlgEnd('utente');
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
@@ -1027,6 +1028,36 @@ function symAbsorb(e, entry) {
 function symRel(a, b, v) { const k = a < b ? `${a}-${b}` : `${b}-${a}`; sym.rel[k] = (sym.rel[k] || 0) + v; }
 const symCurPub = (e) => e?.pub.length ? e.pub[e.pub.length - 1].v : null;
 /* la posizione sulla tesi, a parole: i numeri da -2 a +2 servono solo ai calcoli e non si mostrano mai */
+/* i turni si chiamano sempre «5° intervento»: niente sigle come t5 o #5, che chi legge non capisce */
+const symTurnLbl = (n) => `${String(n).match(/\d+/)?.[0] ?? n}° intervento`;
+const SYM_NO_SIGLE = ' Per indicare un momento della discussione scrivi per esteso «al 5° intervento», «nel 5° intervento» o «tra il 3° e il 7° intervento»: mai sigle come t5, T5, #5 o «turno 5».';
+function symTurnFix(s) {
+  if (typeof s !== 'string' || !/(?:[tT#]\s?\d|turno|intervento\s*#)/i.test(s)) return s;
+  const T = '(?:[tT]|#)\\s?';
+  const list = (ns) => ns.length > 1 ? ns.slice(0, -1).join(', ') + ' e ' + ns[ns.length - 1] : ns[0];
+  return s
+    // (t3, t5) · (#3-#7) · (t6)
+    .replace(new RegExp(`\\((\\s*${T}\\d{1,3}(?:\\s*(?:[-–,;]|e)\\s*(?:${T})?\\d{1,3})*\\s*)\\)`, 'g'), (m, x) => {
+      const ns = x.match(/\d{1,3}/g);
+      if (ns.length === 1) return `(${symTurnLbl(ns[0])})`;
+      return /[-–]/.test(x) && ns.length === 2 ? `(interventi ${ns[0]}–${ns[1]})` : `(interventi ${list(ns)})`;
+    })
+    // dal t3 al t7 · t3-t7
+    .replace(new RegExp(`(?<![\\p{L}\\d_&])(?:(?:dal|da|tra|fra)\\s+)?${T}(\\d{1,3})\\s*(?:[-–]|al|a)\\s*(?:${T})?(\\d{1,3})(?![\\p{L}\\d_])`, 'giu'), (m, a, b) => `dal ${a}° al ${b}° intervento`)
+    // al t5 · nel #5 · dopo t5 · al turno 5
+    .replace(new RegExp(`(?<![\\p{L}])(al|allo|nel|in|dal|da|del|dopo il|dopo|prima del|prima di|fino al|verso il|verso)\\s+(?:(?:turno|intervento)\\s+)?(?:${T}|(?<=turno\\s+))(\\d{1,3})(?![\\p{L}\\d_])`, 'giu'), (m, p, n) => {
+      const q = p.toLowerCase(), map = { in: 'al', allo: 'al', da: 'dal', dopo: 'dopo il', 'prima di': 'prima del', verso: 'verso il' };
+      const w = map[q] || q;
+      return `${/^[A-Z]/.test(p) ? w[0].toUpperCase() + w.slice(1) : w} ${symTurnLbl(n)}`;
+    })
+    // turno 5 · il turno #5 · intervento #5 · l'intervento #5
+    .replace(/(?<![\p{L}])(?:(il|l'|l’|al|nel|del|dal)\s*)?(?:turno\s+(?:n\.?\s*)?#?|intervento\s+(?:n\.?\s*)?#)\s?(\d{1,3})(?![\p{L}\d_])/giu, (m, a, n) => `${a ? (/^l/i.test(a) ? 'il' : a) + ' ' : ''}${symTurnLbl(n)}`)
+    // Bruno t6 · #6
+    .replace(new RegExp(`(?<![\\p{L}\\d_&#/])${T}(\\d{1,3})(?![\\p{L}\\d_])`, 'gu'), (m, n) => `(${symTurnLbl(n)})`);
+}
+// lo stesso su tutti i testi di un oggetto (la sintesi in JSON)
+const symTurnFixDeep = (o) => typeof o === 'string' ? symTurnFix(o) : Array.isArray(o) ? o.map(symTurnFixDeep)
+  : o && typeof o === 'object' ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, symTurnFixDeep(v)])) : o;
 function symStance(v) {
   if (v == null || isNaN(v)) return 'non ancora espresso';
   return v <= -1.5 ? 'del tutto contro' : v <= -.5 ? 'tendenzialmente contro' : v < .5 ? 'in bilico' : v < 1.5 ? 'tendenzialmente a favore' : 'del tutto a favore';
@@ -1080,8 +1111,8 @@ function symStatsText() {
   const m = sym.hist[sym.hist.length - 1] || {};
   const pos = sym.experts.map(e => `${e.name}: ora dice di essere ${symStance(symCurPub(e))}, in privato ${symStance(symCurPriv(e))}, all'inizio ${symStance(e.pub[0]?.v)}, interventi ${e.spoke}, interruzioni fatte ${e.cuts} e subite ${e.cutBy}${e.thought ? `, pensiero privato: «${e.thought}»` : ''}`).join('\n');
   const rel = Object.entries(sym.rel).filter(([, v]) => v).map(([k, v]) => { const [a, b] = k.split('-').map(Number); return `${symById(a).first}–${symById(b).first}: ${v > 0 ? 'intesa' : 'scontro'}${Math.abs(v) >= 2 ? ' forte' : ''}`; }).join(', ');
-  const ev = sym.events.slice(-14).map(x => x.kind === 'cambio' ? `t${x.t} ${symById(x.id).first} cambia idea (da ${symStance(x.a)} a ${symStance(x.b)})` : x.kind === 'ripresa' ? `t${x.t} ${symById(x.id).first} riprende un'idea di ${symById(x.from).first}`
-    : x.kind === 'taglio' ? `t${x.t} ${symById(x.id).first} interrompe ${symById(x.from).first}` : `t${x.t} ${symById(x.id).first} lancia l'idea «${x.text}»`).join('; ');
+  const ev = sym.events.slice(-14).map(x => `al ${symTurnLbl(x.t)}, ` + (x.kind === 'cambio' ? `${symById(x.id).first} cambia idea (da ${symStance(x.a)} a ${symStance(x.b)})` : x.kind === 'ripresa' ? `${symById(x.id).first} riprende un'idea di ${symById(x.from).first}`
+    : x.kind === 'taglio' ? `${symById(x.id).first} interrompe ${symById(x.from).first}` : `${symById(x.id).first} lancia l'idea «${x.text}»`)).join('; ');
   return `COME SI SCHIERANO SULLA TESI: ${symCampsText(true) || '–'}\n${pos}\nCONSENSO ${Math.round((m.consenso ?? 0) * 100)}%, POLARIZZAZIONE ${Math.round((m.polar ?? 0) * 100)}%, CONFORMISMO (divario detto/pensato) ${Math.round((m.conform ?? 0) * 100)}%\n` +
     `RELAZIONI (accordi meno disaccordi): ${rel || 'nessuna'}\nEVENTI: ${ev || 'nessuno'}`;
 }
@@ -1090,7 +1121,7 @@ async function symObserve(g, final = false) {
   sym.obsBusy = true; sym.obsAt = sym.turn;
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const seen = sym.phen.map(p => p.titolo).join(' | ');
-  const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando. Le posizioni sulla tesi descrivile a parole (a favore, contro, in bilico, con le sfumature e le ragioni), mai con numeri o punteggi come +1 o -2.';
+  const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando. Le posizioni sulla tesi descrivile a parole (a favore, contro, in bilico, con le sfumature e le ragioni), mai con numeri o punteggi come +1 o -2.' + SYM_NO_SIGLE;
   const base = `PARTECIPANTI: ${people}\n${sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (estratto: ${sym.ctx.slice(0, 1200).replace(/\s+/g, ' ')}…)\n` : ''}TESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24, sym.log)}`;
   try {
     if (!final) {
@@ -1100,12 +1131,12 @@ async function symObserve(g, final = false) {
         'Segnala al massimo 2 fenomeni NUOVI e solo se ci sono davvero (alleanze, leader spontanei, chi interrompe chi e chi viene zittito, chi dice una cosa e ne pensa un\'altra, idee che passano da uno all\'altro, polarizzazione, convergenze inattese, ruoli che nascono da soli come il mediatore o il bersaglio, idee nate dall\'incrocio di discipline, cambi d\'idea, escalation, deriva del tema). Se non c\'è niente di nuovo: "fenomeni": [].';
       const j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 900));
       if (g !== sym.gen) return;
-      if (j?.sintesi) sym.summary = String(j.sintesi).slice(0, 600);
+      if (j?.sintesi) sym.summary = symTurnFix(String(j.sintesi)).slice(0, 600);
       if (j?.clima) sym.clima = String(j.clima).slice(0, 40);
       (Array.isArray(j?.fenomeni) ? j.fenomeni : []).slice(0, 2).forEach(p => {
         if (!p?.titolo || sym.phen.some(x => symNorm(x.titolo) === symNorm(p.titolo))) return;
-        sym.phen.push({ tipo: SYM_PHEN[p.tipo] ? p.tipo : 'idea_emergente', titolo: String(p.titolo).slice(0, 80), descrizione: String(p.descrizione || '').slice(0, 400),
-          chi: symList(p.chi).map(x => x.id), prova: String(p.prova || '').slice(0, 220), t: sym.turn });
+        sym.phen.push({ tipo: SYM_PHEN[p.tipo] ? p.tipo : 'idea_emergente', titolo: symTurnFix(String(p.titolo)).slice(0, 80), descrizione: symTurnFix(String(p.descrizione || '')).slice(0, 400),
+          chi: symList(p.chi).map(x => x.id), prova: symTurnFix(String(p.prova || '')).slice(0, 220), t: sym.turn });
         toast(`🔭 Osservatorio: ${p.titolo}`);
       });
       dbg('simposio', 'osservatore', { sintesi: sym.summary, fenomeni: sym.phen.length });
@@ -1114,7 +1145,7 @@ async function symObserve(g, final = false) {
       const ask = base + `\n\nFENOMENI SEGNALATI DURANTE LA DISCUSSIONE: ${sym.phen.map(p => `${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n\n` +
         'Scrivi il RAPPORTO FINALE del simposio in Markdown (massimo 450 parole), con queste sezioni: ## Esito (si è arrivati a qualcosa?), ## Chi si è mosso (posizioni iniziali e finali, cambi d\'idea e per merito di chi), ' +
         '## Comportamenti emergenti (alleanze, leader, interruzioni e chi domina la parola, conformismo, contagio delle idee, ruoli spontanei: solo ciò che è successo davvero, con le prove), ## Idee nate dal confronto (quelle che nessuno aveva all\'inizio), ## Cosa ci insegna. Niente premesse.';
-      sym.report = String(await symLLM([{ role: 'user', content: ask }], sys, 1800) || '').trim();
+      sym.report = symTurnFix(String(await symLLM([{ role: 'user', content: ask }], sys, 1800) || '').trim());
     }
   } catch (err) { if (err?.name !== 'AbortError') warn('simposio', 'l\'osservatore non risponde', netMsg(err)); }
   finally { sym.obsBusy = false; symRenderObs(); }
@@ -1464,7 +1495,7 @@ function symEntryHtml(l) {
     l.phase === 'chiusura' ? '<span class="sym-tag">finale</span>' : '',
     ...(l.bcDone || []).map(b => `<span class="sym-tag bc" style="--c:${symById(b.id)?.color}">💬 ${symEsc(symById(b.id)?.first)}: ${symEsc(b.text)}</span>`)].join('');
   const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato: ${symStance(q)}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
-  return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)} · #${l.turn}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
+  return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)} · ${symTurnLbl(l.turn)}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
 }
 function symRenderLog() {
   const box = symEl('symLog'); if (!box) return;
@@ -1508,9 +1539,9 @@ function symRenderObs() {
   const top = [...sym.experts].sort((a, b) => symInfluence(b) - symInfluence(a));
   const maxInf = Math.max(1, ...top.map(symInfluence));
   const evs = sym.events.filter(x => x.kind !== 'idea').slice(-12).reverse();
-  const evTxt = (x) => x.kind === 'cambio' ? `#${x.t} <b>${symEsc(symById(x.id).first)}</b> cambia idea: da ${symStance(x.a)} a ${symStance(x.b)}${x.from >= 0 ? ` dopo ${symEsc(symById(x.from).first)}` : ''}`
-    : x.kind === 'taglio' ? `#${x.t} ⚡ <b>${symEsc(symById(x.id).first)}</b> interrompe <b>${symEsc(symById(x.from)?.first)}</b>`
-    : `#${x.t} <b>${symEsc(symById(x.id).first)}</b> riprende un'idea di <b>${symEsc(symById(x.from).first)}</b>${x.text ? `: ${symEsc(x.text)}` : ''}`;
+  const evTxt = (x) => `<small class="sym-turn">${symTurnLbl(x.t)}</small> ` + (x.kind === 'cambio' ? `<b>${symEsc(symById(x.id).first)}</b> cambia idea: da ${symStance(x.a)} a ${symStance(x.b)}${x.from >= 0 ? ` dopo ${symEsc(symById(x.from).first)}` : ''}`
+    : x.kind === 'taglio' ? `⚡ <b>${symEsc(symById(x.id).first)}</b> interrompe <b>${symEsc(symById(x.from)?.first)}</b>`
+    : `<b>${symEsc(symById(x.id).first)}</b> riprende un'idea di <b>${symEsc(symById(x.from).first)}</b>${x.text ? `: ${symEsc(x.text)}` : ''}`);
   box.innerHTML =
     (sym.summary ? `<section class="sym-card wide"><h4>📝 A che punto sono${sym.clima ? ` <small>· clima: ${symEsc(sym.clima)}</small>` : ''}</h4><p>${symEsc(sym.summary)}</p></section>` : '') +
     `<div class="sym-tiles wide">${tiles.map(t => `<div class="sym-tile" title="${symEsc(t[3])}"><small>${t[0]}</small><b>${t[1]} ${t[2]}</b></div>`).join('')}</div>` +
@@ -1562,7 +1593,7 @@ function symLineChart() {
   const line = (k) => h.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(p[k]).toFixed(1)}`).join('');
   const grid = [0, .5, 1].map(v => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" class="g"/><text x="${L - 4}" y="${y(v) + 3}" text-anchor="end">${v * 100}%</text>`).join('');
   return `<div class="sym-chart"><svg viewBox="0 0 ${W} ${H}" data-l="${L}" data-r="${R}" role="img" aria-label="Consenso e polarizzazione nel tempo">${grid}` +
-    `<text x="${L}" y="${H - 4}">#${h[0].t}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">#${h[h.length - 1].t}</text>` +
+    `<text x="${L}" y="${H - 4}">${symTurnLbl(h[0].t)}</text><text x="${W - R}" y="${H - 4}" text-anchor="end">${symTurnLbl(h[h.length - 1].t)}</text>` +
     `<path d="${line('consenso')}" class="s1"/><path d="${line('polar')}" class="s2"/><line class="cross" y1="${T}" y2="${H - B}" x1="-10" x2="-10"/></svg>` +
     `<div class="sym-tip" hidden></div></div><p class="sym-legend"><span class="ln s1"></span> consenso <span class="ln s2"></span> polarizzazione</p>`;
 }
@@ -1577,7 +1608,7 @@ function symChartHover() {
     const p = h.reduce((a, b) => Math.abs(b.t - tt) < Math.abs(a.t - tt) ? b : a);
     const px = L + (p.t - h[0].t) / Math.max(1, h[h.length - 1].t - h[0].t) * (W - L - R);
     cross.setAttribute('x1', px); cross.setAttribute('x2', px);
-    tip.hidden = false; tip.innerHTML = `<b>Intervento #${p.t}</b><br>Consenso ${symPct(p.consenso)}<br>Polarizzazione ${symPct(p.polar)}`;
+    tip.hidden = false; tip.innerHTML = `<b>${symTurnLbl(p.t)}</b><br>Consenso ${symPct(p.consenso)}<br>Polarizzazione ${symPct(p.polar)}`;
     tip.style.left = clamp(px / W * r.width, 60, r.width - 60) + 'px';
   };
   svg.addEventListener('pointermove', move); svg.addEventListener('pointerdown', move);
@@ -1630,7 +1661,7 @@ function symMarkdown() {
     else {
       const e = symById(l.id), p = symNum(l.meta?.posizione);
       const note = [p != null ? symStance(p) : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : ''].filter(Boolean).join(', ');
-      lines.push(`**${e.name}** (${e.role}, #${l.turn}${note ? ', ' + note : ''}): ${l.text}`, '');
+      lines.push(`**${e.name}** (${e.role}, ${symTurnLbl(l.turn)}${note ? ', ' + note : ''}): ${l.text}`, '');
       (l.bcDone || []).forEach(b => lines.push(`> ${symById(b.id)?.first} commenta: ${b.text}`, ''));
       if (l.thought) lines.push(`> pensiero privato di ${e.first}: ${l.thought}`, '');
     }

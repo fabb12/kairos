@@ -337,3 +337,4 @@
 .sym-gh h4 .sym-btn{margin-left:auto;min-height:30px;padding:0 9px}
 .sym-arch-act a.sym-btn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 .sym-arch-cloud{font-style:normal}
+.sym-turn{color:var(--muted,#a59cd6);font-size:.85em;white-space:nowrap}
