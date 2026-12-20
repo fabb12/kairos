@@ -429,6 +429,9 @@ function symSetupEvents() {
   const bind = (id, key, conv = (v) => v) => symEl(id).addEventListener('change', (e) => { sym.setup[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); symSave(); if (key === 'engine') symRenderEngines(); });
   bind('symGoal', 'goal'); bind('symLen', 'len'); bind('symMax', 'max', Number); bind('symVoice', 'voice'); bind('symSpeed', 'speed', Number); bind('symReal', 'real'); bind('symEngine', 'engine');
   symEl('symTopic').addEventListener('input', (e) => { sym.setup.topic = e.target.value; symSave(); });
+  // 🎙️ dettare il tema o la domanda a voce
+  if (!SR) symEl('symTopicMic').hidden = true;
+  symEl('symTopicMic').addEventListener('click', () => symDictToggle(symEl('symTopic'), symEl('symTopicMic')));
   // documento di contesto: file .md/.txt, appunti o testo scritto a mano
   symEl('symCtx').addEventListener('input', (e) => { symCtxSet(e.target.value, sym.setup.ctxName || ''); });
   symEl('symCtxFile').addEventListener('click', () => symEl('symCtxInput').click());
@@ -500,6 +503,7 @@ function symOpen() {
   dbg('simposio', 'aperto');
 }
 function symClose() {
+  symDictStop();
   if (sym.on) symStop('chiuso');
   sym.open = false; symClockRun();
   const v = symEl('sym'); v.classList.remove('show'); setTimeout(() => { if (!sym.open) v.hidden = true; }, 250);
@@ -576,7 +580,77 @@ document.addEventListener('visibilitychange', () => symClockTick());
 function symStageMode() { const m = sym.setup.stage; return m === 'round' || m === 'compact' ? m : (innerWidth < 1000 || innerHeight < 760 ? 'compact' : 'round'); }
 
 /* ---------- avvio ---------- */
+/* ---------- dettatura: il tema o la domanda si può dire a voce (riconoscimento vocale del browser o del telefono).
+   Il microfono di Kairos resta spento nel simposio: questo ascolta solo finché il pulsante 🎙️ è acceso.
+   Riparte da solo dopo ogni frase (su Android ogni ascolto è una frase) e si spegne dopo due ascolti senza parole. ---------- */
+const symDict = { on: false, rec: null, el: null, btn: null, base: '', text: '', empties: 0, gen: 0 };
+function symDictUi() {
+  const b = symDict.btn; if (!b) return;
+  b.classList.toggle('on', symDict.on); b.setAttribute('aria-pressed', String(symDict.on));
+  b.textContent = symDict.on ? '⏹' : '🎙️';
+  b.title = symDict.on ? 'Ferma la dettatura' : 'Detta il tema a voce';
+}
+function symDictPut(interim = '') {
+  const el = symDict.el; if (!el) return;
+  let t = (symDict.base + symDict.text + interim).replace(/\s+/g, ' ').replace(/^\s+/, '');
+  if (!symDict.base.trim()) t = t.charAt(0).toUpperCase() + t.slice(1);
+  el.value = t.slice(0, +el.maxLength > 0 ? +el.maxLength : 1e5);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+  el.scrollTop = el.scrollHeight;
+}
+function symDictToggle(el, btn) {
+  if (symDict.on) { symDictStop(); return; }
+  if (!SR) { toast('Il riconoscimento vocale non è disponibile qui: prova Chrome, Edge o l\'app Android.'); return; }
+  try { stopSpeech?.(); } catch {}
+  const v = el.value.trim();
+  Object.assign(symDict, { on: true, el, btn, base: v ? v + ' ' : '', text: '', empties: 0 });
+  symDictUi(); symDictRun();
+  toast('🎙️ Parla pure: il testo compare nel riquadro. Tocca ⏹ quando hai finito.');
+}
+function symDictRun() {
+  if (!symDict.on) return;
+  const gen = ++symDict.gen;
+  let r, got = false;
+  try { r = new SR(); } catch { symDictStop(); return; }
+  symDict.rec = r;
+  r.lang = S.lang || 'it-IT'; r.interimResults = true; r.continuous = true; r.maxAlternatives = 1;
+  r.addEventListener('result', (e) => {
+    if (gen !== symDict.gen) return;
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const res = e.results[i], t = (res[0]?.transcript || '').trim(); if (!t) continue;
+      if (res.isFinal) { symDict.text += t + ' '; got = true; } else interim += t + ' ';
+    }
+    symDictPut(interim);
+  });
+  r.addEventListener('error', (e) => {
+    if (gen !== symDict.gen) return;
+    const err = e?.error || '';
+    if (/not-allowed|service-not-allowed|audio-capture/.test(err)) {
+      toast(err === 'audio-capture' ? 'Non trovo il microfono.' : 'Serve il permesso del microfono per dettare.');
+      symDictStop();
+    } else if (err && !/no-speech|aborted/.test(err)) dbg('simposio', 'dettatura: errore', err);
+  });
+  r.addEventListener('end', () => {
+    if (gen !== symDict.gen || !symDict.on) return;
+    symDict.empties = got ? 0 : symDict.empties + 1;
+    if (symDict.empties >= 2) { symDictStop(); return; }
+    setTimeout(() => { if (gen === symDict.gen) symDictRun(); }, 150);
+  });
+  try { r.start(); } catch (err) { dbg('simposio', 'dettatura non avviata', err?.message || ''); symDictStop(); }
+}
+function symDictStop() {
+  if (!symDict.on && !symDict.rec) return;
+  symDict.on = false; symDict.gen++;
+  const r = symDict.rec; symDict.rec = null;
+  try { r?.stop(); } catch {}
+  symDictPut();
+  if (symDict.el) { symDict.el.value = symDict.el.value.trim(); symDict.el.dispatchEvent(new Event('input', { bubbles: true })); }
+  symDictUi();
+}
+
 async function symStart() {
+  symDictStop();
   const st = sym.setup;
   if (st.seats.length < 2) { toast('Servono almeno due esperti al tavolo.'); return; }
   if (!llmReady() && !symProvs().length && !/localhost|127\.0\.0\.1/.test(S.base)) { toast('Per il simposio serve il modello: inserisci la chiave in Impostazioni → Cervello.'); return; }
