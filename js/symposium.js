@@ -72,6 +72,45 @@ const SYM_GOALS = {
   brainstorm: ['Brainstorming', 'generare idee nuove e originali, anche folli, e farle crescere combinando le discipline; criticare poco all\'inizio, scegliere le migliori alla fine'],
   scontro: ['Dibattito a fazioni', 'un dibattito acceso: ognuno si schiera, a favore o contro la tesi, e cerca di convincere gli altri a passare dalla sua parte']
 };
+// i toni del dibattito: [etichetta, temperatura di partenza, temperatura massima, istruzione per gli esperti]
+const SYM_TONES = {
+  pacato: ['Pacati', .05, .45, 'TONI: civili e rispettosi anche nel disaccordo; si può essere netti e ironici, ma senza aggressività.'],
+  vivace: ['Vivaci', .3, .85, 'TONI: vivaci, come in un vero talk tra persone che hanno idee forti: battute, frecciatine, qualche scintilla; se ti provocano rispondi a tono, e se la discussione si scalda non tirarti indietro.'],
+  acceso: ['Accesi', .6, 1, 'TONI: ACCESI. È un dibattito vero e sanguigno: vi scaldate, alzate la voce (a parole), vi rinfacciate le contraddizioni, vi interrompete, a volte vi offendete e lo fate capire. Mai insulti personali, volgarità o attacchi a gruppi di persone: lo scontro è sulle idee, ma con passione vera.']
+};
+// le abitudini personali: rendono ognuno diverso dagli altri e meno prevedibile
+const SYM_QUIRKS = [
+  'racconti volentieri episodi della tua vita e del tuo lavoro (casi, incontri, errori che hai fatto)',
+  'sei permaloso: se qualcuno sminuisce la tua disciplina o il tuo lavoro te la prendi, e si sente',
+  'usi paragoni presi dalla vita di tutti i giorni (la cucina, il calcio, il traffico, la famiglia)',
+  'a volte divaghi su un dettaglio che ti appassiona e poi ti riprendi da solo («ma torno al punto»)',
+  'fai domande scomode e non ti accontenti delle risposte vaghe: insisti',
+  'hai il gusto del paradosso: ti piace dire la cosa che nessuno si aspetta',
+  'diffidi dei grandi discorsi: riporti tutto a casi concreti e a cosa succede alla gente vera',
+  'hai un intercalare tutto tuo che ti scappa spesso',
+  'quando un tema ti tocca da vicino ti appassioni, parli in fretta e ti sovrapponi',
+  'ammetti senza problemi quando non sai una cosa, ma non sopporti chi finge di saperla',
+  'fai un po\' il bastian contrario, a volte anche con chi ti dà ragione',
+  'sei ostinato: torni sullo stesso punto finché qualcuno non ti risponde davvero',
+  'hai un umorismo asciutto e un po\' cinico, che non tutti apprezzano'
+];
+// le «mosse» di un intervento: ogni volta una diversa, così la discussione non segue mai lo stesso schema
+const SYM_MOVES = {
+  libero: () => '',
+  secca: (t) => `rispondi in modo SECCO${t ? ` a ${t}` : ''}: una o due frasi, sotto le 25 parole, taglienti. Niente premesse.`,
+  attacco: (t) => `attacca frontalmente ${t || 'la posizione che ti convince meno'}: di' chiaro dove sbaglia e perché, senza diplomazia.`,
+  aneddoto: () => 'parti da un episodio concreto che ti è capitato (nel lavoro, con una persona che hai incontrato, in famiglia, in viaggio), raccontato come lo racconteresti a cena, e solo dopo arriva al punto.',
+  domanda: (t) => `fai a ${t || 'qualcuno del tavolo'} una domanda diretta e scomoda, e fagli capire che vuoi una risposta vera, non un giro di parole.`,
+  concessione: (t) => `dai ragione su un punto preciso a ${t || 'chi ha appena parlato'} (sinceramente, magari a denti stretti), poi ribalta il discorso con un «però» che nessuno si aspetta.`,
+  dubbio: () => 'ragiona ad alta voce: questa volta sei meno sicuro, ti accorgi di un punto debole anche nella tua posizione; puoi lasciare il pensiero aperto, senza conclusione.',
+  provocazione: () => 'spara una provocazione: un\'affermazione forte, quasi esagerata, per smuovere il tavolo, e difendila.',
+  difesa: (t) => `prendi le difese di ${t || 'chi è stato appena attaccato'}: secondo te è stato trattato in modo ingiusto o frainteso.`,
+  ripescaggio: () => 'torna su una cosa detta prima da qualcuno e lasciata cadere da tutti («scusate, ma prima è stata detta una cosa che nessuno ha raccolto…»).',
+  battuta: () => 'comincia con una battuta o un\'osservazione ironica su come sta andando la discussione, poi di\' la tua.',
+  sbotto: (t) => `perdi la pazienza${t ? ` con ${t}` : ''}: alza i toni, fai capire che sei irritato o che ti senti preso in giro (niente insulti, ma niente diplomazia).`,
+  deviazione: () => 'sposta il discorso su un aspetto che nessuno ha ancora toccato e che secondo te è il vero nodo della questione.',
+  personale: () => 'di\' cosa ne pensi tu come persona, non solo come esperto: cosa ti tocca, cosa ti fa arrabbiare o ti preoccupa davvero.'
+};
 const SYM_LEN = {
   breve: ['tra 25 e 45 parole (2-3 frasi parlate)', 380],
   media: ['tra 45 e 80 parole (3-5 frasi parlate)', 520],
@@ -94,6 +133,7 @@ const SYM_PHEN = {
 const SYM_BC = {
   si: ['Esatto!', 'Giusto.', 'Sì, sì.', 'Ecco!', 'Verissimo.', 'Appunto.', 'Sono d\'accordo.', 'Certo!'],
   no: ['Ma dai!', 'Ma figurati!', 'Non è vero!', 'Eh no…', 'Questo è da vedere.', 'Ma che dici?', 'Mah…', 'Ma per favore!'],
+  fuoco: ['Ma ti ascolti?', 'Assurdo!', 'No, no, no!', 'Ma smettila!', 'Sciocchezze!', 'Ma non è così!', 'Questa poi!', 'Ma come si fa…'],
   boh: ['Interessante.', 'Davvero?', 'Uhm, vediamo.', 'Ah, però.', 'Vai avanti.']
 };
 // nomi propri per indovinare il genere delle voci (dispositivo, ElevenLabs, Cartesia)
@@ -102,7 +142,7 @@ const SYM_VM = 'cosimo diego luca giorgio roberto pietro riccardo giuseppe marco
 
 const sym = {
   open: false, on: false, paused: false, ending: false, closing: false, gen: 0,
-  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto' }, store.get('kairos.sym', {}) || {}),
+  setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', tone: 'vivace', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto' }, store.get('kairos.sym', {}) || {}),
   experts: [], log: [], script: [], turn: 0, decided: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '', clima: '',
   hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0,
   ctrl: new Set(), pend: new Set(), players: new Set(), speakingId: -1, wake: null, prevWant: false, showPriv: false, tab: 'live',
@@ -220,7 +260,7 @@ function symRenderSetup() {
   symRenderProv();
   symEl('symTopic').value = st.topic || '';
   symEl('symCtx').value = st.ctx || ''; symCtxRender();
-  symEl('symGoal').value = st.goal; symEl('symLen').value = st.len; symEl('symMax').value = String(st.max);
+  symEl('symGoal').value = st.goal; symEl('symLen').value = st.len; symEl('symTone').value = SYM_TONES[st.tone] ? st.tone : 'vivace'; symEl('symMax').value = String(st.max);
   symEl('symVoice').checked = !!st.voice; symEl('symSpeed').value = String([...symEl('symSpeed').options].map(x => +x.value).reduce((a, b) => Math.abs(b - (+st.speed || 1)) < Math.abs(a - (+st.speed || 1)) ? b : a, 1)); symEl('symReal').checked = !!st.real;
   symRenderEngines(); symRenderVoices();
   symEl('symGo').disabled = st.seats.length < 2;
@@ -434,7 +474,7 @@ function symSetupEvents() {
     symSave(); symRenderSetup();
   });
   const bind = (id, key, conv = (v) => v) => symEl(id).addEventListener('change', (e) => { sym.setup[key] = conv(e.target.type === 'checkbox' ? e.target.checked : e.target.value); symSave(); if (key === 'engine') symRenderEngines(); });
-  bind('symGoal', 'goal'); bind('symLen', 'len'); bind('symMax', 'max', Number); bind('symVoice', 'voice'); bind('symSpeed', 'speed', Number); bind('symReal', 'real'); bind('symEngine', 'engine');
+  bind('symGoal', 'goal'); bind('symLen', 'len'); bind('symTone', 'tone'); bind('symMax', 'max', Number); bind('symVoice', 'voice'); bind('symSpeed', 'speed', Number); bind('symReal', 'real'); bind('symEngine', 'engine');
   symEl('symTopic').addEventListener('input', (e) => { sym.setup.topic = e.target.value; symSave(); });
   // 🎙️ dettare il tema o la domanda a voce
   if (!SR) symEl('symTopicMic').hidden = true;
@@ -679,7 +719,8 @@ async function symStart() {
       color: SYM_COLORS[i % 8], dash: i >= 8, emo: 'sereno', pub: [], priv: [], spoke: 0, lastTurn: -99, cited: 0, ideas: 0, adopted: 0, thought: '', cuts: 0, cutBy: 0 };
   });
   symCast(sym.experts);
-  Object.assign(sym, { on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
+  symBonds(sym.experts);
+  Object.assign(sym, { heat: symTone()[1], moves: [], on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanAsks: [], humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
     topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0 });
   symBgOn();   // dentro il tocco di «Apri il simposio»: il mantenimento in secondo piano (non udibile) può partire
@@ -689,11 +730,33 @@ async function symStart() {
   symEl('symThesis').innerHTML = '<span class="sym-muted">Il moderatore prepara la tesi…</span>';
   symEl('symMeetTitle').textContent = 'Il moderatore prepara la tesi…'; symEl('symGallery').dataset.k = '';
   symStatus('🏛️ Il moderatore apre il simposio…');
-  dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper})`), tema: sym.topic, obiettivo: st.goal, voci: st.engine, realistica: st.real });
+  dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper}${e.rival.length ? ', ruggine con ' + e.rival.map(i => symById(i).first).join('/') : ''})`), tema: sym.topic, obiettivo: st.goal, toni: st.tone, voci: st.engine, realistica: st.real });
   await symFrame(g);
   if (g !== sym.gen || !sym.on) return;
   sym.queue = symShuffle(sym.experts.map(e => e.id)).map(id => ({ id, phase: 'apertura' }));
   symRun(g);
+}
+// i toni scelti (il dibattito a fazioni parte almeno vivace)
+function symTone() {
+  const T = SYM_TONES[sym.setup.tone] || SYM_TONES.vivace;
+  return sym.setup.goal === 'scontro' && T === SYM_TONES.pacato ? SYM_TONES.vivace : T;
+}
+// legami tra le persone al tavolo: una vecchia ruggine (o due), una stima reciproca, un'abitudine personale per ognuno
+function symBonds(ex) {
+  const quirks = symShuffle(SYM_QUIRKS.slice());
+  ex.forEach((e, i) => { e.rival = []; e.ally = []; e.quirk = quirks[i % quirks.length]; });
+  if (ex.length < 2) return;
+  const pairs = [];
+  for (let a = 0; a < ex.length; a++) for (let b = a + 1; b < ex.length; b++) pairs.push([ex[a], ex[b]]);
+  const pacato = symTone() === SYM_TONES.pacato;
+  const nRiv = pacato ? (Math.random() < .35 ? 1 : 0) : ex.length >= 5 ? 2 : 1, nAl = ex.length >= 4 ? 1 : 0;
+  const used = new Set();
+  symShuffle(pairs).forEach(([a, b]) => {
+    const k = a.id + '-' + b.id;
+    if (used.has(k)) return;
+    if (nRiv > ex.filter(e => e.rival.length).length / 2 && !a.rival.length && !b.rival.length) { a.rival.push(b.id); b.rival.push(a.id); used.add(k); }
+    else if (nAl > ex.filter(e => e.ally.length).length / 2 && !a.ally.length && !b.ally.length && !a.rival.includes(b.id)) { a.ally.push(b.id); b.ally.push(a.id); used.add(k); }
+  });
 }
 // il moderatore: dal tema (o dal nulla) a una tesi precisa, su cui misurare le posizioni
 async function symFrame(g) {
@@ -775,22 +838,43 @@ function symPhaseText(spec) {
   if (spec.phase === 'taglio') return `INTERROMPI ${v?.first || 'chi parla'}: sta ancora parlando (l'ultimo intervento è rimasto a metà) e tu non ce la fai ad aspettare. Gli parli sopra come in una discussione accesa tra persone vere: attacca con «No, no, aspetta…», «Scusa ma…», «Ma no!», «Fermati un attimo…» o simili, chiamalo per nome e dì la tua con foga. LUNGHEZZA: tra 12 e 35 parole.`;
   if (spec.phase === 'tagliato') return `${symById(spec.cutter)?.first || 'Qualcuno'} ti ha appena interrotto mentre parlavi. Stavi per dire: «${spec.rest || '…'}». Reagisci come una persona vera: fagli notare che non ti ha lasciato finire («Fammi finire!», «Scusa, non avevo finito…») o rispondi a tono, poi riprendi in breve il tuo punto alla luce di quello che ha detto.`;
   const late = max && sym.decided >= max * .7;
+  const move = !spec.human && SYM_MOVES[spec.move] ? SYM_MOVES[spec.move](symById(spec.target)?.first) : '';
   return (late ? 'VERSO LA FINE: cercate il nocciolo della questione; si possono formare posizioni comuni o restare divisi, ma senza ripetervi. ' : 'DIBATTITO: ') +
-    'rispondi a quello che è stato appena detto o riprendi un punto di qualcuno chiamandolo per nome; porta un argomento, un dato, un caso o un concetto NUOVO della tua disciplina. Puoi anche cominciare con una reazione a caldo («Ah, no, qui ti fermo», «Bello, ma…»).';
+    'reagisci a quello che è stato detto (non per forza all\'ultimo intervento) e porta qualcosa di NUOVO: un argomento, un dato, un caso, un\'esperienza, un concetto della tua disciplina.' +
+    (move ? `\nIN QUESTO INTERVENTO: ${move}` : ' Puoi anche cominciare con una reazione a caldo.') +
+    (spec.size === 'corta' && spec.move !== 'secca' ? '\nQUESTA VOLTA SII BREVE: due frasi al massimo.' : spec.size === 'lunga' ? '\nQUESTA VOLTA PUOI PRENDERTI UN PO\' PIÙ DI SPAZIO DEL SOLITO.' : '');
+}
+// il clima del tavolo, detto a chi parla: quanto è calda la discussione e con chi ha già litigato
+function symClimaText(spec) {
+  const e = symById(spec.id), h = sym.heat || 0;
+  if (!e) return '';
+  const foes = sym.experts.filter(x => x.id !== e?.id && (sym.rel[e.id < x.id ? `${e.id}-${x.id}` : `${x.id}-${e.id}`] || 0) <= -1.5).map(x => x.first);
+  let t = h < .3 ? 'CLIMA: abbastanza disteso.' : h < .6 ? 'CLIMA: si sta scaldando; ci sono tensioni nell\'aria.'
+    : h < .85 ? 'CLIMA: ACCESO. I nervi sono tesi: reagisci di pancia, ribatti a tono, puoi mostrarti irritato o punto sul vivo.'
+    : 'CLIMA: INFUOCATO. Vi state scontrando duramente: alzi i toni, ti scaldi, non molli; ma niente insulti personali né volgarità.';
+  if (foes.length) t += ` Tu e ${foes.join(' e ')} vi siete già scontrati più volte.`;
+  return t;
 }
 function symPrompt(e) {
   const others = sym.experts.filter(x => x.id !== e.id).map(x => `${x.name} (${x.role})`).join('; ');
   return `Sei ${e.name}, ${e.role}. Partecipi a un SIMPOSIO: una tavola rotonda a voce tra esperti di discipline diverse, mentre un pubblico umano ascolta.\n` +
     `LA TUA DISCIPLINA: ragiona davvero da ${e.role}: usa concetti, metodi, autori, esperimenti, dati ed esempi tipici del tuo campo (veri, mai inventati); la tua lente: ${e.lens}.\n` +
     `IL TUO TEMPERAMENTO: ${e.temperText}.\n` +
+    (e.quirk ? `UNA TUA ABITUDINE: ${e.quirk}.\n` : '') +
     `GLI ALTRI AL TAVOLO: ${others}.\n` +
+    (e.rival || []).map(id => symById(id)).filter(Boolean).map(r => `CON ${r.name.toUpperCase()} C'È UNA VECCHIA RUGGINE: vi siete già scontrati in passato (a convegni, sui giornali) e non vi risparmiate frecciatine; ti costa dar${r.g === 'f' ? 'le' : 'gli'} ragione, anche se a volte devi.\n`).join('') +
+    (e.ally || []).map(id => symById(id)).filter(Boolean).map(a => `CON ${a.name.toUpperCase()} C'È STIMA RECIPROCA (vi conoscete da anni), ma non per questo vi date sempre ragione: tra amici ci si dice anche le cose in faccia.\n`).join('') +
     `OBIETTIVO DEL SIMPOSIO: ${SYM_GOALS[sym.setup.goal]?.[1] || SYM_GOALS.libera[1]}.\n` +
     (sym.ctx ? symCtxBlock() + `IL DOCUMENTO È LA BASE DELLA DISCUSSIONE: parti da ciò che dice davvero, richiama passaggi precisi (anche con brevi citazioni), distingui ciò che il documento afferma dalle tue opinioni ` +
       `e non attribuirgli cose che non dice; leggilo con gli occhi della tua disciplina: cosa ti convince, cosa manca, cosa è sbagliato.\n` : '') +
     `COME PARLARE: come una persona vera in un dibattito dal vivo, non come un testo scritto: frasi di lunghezza diversa, intercalari («guarda», «cioè», «aspetta», «no, anzi»), autocorrezioni, ` +
-    `pause con i puntini, ironia, qualche reazione di pancia. Chiama gli altri per nome di battesimo. ` +
+    `frasi lasciate a metà, pause con i puntini, ironia, reazioni di pancia. Chiama gli altri per nome di battesimo. ` +
     `Non sei un assistente: non essere accomodante per forza, non riassumere tutto, non ripetere cose già dette. Puoi allearti con qualcuno, contraddire, provocare, ` +
     `e puoi cambiare idea, ma solo se un argomento ti ha convinto davvero (e allora dillo). Niente markdown, elenchi o emoji.\n` +
+    `SII IMPREVEDIBILE, COME LE PERSONE: niente schema fisso. Non cominciare sempre nominando chi ha parlato prima, non usare sempre il «hai ragione, però…», non chiudere sempre con una domanda, ` +
+    `non dire «dal punto di vista della mia disciplina» né «è una domanda complessa». A volte rispondi a una sola frase precisa, a volte cambi strada, a volte sei brusco, a volte divaghi. ` +
+    `Hai un ego e un orgoglio: se ti attaccano ti difendi, se ti sminuiscono ti offendi, se ti convincono lo ammetti a denti stretti; puoi esagerare, essere ingiusto e poi correggerti.\n` +
+    `${symTone()[3]}\n` +
     `LUNGHEZZA: ${SYM_LEN[sym.setup.len]?.[0] || SYM_LEN.media[0]}, salvo diversa indicazione.\n` +
     `FORMATO DELLA RISPOSTA:\n[emo:EMOZIONE] e poi il tuo intervento parlato (EMOZIONE tra: ${SYM_EMOS.join(', ')}; puoi cambiarla a metà con un altro tag).\n` +
     `Poi, su una riga a parte, la tua scheda per l'osservatore, che il pubblico non sente:\n` +
@@ -813,6 +897,10 @@ function symAsk(spec) {
   const tr = symTranscript();
   s += tr ? `\nGLI ULTIMI INTERVENTI:\n${tr}\n` : '\nNessuno ha ancora parlato: apri tu.\n';
   s += `\nORA TOCCA A TE (intervento ${sym.decided + 1}, ${max} in tutto). ${symPhaseText(spec)}`;
+  if (spec.phase !== 'apertura' && spec.phase !== 'chiusura') s += `\n${symClimaText(spec)}`;
+  // come hanno cominciato gli ultimi: chi parla adesso deve attaccare in un altro modo
+  const opens = sym.script.filter(l => l.kind === 'exp' && l.text).slice(-5).map(l => l.text.split(/\s+/).slice(0, 4).join(' '));
+  if (opens.length >= 2 && spec.phase !== 'chiusura') s += `\nGLI ULTIMI HANNO COMINCIATO COSÌ: ${opens.map(o => `«${o}…»`).join(', ')}. Tu comincia in un altro modo, con parole e struttura diverse.`;
   // il pubblico conta più degli altri esperti: la sua richiesta si esegue davvero, per prima
   if (spec.human) s += `\n\n⚠️ PRIORITÀ ASSOLUTA — IL PUBBLICO HA APPENA DETTO: «${spec.human}».\nÈ la persona per cui si tiene il simposio: quello che chiede va fatto, non commentato. Comincia proprio da lì: se è una domanda rispondi in modo diretto e concreto; se chiede di fare qualcosa (cambiare argomento, fare esempi, essere più brevi o più semplici, prendere posizione, votare, riassumere, approfondire un punto, rivolgersi a qualcuno) fallo in questo intervento, senza girarci intorno e senza tornare subito al tuo discorso di prima. Non ignorarla, non sminuirla, non rimandarla.`;
   const asks = (sym.humanAsks || []).filter(a => a.text !== spec.human).slice(-3);
@@ -880,7 +968,7 @@ function symGen(spec, gate = Promise.resolve()) {
     let lastErr = null;
     for (let k = 0; k < 2; k++) {
       try {
-        const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), spec.phase === 'taglio' ? 300 : SYM_LEN[sym.setup.len]?.[1] || 520, g.ctrl, e.prov || sym.mainProv);
+        const raw = await symLLM([{ role: 'user', content: symAsk(spec) }], symPrompt(e), spec.phase === 'taglio' ? 300 : Math.round((SYM_LEN[sym.setup.len]?.[1] || 520) * (spec.size === 'lunga' ? 1.35 : 1)), g.ctrl, e.prov || sym.mainProv);
         const r = symParse(raw, e);
         if (r.text) return r;
         lastErr = new Error('risposta vuota');
@@ -913,6 +1001,8 @@ async function symPrepare(g, r) {
   let started; item.started = new Promise(res => started = res); item.start = started;
   sym.script.push(item); sym.decided++;
   e.lastTurn = sym.decided;
+  if (g.spec.move) (sym.moves ||= []).push(g.spec.move);
+  symHeat(e, r, g.spec);
   // chi chiude? al limite di interventi (meno il giro finale) parte l'ultimo giro
   const max = sym.setup.max >= 999 ? Infinity : sym.setup.max;
   if (!sym.closing && sym.decided >= max - sym.experts.length && !sym.queue.some(q => q.phase === 'apertura')) symBeginClosing();
@@ -922,6 +1012,20 @@ async function symPrepare(g, r) {
   if (nextSpec) g.next = symGen(nextSpec, item.started);
   symRenderGallery();   // chi parlerà dopo alza la mano
   return item;
+}
+// la temperatura della discussione: sale con disaccordi, interruzioni, attacchi e rabbia; scende piano verso quella dei toni scelti
+function symHeat(e, r, spec) {
+  const [, base, cap] = symTone();
+  let h = sym.heat ?? base;
+  h += (base - h) * .2;
+  const contra = symList(r.meta?.in_disaccordo_con).filter(x => x.id !== e.id).length;
+  h += contra ? .05 + (contra > 1 ? .02 : 0) : 0;
+  if (spec.phase === 'taglio' || spec.phase === 'tagliato') h += .06;
+  if (['sbotto', 'attacco', 'provocazione'].includes(spec.move)) h += .07;
+  if (r.sents.some(x => x.emo === 'arrabbiato')) h += .08;
+  if (e.temper === 'mediatore' || spec.move === 'concessione') h -= .06;
+  if (!contra && symList(r.meta?.daccordo_con).length) h -= .03;
+  sym.heat = clamp(h, 0, cap);
 }
 // chi parla dopo; se è il caso, decide anche che interromperà chi sta parlando (item.cut)
 function symPickNext(prev, meta, item) {
@@ -934,11 +1038,15 @@ function symPickNext(prev, meta, item) {
   }
   const called = symFind(meta?.prossimo), contra = symList(meta?.in_disaccordo_con).map(x => x.id), pro = symList(meta?.daccordo_con).map(x => x.id);
   const ids = sym.experts.map(e => e.id).filter(id => id !== prev?.id);
+  const heat = sym.heat || 0;
   const w = ids.map(id => {
     const e = symById(id), wait = sym.decided - e.lastTurn;
-    let x = (1 + Math.min(8, wait) * .55) * e.talk;
+    // più si scalda, meno si rispettano i turni: parla chi è chiamato in causa o attaccato (botta e risposta)
+    let x = (1 + Math.min(8, wait) * .55 * (1 - heat * .5)) * e.talk;
     if (called?.id === id) x += 5;
-    if (contra.includes(id)) x += 2.5;
+    if (prev?.target === id && ['attacco', 'sbotto', 'domanda', 'secca'].includes(prev.move)) x += 3 + heat * 4;
+    if ((symById(prev?.id)?.rival || []).includes(id)) x += .8 + heat * 1.5;
+    if (contra.includes(id)) x += 2.5 + heat * 1.5;
     if (pro.includes(id)) x += .6;
     if (e.spoke === 0 && e.lastTurn < 0) x += 3;
     return Math.max(.1, x);
@@ -947,8 +1055,9 @@ function symPickNext(prev, meta, item) {
   for (let i = 0; i < ids.length; i++) { r -= w[i]; if (r <= 0) { pickId = ids[i]; break; } }
   const B = symById(pickId);
   // interruzione: dipende dal temperamento di chi vuole parlare, da quanto è stato contraddetto, da quanto è lungo l'intervento
-  if (item && sym.setup.real && item.phase === 'dibattito' && item.sents.length >= 3 && sym.decided - sym.lastCut >= 2) {
-    let p = .2;
+  if (item && sym.setup.real && item.phase === 'dibattito' && item.sents.length >= 3 && sym.decided - sym.lastCut >= (heat > .9 ? 2 : 3)) {
+    let p = .08 + heat * .27;
+    if ((B.rival || []).includes(item.id)) p += .1;
     if (['polemico', 'ambizioso', 'entusiasta'].includes(B.temper)) p += .2;
     if (B.temper === 'dogmatico' || B.temper === 'ironico') p += .08;
     if (['timido', 'mediatore', 'conformista', 'metodico'].includes(B.temper)) p -= .14;
@@ -963,7 +1072,49 @@ function symPickNext(prev, meta, item) {
       return { id: B.id, phase: 'taglio', victim: item.id };
     }
   }
-  return { id: B.id, phase: 'dibattito', callerId: called?.id === B.id ? prev.id : -1 };
+  return symMove({ id: B.id, phase: 'dibattito', callerId: called?.id === B.id ? prev.id : -1 }, prev, meta);
+}
+// la mossa di questo intervento (e quanto sarà lungo): pesata su temperamento, clima e su cosa è appena successo
+function symMove(spec, prev, meta) {
+  const B = symById(spec.id), T = B.temper, heat = sym.heat || 0, pacato = symTone() === SYM_TONES.pacato;
+  const riv = B.rival || [], ally = B.ally || [];
+  const relOf = (x) => sym.rel[B.id < x.id ? `${B.id}-${x.id}` : `${x.id}-${B.id}`] || 0;
+  const others = sym.experts.filter(x => x.id !== B.id);
+  const last = symById(prev?.id);
+  const lastP = symCurPub(last), myP = symCurPub(B);
+  // contro chi: l'ultimo che ha parlato se la pensa diversamente, se no un rivale o chi lo ha contraddetto
+  const foe = (last && last.id !== B.id && (lastP == null || myP == null || Math.abs(lastP - myP) >= 1.5 || riv.includes(last.id)) ? last : null)
+    || others.find(x => riv.includes(x.id)) || others.sort((a, b) => relOf(a) - relOf(b))[0] || last;
+  // chi è appena stato attaccato (dall'ultimo che ha parlato), per difenderlo
+  const hit = last ? symList(meta?.in_disaccordo_con).find(x => x.id !== B.id && x.id !== last.id) : null;
+  const has = (...t) => t.includes(T);
+  const W = {
+    libero: 2,
+    secca: .6 + heat * 1.6 + (has('timido', 'ironico') ? .5 : 0),
+    attacco: .3 + heat * 1.8 + (has('polemico', 'dogmatico', 'ambizioso') ? .8 : 0) - (has('mediatore', 'timido') ? .3 : 0),
+    aneddoto: .9 + (has('entusiasta', 'visionario') ? .3 : 0),
+    domanda: .8 + (has('scettico') ? .6 : 0),
+    concessione: .7 + (has('mediatore', 'conformista') ? .7 : 0) - heat * .3,
+    dubbio: .5 + (has('scettico', 'metodico') ? .5 : 0) - heat * .2,
+    provocazione: .4 + heat * .6 + (has('visionario', 'ironico', 'ambizioso') ? .6 : 0),
+    difesa: hit ? .5 + (has('mediatore') ? .8 : 0) + (ally.includes(hit.id) ? 1.2 : 0) : 0,
+    ripescaggio: sym.decided >= 6 ? .5 + (has('metodico') ? .4 : 0) : 0,
+    battuta: .5 + (has('ironico') ? 1.2 : 0),
+    sbotto: heat > .45 ? (heat - .4) * 3 + (has('polemico', 'dogmatico', 'entusiasta') ? .6 : 0) - (has('mediatore', 'timido') ? .5 : 0) : 0,
+    deviazione: .5 + (has('visionario') ? .6 : 0),
+    personale: .6
+  };
+  if (pacato) { W.sbotto = 0; W.attacco *= .5; W.provocazione *= .6; }
+  if (sym.setup.goal === 'brainstorm') { W.attacco *= .4; W.sbotto *= .3; W.provocazione += .5; W.deviazione += .5; }
+  // niente mosse ripetute a breve distanza (a parte «libero»)
+  (sym.moves || []).slice(-3).forEach(m => { if (m !== 'libero' && W[m]) W[m] *= .15; });
+  const keys = Object.keys(W).filter(k => W[k] > 0);
+  let r = Math.random() * keys.reduce((a, k) => a + W[k], 0), move = 'libero';
+  for (const k of keys) { r -= W[k]; if (r <= 0) { move = k; break; } }
+  const target = move === 'difesa' ? hit : ['attacco', 'sbotto', 'domanda', 'secca', 'concessione'].includes(move) ? (move === 'concessione' ? last || foe : foe) : null;
+  const q = Math.random();
+  const size = move === 'secca' ? 'corta' : ['aneddoto', 'deviazione'].includes(move) ? (q < .45 ? 'lunga' : '') : q < .15 + heat * .15 ? 'corta' : q > .88 ? 'lunga' : '';
+  return { ...spec, move, target: target && target.id !== B.id ? target.id : -1, size };
 }
 // prepara la voce: frasi davvero dette (taglio compreso), audio cloud in anticipo, commenti di chi ascolta
 function symVoicePrep(item, nextSpec) {
@@ -988,13 +1139,13 @@ function symVoicePrep(item, nextSpec) {
     const pos = symNum(item.meta?.posizione);
     const lim = item.cut ? item.cut.si : say.length - 1;
     for (let i = 0; i < lim && item.bc.length < 2; i++) {
-      if (Math.random() > .2) continue;
+      if (Math.random() > .15 + (sym.heat || 0) * .25) continue;
       const cands = sym.experts.filter(x => x.id !== e.id && x.id !== nextSpec?.id && !item.bc.some(b => b.id === x.id));
       if (!cands.length) break;
       const L = cands.sort(() => Math.random() - .5).sort((a, b) => b.talk - a.talk)[Math.floor(Math.random() * Math.min(3, cands.length))];
       const lp = symCurPub(L);
       const kind = pos == null || lp == null ? (Math.random() < .5 ? 'boh' : 'si') : Math.abs(pos - lp) <= 1 ? 'si' : Math.abs(pos - lp) >= 2 ? 'no' : 'boh';
-      let text = symRand(SYM_BC[kind]);
+      let text = symRand(SYM_BC[kind === 'no' && (sym.heat || 0) > .55 && Math.random() < .6 ? 'fuoco' : kind]);
       if (kind === 'si' && Math.random() < .3) text = e.g === 'f' ? 'Brava!' : 'Bravo!';
       const b = { at: i, id: L.id, text, kind, emo: kind === 'si' ? 'felice' : kind === 'no' ? 'scettico' : 'pensieroso' };
       // la voce del commento: cloud (si sovrappone) se possibile, tranne Gemini (poche richieste); altrimenti dispositivo
