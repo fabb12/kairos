@@ -133,21 +133,14 @@
   </button>
 </form>
 
-<!-- scelta all'avvio: parlare, chat scritta, personaggio o simposio -->
+<!-- scelta all'avvio: parlare con Kairos o il simposio -->
 <div class="start-pick" id="startPick" hidden role="dialog" aria-modal="true" aria-labelledby="startPickT">
   <div class="sp-card">
     <h2 id="startPickT">Cosa vuoi fare?</h2>
     <p class="sp-sub" id="startPickSub"></p>
     <div class="sp-grid" id="startGrid">
-      <button type="button" data-start="voce"><span class="sp-ic">🎙️</span><b>Parla con Kairos</b><small>A voce: ti ascolta e ti risponde, come in una chiacchierata.</small></button>
-      <button type="button" data-start="chat"><span class="sp-ic">💬</span><b>Chat scritta</b><small>Scrivi e leggi le risposte, come in una chat normale.</small></button>
-      <button type="button" data-start="personaggio"><span class="sp-ic">🎭</span><b>Un personaggio</b><small>Kairos con un carattere: simpatico, mentore, sarcastico, empatico…</small></button>
+      <button type="button" data-start="voce"><span class="sp-ic">🎙️</span><b>Parla con Kairos</b><small>A voce ti ascolta e ti risponde; doppio tocco sullo schermo per scrivere in chat.</small></button>
       <button type="button" data-start="simposio"><span class="sp-ic">🏛️</span><b>Simposio di esperti</b><small>Più esperti discutono un tema che scegli tu; alla fine resoconto e PDF.</small></button>
-    </div>
-    <div class="sp-personas" id="startPersonas" hidden>
-      <p class="sp-sub">Scegli il carattere di Kairos (lo cambi quando vuoi in Impostazioni → Carattere):</p>
-      <div class="sp-plist" id="startPList"></div>
-      <button type="button" class="sp-back" id="startBack">← Indietro</button>
     </div>
     <div class="sp-foot">
       <button type="button" class="sp-arch" id="startArch" hidden>📚 Simposi salvati</button>
@@ -291,7 +284,7 @@
       </section>
       <section>
         <h3>Comportamento</h3>
-        <label class="check"><input id="sStartAsk" type="checkbox"> All'avvio chiedimi cosa fare: parlare con Kairos, chat scritta, un personaggio o un simposio</label>
+        <label class="check"><input id="sStartAsk" type="checkbox"> All'avvio chiedimi se parlare con Kairos o aprire il simposio di esperti</label>
         <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero (doppio tocco per i comandi)</label>
         <label class="check"><input id="sMotion" type="checkbox"> Reagisce ai movimenti del telefono</label>
         <p class="hint" id="motionOut"></p>

@@ -423,7 +423,7 @@ async function enterFs(opts = {}) {
   closeDrawers(); document.body.classList.add('fs');
   triedNative = false;
   const hint = $('fsHint');
-  hint.textContent = llmReady() ? 'Tocca per parlare · tocca occhi o bocca e reagisce · doppio tocco per i comandi' : 'Doppio tocco per i comandi e le impostazioni';
+  hint.textContent = llmReady() ? 'Tocca per parlare · tocca occhi o bocca e reagisce · doppio tocco per la chat e i comandi' : 'Doppio tocco per i comandi e le impostazioni';
   hint.classList.add('show'); setTimeout(() => hint.classList.remove('show'), opts.initial ? 4000 : 2500);
   if (!opts.initial) { triedNative = true; await goNative(); }   // senza un gesto il browser non lo permette
   try { wakeLock = await navigator.wakeLock?.request('screen'); } catch {}

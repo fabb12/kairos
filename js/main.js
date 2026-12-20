@@ -19,9 +19,7 @@ function startGreet(opts = {}) {
   }
   restMood();
   const P = persona();
-  const text = opts.persona ? P.greet
-    : opts.mode === 'chat' ? `Ciao ${S.userName}! Scrivimi pure qui sotto, ti rispondo per iscritto.`
-    : opts.mode === 'voce' ? (chatHistory.length ? `Bentornato, ${S.userName}! Dimmi pure, ti ascolto.` : `${P.greet} Dimmi pure, ti ascolto.`)
+  const text = opts.mode === 'voce' ? (chatHistory.length ? `Bentornato, ${S.userName}! Dimmi pure, ti ascolto.` : `${P.greet} Dimmi pure, ti ascolto.`)
     : chatHistory.length ? `Bentornato, ${S.userName}! Ti ricordi di me? Io sì.` : `${P.greet} Scrivimi o tocca il microfono per parlare.`;
   showBubble(text, { typing: true });
   if (opts.speak && S.tts) {   // il tocco sulla scelta permette al browser di far partire l'audio
@@ -30,13 +28,11 @@ function startGreet(opts = {}) {
   } else if (opts.listen) { mic.want = true; mic.lastSpeech = Date.now(); startListening(); }
 }
 
-/* ---------- scelta all'avvio: parlare con Kairos, chat scritta, un personaggio o il simposio ---------- */
+/* ---------- scelta all'avvio: parlare con Kairos (a voce, o in chat con il doppio tocco) o il simposio ---------- */
 function startPickShow() {
   const v = $('startPick');
   $('startPickSub').textContent = S.userName ? `Ciao ${S.userName}! Puoi cambiare idea in qualsiasi momento.` : 'Puoi cambiare idea in qualsiasi momento.';
-  $('startPersonas').hidden = true; $('startGrid').hidden = false; $('startAskOff').checked = false;
-  $('startPList').innerHTML = Object.entries(PERSONAS).map(([k, p]) =>
-    `<button type="button" data-persona="${k}" aria-pressed="${k === S.personality}"><b>${esc(p.label)}</b><small>${esc(k === 'custom' ? 'Lo scrivi tu: si aprono le impostazioni del carattere.' : p.desc)}</small></button>`).join('');
+  $('startAskOff').checked = false;
   v.hidden = false; requestAnimationFrame(() => v.classList.add('show'));
   document.body.classList.add('start-open');
   setMood('curioso', { temp: 3000, i: .6 });
@@ -51,36 +47,13 @@ function startPickHide() {
 }
 function startPick(mode) {
   dbg('ui', 'avvio: scelta', mode);
-  if (mode === 'personaggio') { $('startGrid').hidden = true; $('startPersonas').hidden = false; return; }
   startPickHide(); activity();
   if (mode === 'simposio') { symOpen(); return; }
   if (mode === 'archivio') { symOpen(); symArchShow(); return; }
-  if (mode === 'chat') {
-    if (isFs()) exitFs();
-    startGreet({ mode: 'chat' });
-    setTimeout(() => input.focus(), 60);
-    return;
-  }
   startGreet({ mode: 'voce', speak: true, listen: !!SR && !!S.userName });
 }
 $('startGrid').addEventListener('click', (e) => { const b = e.target.closest('[data-start]'); if (b) startPick(b.dataset.start); });
 $('startArch').addEventListener('click', () => startPick('archivio'));
-$('startBack').addEventListener('click', () => { $('startPersonas').hidden = true; $('startGrid').hidden = false; });
-$('startPList').addEventListener('click', (e) => {
-  const b = e.target.closest('[data-persona]'); if (!b) return;
-  S.personality = b.dataset.persona; save(); renderPersonas();
-  if (S.personality === 'custom') {   // il carattere su misura si scrive nelle impostazioni
-    startPickHide(); if (isFs()) exitFs(); openDrawer('settings', 'persona');
-    setTimeout(() => $('sPersona')?.focus(), 300);
-    toast('Scrivi il carattere che vuoi nel campo «Carattere e istruzioni».');
-    return;
-  }
-  const P = persona(); if (P.yawn) yawnAt = performance.now() + 800;
-  toast('Carattere: ' + P.label);
-  startPickHide(); activity();
-  startGreet({ persona: true, speak: true, listen: !!SR && !!S.userName });
-});
-
 setTimeout(async () => {
   await Promise.race([proxyReady, new Promise(r => setTimeout(r, 4000))]);
   if (S.startAsk && !sym.open) startPickShow();
