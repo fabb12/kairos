@@ -22,7 +22,9 @@ const SYM_REP_STRONG = {   // il modello più capace di ogni fornitore: prima qu
   // light: per le discussioni semplici basta un modello medio (Sonnet), più veloce e meno costoso
   anthropic: { prefer: [/^claude-opus-5-5$/, /^claude-opus-5$/, /^claude-sonnet-5-5$/, /^claude-opus/, /^claude-sonnet/], fallback: 'claude-opus-5-5',
     light: [/^claude-sonnet-5-5$/, /^claude-sonnet-5/, /^claude-sonnet/], lightFallback: 'claude-sonnet-5-5' },
-  openai: { prefer: [/^gpt-5\.\d+$/, /^gpt-5$/, /^gpt-4\.1$/, /^gpt-4o$/], fallback: 'gpt-4.1' },
+  // OpenAI: Astra è il modello di punta (come Opus), Sol quello medio (come Sonnet), Terra e Luna i più leggeri
+  openai: { prefer: [/^gpt-\d+(\.\d+)?-astra$/, /^gpt-5\.\d+$/, /^gpt-5$/, /^gpt-4\.1$/], fallback: 'gpt-6.3-astra',
+    light: [/^gpt-\d+(\.\d+)?-sol$/, /^gpt-5\.\d+$/, /^gpt-4\.1$/], lightFallback: 'gpt-6.2-sol' },
   gemini: { prefer: [/^gemini-[\d.]+-pro$/, /^gemini-[\d.]+-pro/, /pro/], fallback: 'gemini-2.5-pro' },
   openrouter: { prefer: [/^anthropic\/claude-opus/, /^anthropic\/claude-sonnet/, /^openai\/gpt-5$/, /^openai\/gpt-4\.1$/], fallback: '',
     light: [/^anthropic\/claude-sonnet/], lightFallback: '' },
@@ -63,8 +65,11 @@ function symRepModel() {
   const P = sym.mainProv || S.preset, cur = llmCfg(P).model;   // il fornitore di moderatore e rapporto
   const R = SYM_REP_STRONG[P]; if (!R) return { model: '', label: cur };
   let list = null;
-  try { list = (typeof modelCache !== 'undefined' && modelCache) || store.get(modelKey(), null)?.list || null; } catch {}
-  const find = (res, fb) => { if (!list?.length) return fb || ''; for (const re of res) { const m = list.find(x => re.test(x.id)); if (m) return m.id; } return ''; };
+  // l'elenco dei modelli salvato è quello del fornitore attivo: per un altro fornitore si usano i predefiniti
+  if (P === S.preset) try { list = (typeof modelCache !== 'undefined' && modelCache) || store.get(modelKey(), null)?.list || null; } catch {}
+  // a parità di regola, la versione più recente (gpt-6.3-astra prima di gpt-6.2-astra)
+  const newest = (a, b) => b.id.localeCompare(a.id, 'en', { numeric: true });
+  const find = (res, fb) => { if (!list?.length) return fb || ''; for (const re of res) { const m = list.filter(x => re.test(x.id)).sort(newest)[0]; if (m) return m.id; } return ''; };
   const cx = symRepComplex();
   if (R.light) {   // Sonnet o Opus secondo la complessità
     const pick = (cx.hard ? find(R.prefer, R.fallback) : find(R.light, R.lightFallback)) || find(R.prefer, R.fallback);
@@ -728,7 +733,7 @@ function symRepBuild(j) {
   // in tabella la forma breve, che non va a capo a metà parola
   const sh = (v) => v == null ? '–' : v <= -1.5 ? 'molto contro' : v <= -.5 ? 'abbastanza contro' : v < .5 ? 'in bilico' : v < 1.5 ? 'abbastanza a favore' : 'molto a favore';
   D.table(['Esperto', 'Carattere', 'All\'inizio', 'Alla fine', 'In privato', 'Interv.', 'Interr. fatte / subite', 'Idee / riprese'],
-    sym.experts.map(e => [{ t: `**${e.first}** · ${e.role}`, dot: e.color }, e.temper, sh(e.pub[0]?.v ?? null), sh(symCurPub(e)), sh(symCurPriv(e)), String(e.spoke), `${e.cuts} / ${e.cutBy}`, `${e.ideas} / ${e.adopted}`]),
+    sym.experts.map(e => [{ t: `**${e.first}** · ${e.role}${symProvTag(e)}`, dot: e.color }, e.temper, sh(e.pub[0]?.v ?? null), sh(symCurPub(e)), sh(symCurPriv(e)), String(e.spoke), `${e.cuts} / ${e.cutBy}`, `${e.ideas} / ${e.adopted}`]),
     [2.2, 1.1, 1.15, 1.15, 1.15, .8, 1.1, .9], { size: 8 });
   D.h2('Mappa delle relazioni', SYM_INK, 240); symPdfNet(D);
   D.h2('Influenza', SYM_INK, sym.experts.length * 17 + 20);
@@ -782,7 +787,7 @@ function symRepBuild(j) {
     D.need(40); const top = D.y;
     D.circle(M + 4, top - 7.5, 3.2, e.color);
     D.text(`${l.turn}° · ${e.name}`, M + 12, top - 10, 9.2, 'F2', SYM_INK);
-    D.text(`${e.role}${note ? ' · ' + note : ''}`, M + 18 + D.tw(`${l.turn}° · ${e.name}`, 9.2, 'F2'), top - 10, 7.8, 'F1', SYM_MUTED);
+    D.text(`${e.role}${symProvTag(e)}${note ? ' · ' + note : ''}`, M + 18 + D.tw(`${l.turn}° · ${e.name}`, 9.2, 'F2'), top - 10, 7.8, 'F1', SYM_MUTED);
     D.y = top - 13;
     D.para(symRepSaid(l), { size: 9.4, x: M + 12, after: 2 });
     if (l.idea) D.para(`*Idea nuova:* ${l.idea}`, { size: 8.6, x: M + 12, c: '#0a7f62', after: 2 });
@@ -1091,7 +1096,7 @@ async function symArchSave(extra = {}) {
   const st = symRepStats();
   const item = {
     id: sym.t0, t: sym.t1 || Date.now(), title: sym.title || 'Simposio', turn: sym.turn, name: symRep.name, model: symRep.model || '',
-    experts: sym.experts.map(e => `${e.name} (${e.role})`),
+    experts: sym.experts.map(e => `${e.name} (${e.role}${symProvTag(e)})`),
     st: { consenso: st.consenso, polar: st.polar, ideas: st.ideas, cambi: st.cambi, tagli: st.tagli, mins: st.mins },
     j: symRep.j || null, report: sym.report || '', summary: sym.summary || '', pdf: symRep.blob, partial: !!symRep.partial,
     thoughts: symThoughts().map(t => ({ who: symById(t.id)?.first || '?', color: symById(t.id)?.color, text: t.text, when: symThoughtWhen(t) })),
@@ -1276,7 +1281,7 @@ function symGhBase(t0 = sym.t0, title = sym.title) {
 function symGhMd(j = symRep.j) {
   const st = symRepStats(), arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [], d = new Date(sym.t1 || Date.now());
   const L = [`# Simposio: ${sym.title || 'senza titolo'}`, '', `*${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })} · ${sym.turn} interventi${st.mins ? ` · ${st.mins} ${st.mins === 1 ? 'minuto' : 'minuti'}` : ''}${symRep.partial ? ' · riassunto intermedio, simposio in corso' : ''}*`, '',
-    `**Al tavolo:** ${sym.experts.map(e => `${e.name} (${e.role})`).join(', ')}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', `📄 Rapporto completo: [${symGhBase()}.pdf](${symGhBase()}.pdf)`, ''];
+    `**Al tavolo:** ${sym.experts.map(e => `${e.name} (${e.role}${symProvTag(e)})`).join(', ')}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', `📄 Rapporto completo: [${symGhBase()}.pdf](${symGhBase()}.pdf)`, ''];
   L.push('## Riassunto della discussione', '', j?.sintesi || sym.summary || '_Sintesi non disponibile._', '');
   if (j?.riassunto) L.push(String(j.riassunto).trim(), '');
   if (j?.esito) L.push(`**Esito.** ${j.esito}`, '');

@@ -299,7 +299,7 @@ async function callLLMOnce(messages, opt, U) {
   // compatibile OpenAI
   if (!base) throw new Error('Imposta l\'URL base nelle impostazioni (Avanzate).');
   const official = /api\.openai\.com/.test(base);
-  const reasoning = /^(openai\/)?(o\d|gpt-5)/.test(model);
+  const reasoning = /^(openai\/)?(o\d|gpt-[5-9])/.test(model);
   if (photo) messages[lastIdx] = { role: 'user', content: [{ type: 'text', text: messages[lastIdx].content }, ...photos.flatMap((p, k) => [...(capOf(p, k) ? [{ type: 'text', text: capOf(p, k) }] : []), { type: 'image_url', image_url: { url: `data:${p.mime};base64,${p.b64}` } }])] };
   const body = { model, messages: [{ role: 'system', content: sys }, ...messages] };
   if (official) body.max_completion_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();

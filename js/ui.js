@@ -39,6 +39,11 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeDrawers(); i
 
 /* ---------- settings form ---------- */
 let modelCache = null, modelTimer = 0, modelReq = 0, proxyTimer = 0;
+// i modelli suggeriti per ogni fornitore (Impostazioni → Cervello → Modello per fornitore)
+const PROV_MODELS = {
+  anthropic: [['claude-opus-5-5', 'Opus 5.5: il più capace'], ['claude-sonnet-5-5', 'Sonnet 5.5: equilibrato, consigliato'], ['claude-haiku-5-5', 'Haiku 5.5: veloce ed economico'], ['claude-fable-5-2', 'Fable 5.2']],
+  openai: [['gpt-6.3-astra', 'GPT-6.3 Astra: il più capace (come Opus)'], ['gpt-6.2-sol', 'GPT-6.2 Sol: equilibrato, come Sonnet (consigliato)'], ['gpt-6.1-terra', 'GPT-6.1 Terra: più leggero'], ['gpt-6-luna', 'GPT-6 Luna: veloce ed economico'], ['gpt-4o-mini', 'GPT-4o mini: il vecchio predefinito']]
+};
 
 const f = { kind: $('sKind'), base: $('sBase'), key: $('sKey'), model: $('sModel'), temp: $('sTemp'),
   name: $('sName'), userName: $('sUserName'), persona: $('sPersona'), memory: $('sMemory'), startFs: $('sStartFs'), startAsk: $('sStartAsk'), motion: $('sMotion'), tts: $('sTts'), hands: $('sHands'), gestures: $('sGestures'), lang: $('sLang'),
@@ -60,7 +65,7 @@ function fillForm() {
   const P = PRESETS[S.preset];
   $('keyHint').innerHTML = P.keyUrl ? `Non hai una chiave? <a href="${P.keyUrl}" target="_blank" rel="noopener">Creala qui</a>. Ogni fornitore ricorda la sua.` : (P.key ? '' : 'Questo fornitore di solito non richiede una chiave.');
   if (['custom', 'ollama', 'lmstudio'].includes(S.preset)) $('advBox').open = true;
-  renderModels();
+  renderModels(); renderProvModels();
   $('elBox').hidden = S.engine !== 'eleven'; $('caBox').hidden = S.engine !== 'cartesia'; if ($('gmBox')) $('gmBox').hidden = S.engine !== 'gemini'; $('brBox').hidden = !!CLOUD[S.engine];
   fillElPick(); updateElInfo(); fillCaPick(); updateCaInfo(); fillGmPick(); fillGmModels(); updateGmInfo(); gcalInfo(); spInfo(); contactsInfo();
   // chiavi fornite dal server: i campi lo dicono (e restano vuoti: la chiave non arriva mai qui)
@@ -137,6 +142,7 @@ for (const k in f) {
     if ((k === 'name' || k === 'userName') && !(e instanceof InputEvent && e.inputType)) { n.value = S[k] || ''; dbg('nome', 'riempimento automatico del browser ignorato', k); return; }
     S[k] = n.type === 'checkbox' ? n.checked : (n.type === 'range' || n.type === 'number') ? +n.value || 0 : n.value;
     if (k === 'key' || k === 'model' || k === 'base' || k === 'kind') { if (k !== 'model') S[k] = String(S[k]).trim(); syncActive(); }
+    if (k === 'model') (S.modelPick ||= {})[S.preset] = true;
     if (k === 'caKey' || k === 'caVoice' || k === 'auddKey' || k === 'proxyUrl' || k === 'gmKey' || k === 'ghRepo' || k === 'ghToken') S[k] = String(S[k]).trim();
     if (k === 'gmKey' || k === 'gmModel') { gm.pick = ''; gm.coolUntil = 0; gm.noStream = false; }
     if (k === 'memory') { if (!S.memory) store.set('kairos.history', []); else saveHistory(); }
@@ -368,6 +374,43 @@ async function loadModels(manual = false) {
     renderModels();
   } finally { if (req === modelReq) $('btnModels').disabled = false; }
 }
+/* ---------- modello per fornitore (Claude e OpenAI, più il cervello attivo) ---------- */
+function provModelOf(p) { return p === S.preset ? S.model : (S.prov?.[p]?.model || PRESETS[p]?.model || ''); }
+function renderProvModels() {
+  const box = $('provModels'); if (!box) return;
+  const ps = ['anthropic', 'openai', ...(PROV_MODELS[S.preset] ? [] : [S.preset])];
+  box.innerHTML = ps.map(p => {
+    const P = PRESETS[p]; if (!P) return '';
+    const cur = provModelOf(p), ready = typeof llmProvReady === 'function' && llmProvReady(p);
+    const own = !!String(p === S.preset ? S.key : S.prov?.[p]?.key || '').trim();
+    const st = ready ? (own ? 'chiave tua' : 'chiave del server') : 'nessuna chiave: aggiungila scegliendo questo fornitore qui sopra o sul server';
+    const sug = (PROV_MODELS[p] || []).slice();
+    if (p === S.preset && modelCache?.length) for (const m of modelCache) if (!sug.some(x => x[0] === m.id)) sug.push([m.id, m.id]);
+    const known = sug.some(x => x[0] === cur);
+    const srv = S.modelSrv?.[p] && !S.modelPick?.[p] && S.modelSrv[p] === cur ? ' · predefinito del server' : '';
+    return `<div class="pm-row" data-p="${p}"><div class="pm-head">${esc(p === 'anthropic' ? 'Claude' : P.label)} <small class="${ready ? 'ok' : ''}">${esc(st)}${srv}</small></div>
+      <select data-pm="${p}">${sug.map(([id, l]) => `<option value="${esc(id)}">${esc(l === id ? id : `${l} (${id})`)}</option>`).join('')}
+        <option value="__custom">Un altro: scrivo l'ID del modello…</option></select>
+      <input type="text" data-pmc="${p}" value="${esc(known ? '' : cur)}" placeholder="ID del modello" spellcheck="false" autocapitalize="off" ${known ? 'hidden' : ''}></div>`;
+  }).join('');
+  box.querySelectorAll('select[data-pm]').forEach(s => { const p = s.dataset.pm, cur = provModelOf(p); s.value = (PROV_MODELS[p] || []).some(x => x[0] === cur) || [...s.options].some(o => o.value === cur) ? cur : '__custom'; });
+}
+function setProvModel(p, m) {
+  m = String(m || '').trim(); if (!m || !PRESETS[p]) return;
+  if (!S.modelPick || typeof S.modelPick !== 'object') S.modelPick = {};
+  S.modelPick[p] = true;
+  if (p === S.preset) { S.model = m; f.model.value = m; syncActive(); renderModels(); } else provCfg(p).model = m;
+  save(); setModelOut(`${p === 'anthropic' ? 'Claude' : PRESETS[p].label}: ${m}`, 'ok');
+  try { if (typeof symRenderProv === 'function') symRenderProv(); } catch {}
+}
+$('provModels')?.addEventListener('change', (e) => {
+  const s = e.target.closest('select[data-pm]'), c = e.target.closest('input[data-pmc]');
+  if (s) {
+    const inp = $('provModels').querySelector(`input[data-pmc="${s.dataset.pm}"]`);
+    if (s.value === '__custom') { inp.hidden = false; inp.focus(); return; }
+    inp.hidden = true; setProvModel(s.dataset.pm, s.value);
+  } else if (c && c.value.trim()) setProvModel(c.dataset.pmc, c.value);
+});
 function scheduleModels() { clearTimeout(modelTimer); modelTimer = setTimeout(() => loadModels(false), 900); }
 
 $('sPreset').addEventListener('change', () => {
@@ -381,7 +424,7 @@ $('sPreset').addEventListener('change', () => {
 });
 $('sModelPick').addEventListener('change', () => {
   const v = $('sModelPick').value; if (!v) return;
-  S.model = v; f.model.value = v; syncActive(); save(); setModelOut(`Modello: ${v}`, 'ok');
+  S.model = v; f.model.value = v; (S.modelPick ||= {})[S.preset] = true; syncActive(); save(); renderProvModels(); setModelOut(`Modello: ${v}`, 'ok');
 });
 $('sModelFilter').addEventListener('input', renderModels);
 $('btnModels').addEventListener('click', () => { modelCache = null; loadModels(true); });

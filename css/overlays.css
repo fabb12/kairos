@@ -100,3 +100,9 @@ body.fs .dlg-chip{top:calc(env(safe-area-inset-top,0px) + 12px)}
 .sp-foot .sp-arch[hidden]{display:none}
 .sp-ask{font-size:12.5px;color:var(--muted);display:flex;align-items:center;gap:6px;margin:0}
 @media (max-width:360px){.sp-grid,
+/* Impostazioni → Cervello: il modello di ogni fornitore */
+.pm-row{margin:10px 0 4px}
+.pm-row .pm-head{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;font-weight:600}
+.pm-row .pm-head small{font-weight:400;color:var(--muted);font-size:12px}
+.pm-row .pm-head small.ok{color:#7ee2a8}
+.pm-row select,.pm-row input{width:100%;margin-top:6px}
