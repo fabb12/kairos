@@ -386,8 +386,15 @@ export default {
       for (const [envName, setting] of Object.entries(DEFAULTS)) if (env[envName]) defaults[setting] = env[envName];
       // modello predefinito di ogni fornitore (es. DEFAULT_MODEL_OPENAI = gpt-6.2-sol): l'app lo usa per quel fornitore
       const models = {};
-      for (const k of Object.keys(env)) { const m = /^DEFAULT_MODEL_([A-Z]+)$/.exec(k); if (m && typeof env[k] === 'string' && env[k].trim()) models[m[1].toLowerCase()] = env[k].trim(); }
+      // e del simposio (DEFAULT_SYMPOSIUM_MODEL_ANTHROPIC = claude-sonnet-5-5…): di solito più capace di quello della chat
+      const symModels = {};
+      for (const k of Object.keys(env)) {
+        const v = typeof env[k] === 'string' ? env[k].trim() : '';
+        let m = /^DEFAULT_MODEL_([A-Z]+)$/.exec(k); if (m && v) models[m[1].toLowerCase()] = v;
+        m = /^DEFAULT_SYMPOSIUM_MODEL_([A-Z]+)$/.exec(k); if (m && v) symModels[m[1].toLowerCase()] = v;
+      }
       if (Object.keys(models).length) defaults.models = models;
+      if (Object.keys(symModels).length) defaults.symModels = symModels;
       return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS, github: env.GITHUB_TOKEN ? ghCfg(env).repo : '' }, 200, origin);
     }
 

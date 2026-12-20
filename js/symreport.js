@@ -37,7 +37,7 @@ const SYM_REP_KIND = {   // come si evidenziano i punti: [etichetta, colore]
 const symRep = { busy: false, blob: null, name: '', key: '', j: null, model: '', err: '' };
 
 // il modello di moderatore, osservatore e rapporto (quello delle impostazioni, o del fornitore disponibile)
-const symMainModel = () => llmCfg(sym.mainProv || S.preset).model;
+const symMainModel = () => (typeof symSymModel === 'function' && symSymModel(sym.mainProv || S.preset)) || llmCfg(sym.mainProv || S.preset).model;
 
 /* ---------- quale modello scrive il rapporto ----------
    Automatico: Sonnet per le discussioni semplici, Opus per quelle complesse (lunghe, con molti esperti,
@@ -60,9 +60,9 @@ function symRepComplex() {
 }
 function symRepModel() {
   const want = String(sym.setup.repModel || 'auto').trim();
-  if (want === 'same' || !want) return { model: '', label: llmCfg(sym.mainProv || S.preset).model };
+  if (want === 'same' || !want) return { model: '', label: symMainModel() };
   if (want !== 'auto') return { model: want, label: want };
-  const P = sym.mainProv || S.preset, cur = llmCfg(P).model;   // il fornitore di moderatore e rapporto
+  const P = sym.mainProv || S.preset, cur = symMainModel();   // il fornitore di moderatore e rapporto, il modello del simposio
   const R = SYM_REP_STRONG[P]; if (!R) return { model: '', label: cur };
   let list = null;
   // l'elenco dei modelli salvato è quello del fornitore attivo: per un altro fornitore si usano i predefiniti
@@ -165,7 +165,7 @@ async function symRepAsk(g) {
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
       symStatus(`📑 Scrivo il resoconto con ${m || symMainModel()}…`);
-      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 8000, signal: ctrl.signal, prov: sym.mainProv || undefined, model: m || undefined, effort: t.effort, onDelta: () => {} });
+      const raw = await callLLM([{ role: 'user', content: mkAsk(t.max) }], { system: sys, maxTokens: 8000, signal: ctrl.signal, prov: sym.mainProv || undefined, model: m || symMainModel() || undefined, effort: t.effort, onDelta: () => {} });
       if (g !== sym.gen) return null;
       // se la risposta è stata tagliata a metà si salva la parte completa (sintesi e riassunto vengono per primi)
       const j = symJson(raw) || symJsonRepair(raw);
@@ -197,7 +197,7 @@ async function symRepLite(g) {
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
       symStatus('📑 Scrivo almeno il riassunto…');
-      const raw = String(await callLLM([{ role: 'user', content: ask }], { system: sys, maxTokens: 1600, signal: ctrl.signal, prov: sym.mainProv || undefined }) || '');
+      const raw = String(await callLLM([{ role: 'user', content: ask }], { system: sys, maxTokens: 1600, signal: ctrl.signal, prov: sym.mainProv || undefined, model: symMainModel() || undefined }) || '');
       if (g !== sym.gen) return null;
       const sintesi = (raw.match(/RIASSUNTO\s*:\s*([\s\S]*?)(?:\n\s*ESITO\s*:|$)/i)?.[1] || raw.replace(/ESITO\s*:[\s\S]*$/i, '')).replace(/\s+/g, ' ').trim();
       const esito = (raw.match(/ESITO\s*:\s*([\s\S]*)$/i)?.[1] || '').replace(/\s+/g, ' ').trim();

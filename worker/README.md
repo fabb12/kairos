@@ -29,7 +29,7 @@ Facoltativi:
 - `RATE_PER_MINUTE` (Text, predefinito 120): richieste al minuto per persona e per servizio;
 - limite giornaliero: crea un namespace KV (**Storage & Databases → KV**), collegalo al Worker con il nome `USAGE` (**Settings → Bindings**) e aggiungi `DAILY_LIMIT` (es. `2000` richieste al giorno per servizio) o `DAILY_LIMIT_OPENAI`, `DAILY_LIMIT_CARTESIA`…
 
-Modello predefinito per fornitore (facoltativo, Text): `DEFAULT_MODEL_OPENAI` (es. `gpt-6.2-sol`, l'equivalente di Sonnet), `DEFAULT_MODEL_ANTHROPIC` (es. `claude-sonnet-5-5`)… L'app lo usa per quel fornitore finché l'utente non ne sceglie uno in Impostazioni → Cervello.
+Modello predefinito per fornitore (facoltativo, Text): `DEFAULT_MODEL_OPENAI` (es. `gpt-6.2-sol`, l'equivalente di Sonnet), `DEFAULT_MODEL_ANTHROPIC` (es. `claude-sonnet-5-5`)… L'app lo usa per la chat con quel fornitore finché l'utente non ne sceglie uno in Impostazioni → Cervello. Il simposio ha i suoi: `DEFAULT_SYMPOSIUM_MODEL_ANTHROPIC` (es. `claude-sonnet-5-5`), `DEFAULT_SYMPOSIUM_MODEL_OPENAI` (es. `gpt-6.2-sol`); senza, l'app usa Sonnet e GPT-6.2 Sol.
 
 Archivio dei simposi su GitHub (facoltativo): con `GITHUB_TOKEN` (Secret) l'app salva il rapporto PDF e il resoconto in Markdown
 di ogni simposio concluso su GitHub, e da qualsiasi dispositivo li elenca e li apre in «📚 Simposi salvati».

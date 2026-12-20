@@ -176,7 +176,12 @@ function symSeatProvs(seats = sym.setup.seats) {
   });
 }
 // il modello di un fornitore per il simposio: quello scritto qui, se no quello salvato nelle impostazioni di quel fornitore
-const symProvModel = (p) => String(sym.setup.models?.[p] || '').trim() || (typeof llmCfg === 'function' ? llmCfg(p).model : S.model);
+/* il modello del simposio per un fornitore: quello scritto in «Modelli», se no il predefinito del simposio (dal server delle
+   chiavi, DEFAULT_SYMPOSIUM_MODEL_…, o Sonnet / GPT-6.2 Sol), più capace di quello della chat (Haiku): nel simposio la
+   qualità degli argomenti conta più della velocità, perché mentre uno parla il successivo sta già scrivendo */
+const SYM_DEF_MODEL = { anthropic: 'claude-sonnet-5-5', openai: 'gpt-6.2-sol' };
+const symSymModel = (p) => String(sym.setup.models?.[p] || '').trim() || String((typeof proxy !== 'undefined' && proxy.symModels?.[p]) || '').trim() || SYM_DEF_MODEL[p] || '';
+const symProvModel = (p) => symSymModel(p) || (typeof llmCfg === 'function' ? llmCfg(p).model : S.model);
 function symRenderProv() {
   const box = symEl('symProv'); if (!box) return;
   const avail = symProvs(), st = sym.setup, ps = symSeatProvs();
@@ -191,8 +196,8 @@ function symRenderProv() {
   box.innerHTML = `<p class="hint">🧠 Fornitori: <b>${cnt}</b> (tocca «Claude» o «OpenAI» accanto a un esperto per cambiarlo)
       <button type="button" class="sym-mini sym-half" data-half="1" title="Metà Claude e metà OpenAI">⚖️ Metà e metà</button></p>
     <details class="sym-models"><summary>Modelli</summary>${avail.map(p => `<label class="sym-field">${symProvLbl(p)}
-      <input type="text" data-model="${p}" value="${symEsc(st.models?.[p] || '')}" placeholder="${symEsc(llmCfg(p).model || '')}" maxlength="80" autocomplete="off" spellcheck="false"></label>`).join('')}
-      <p class="hint">Vuoto = il modello scelto per quel fornitore in Impostazioni → Cervello.</p></details>`;
+      <input type="text" data-model="${p}" value="${symEsc(st.models?.[p] || '')}" placeholder="${symEsc(symProvModel(p) || '')}" maxlength="80" autocomplete="off" spellcheck="false"></label>`).join('')}
+      <p class="hint">Vuoto = il modello predefinito del simposio (Sonnet per Claude, GPT-6.2 Sol per OpenAI), più capace di quello della chat.</p></details>`;
 }
 function symRenderSetup() {
   const st = sym.setup, chips = symEl('symRoles'), list = symEl('symSeats');
@@ -724,7 +729,7 @@ async function symFrame(g) {
 /* ---------- il modello ---------- */
 async function symLLM(messages, system, maxTokens, ctrl = new AbortController(), prov = sym.mainProv) {
   sym.ctrl.add(ctrl);
-  const model = prov ? String(sym.setup.models?.[prov] || '').trim() : '';
+  const model = symSymModel(prov || S.preset);   // anche moderatore e osservatore: il modello del simposio
   try { return await callLLM(messages, { system, maxTokens, signal: ctrl.signal, prov: prov || undefined, model: model || undefined }); }
   finally { sym.ctrl.delete(ctrl); }
 }
