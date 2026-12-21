@@ -581,7 +581,7 @@ function symButtons() {
   if (typeof symRepButtons === 'function') symRepButtons();
   symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
 }
-function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
+function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; if (typeof symLiveKick === 'function') symLiveKick(); }
 /* ---------- l'orologio del simposio: quando è iniziato, da quanto si discute, quanti interventi mancano ---------- */
 const symClock = { timer: 0 };
 function symDur(ms) {
@@ -1587,10 +1587,12 @@ function symStop(why = 'utente') {
   try { sym.wake?.release(); } catch {} sym.wake = null;
   symBgOff();
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
-  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «Scarica PDF» per il rapporto.' : ''}`);
+  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «📋 Resoconto» o «⬇️ Scarica PDF» se vuoi il riassunto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
-  if (why === 'utente' || why === 'chiuso') symStopReport(sym.gen, why === 'utente');
+  if ((why === 'utente' || why === 'chiuso') && symAutoRecap()) symStopReport(sym.gen, why === 'utente');
 }
+// resoconto e rapporto alla fine: da soli solo se l'hai scelto (predefinito: solo su richiesta)
+const symAutoRecap = () => sym.setup.autoRecap === true;
 // fermato a metà (o chiuso): come alla fine naturale si prepara il rapporto PDF, che si salva da solo nei «📚 Simposi salvati»
 async function symStopReport(g, recap) {
   if (sym.turn < 2 || typeof symRepMake !== 'function') return;
@@ -1612,9 +1614,10 @@ async function symFinish() {   // fine naturale: dopo il giro finale
   const g = sym.gen;
   sym.on = false; sym.ending = true; sym.closing = false; sym.t1 = Date.now(); symButtons(); symRenderTable(); symNow(null);
   symAbortAll();
-  symBgState('🔭 Rapporto finale in preparazione');
-  dbg('simposio', 'concluso', { interventi: sym.turn });
-  if (sym.turn >= 3) {
+  const auto = symAutoRecap();
+  if (auto) symBgState('🔭 Rapporto finale in preparazione');
+  dbg('simposio', 'concluso', { interventi: sym.turn, resoconto: auto ? 'automatico' : 'su richiesta' });
+  if (sym.turn >= 3 && auto) {
     if (!symWide()) symTab('obs'); else symRenderObs();
     // il rapporto dell'osservatore e la sintesi per il PDF (js/symreport.js) si scrivono insieme
     const rep = symObserve(g, true);
@@ -1622,10 +1625,15 @@ async function symFinish() {   // fine naturale: dopo il giro finale
   }
   sym.ending = false;
   try { sym.wake?.release(); } catch {} sym.wake = null;
-  symStatus(`✅ Simposio concluso: ${sym.turn} interventi. Resoconto e rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`);
+  symStatus(auto ? `✅ Simposio concluso: ${sym.turn} interventi. Resoconto e rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`
+    : `✅ Simposio concluso: ${sym.turn} interventi. Il resoconto si prepara solo se lo chiedi: «📋 Resoconto» o «⬇️ Scarica PDF».`);
   symButtons(); symRenderObs();
-  // il resoconto (js/symreport.js): subito, letto a voce; se l'app è in secondo piano, una notifica e il resoconto al ritorno
-  if (g === sym.gen) { if (sym.turn >= 3 && typeof symRecapEnd === 'function') symRecapEnd(g); else symBgOff(); }
+  // il resoconto (js/symreport.js): subito, letto a voce; se l'app è in secondo piano, una notifica e il resoconto al ritorno.
+  // Con il resoconto su richiesta (predefinito) solo l'avviso che è finito
+  if (g === sym.gen) {
+    if (auto && sym.turn >= 3 && typeof symRecapEnd === 'function') symRecapEnd(g);
+    else { if (!auto && document.hidden && typeof symNotify === 'function') symNotify('✅ Simposio concluso', `«${sym.title || 'Simposio'}» · ${sym.turn} interventi. Tocca «📋 Resoconto» se vuoi il riassunto.`, true); symBgOff(); }
+  }
 }
 
 /* ---------- «⏭ Salta»: chiude l'intervento in corso (il testo resta nel verbale) e passa al successivo ---------- */
@@ -1927,15 +1935,18 @@ function symRenderLog() {
   box.innerHTML = sym.log.map(l => `<div class="sym-msg${l.kind !== 'exp' ? ' ' + l.kind : ''}${l.speaking ? ' live' : ''}" id="symMsg${l.uid}"${l.kind === 'exp' ? ` style="--c:${symById(l.id).color}"` : ''}>${symEntryHtml(l)}</div>`).join('');
   if (stick) box.scrollTop = box.scrollHeight;
   symButtons();
+  if (typeof symLiveKick === 'function') symLiveKick();
 }
 function symRenderEntry(l) {
   const d = symEl('symMsg' + l.uid); if (!d) return;
   const box = symEl('symLog'), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
   d.innerHTML = symEntryHtml(l); symMarkSent(l, l.cur ?? -1);
   if (stick) box.scrollTop = box.scrollHeight;
+  if (typeof symLiveKick === 'function') symLiveKick();
 }
 function symMarkSent(l, i) {
   l.cur = i;
+  if (typeof symLiveKick === 'function') symLiveKick();
   const d = symEl('symMsg' + l.uid); if (!d) return;
   d.classList.toggle('live', i >= 0);
   d.querySelectorAll('.s').forEach(s => s.classList.toggle('on', +s.dataset.i === i));

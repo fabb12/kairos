@@ -78,7 +78,7 @@ function fillForm() {
   const po = $('proxyOut');
   if (!proxyBase()) { po.className = 'hint'; po.textContent = 'Nessun server: ognuno usa le chiavi che inserisce qui.'; }
   else if (proxy.err) { po.className = 'hint bad'; po.textContent = 'Server non raggiungibile: ' + proxy.err; }
-  else if (proxy.base) { po.className = 'hint ok'; po.textContent = proxy.services.size ? 'Chiavi dal server: ' + [...proxy.services].join(', ') + '. Una chiave scritta qui ha la precedenza.' : 'Il server risponde ma non ha nessuna chiave.'; po.textContent += proxy.link ? ' Canale tra Kairos (dialogo in rete): attivo.' : ' Canale tra Kairos (dialogo in rete): non attivo.'; }
+  else if (proxy.base) { po.className = 'hint ok'; po.textContent = proxy.services.size ? 'Chiavi dal server: ' + [...proxy.services].join(', ') + '. Una chiave scritta qui ha la precedenza.' : 'Il server risponde ma non ha nessuna chiave.'; po.textContent += proxy.link ? ' Canale tra Kairos (dialogo in rete): attivo.' : ' Canale tra Kairos (dialogo in rete): non attivo.'; po.textContent += proxy.live ? ' Diretta del simposio: attiva.' : ' Diretta del simposio: non attiva (aggiorna il server, vedi worker/README.md).'; }
   else { po.className = 'hint'; po.textContent = 'Controllo il server…'; }
   $('bargeBox').hidden = !S.bargeIn;
   if ($('nudgeBox')) $('nudgeBox').hidden = !S.nudge;
