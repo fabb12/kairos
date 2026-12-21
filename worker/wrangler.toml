@@ -21,6 +21,15 @@ class_name = "KairosRoom"
 tag = "v1"
 new_sqlite_classes = ["KairosRoom"]
 
+# la diretta del simposio (link da condividere): una stanza per diretta, che conserva il verbale per chi entra tardi
+[[durable_objects.bindings]]
+name = "LIVE"
+class_name = "KairosLive"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["KairosLive"]
+
 # Le variabili qui sotto valgono solo se le togli dal commento: altrimenti restano quelle del pannello (keep_vars).
 # [vars]
 # siti che possono usare il server, separati da virgole (l'indirizzo di GitHub Pages, senza percorso)

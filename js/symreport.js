@@ -1407,6 +1407,8 @@ function symRepInit() {
   const v = sym.setup.repModel || 'auto', known = v === 'auto' || v === 'same';
   sel.value = known ? v : 'custom'; inp.value = known ? '' : v; inp.hidden = known;
   pdf.checked = sym.setup.pdf !== false;
+  const auto = symEl('symRepAuto');
+  if (auto) { auto.checked = sym.setup.autoRecap === true; auto.addEventListener('change', () => { sym.setup.autoRecap = auto.checked; symSave(); }); }
   const hint = () => { const h = symEl('symRepHint'); if (!h) return; const m = symRepModel(); h.textContent = sel.value === 'auto' ? `Ora: ${m.label || 'il modello del simposio'}${m.why ? ` (${m.why})` : ''}.` : ''; };
   sel.addEventListener('change', () => { inp.hidden = sel.value !== 'custom'; sym.setup.repModel = sel.value === 'custom' ? inp.value.trim() || 'auto' : sel.value; symSave(); hint(); if (sel.value === 'custom') inp.focus(); });
   inp.addEventListener('change', () => { sym.setup.repModel = inp.value.trim() || 'auto'; symSave(); });

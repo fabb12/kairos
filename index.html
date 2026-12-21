@@ -603,6 +603,7 @@
     <button type="button" class="sym-btn" id="symPause" hidden aria-label="Pausa">⏸ <span>Pausa</span></button>
     <button type="button" class="sym-btn" id="symSkip" hidden title="Salta il resto di questo intervento e passa al successivo" aria-label="Salta all'intervento successivo">⏭ <span>Salta</span></button>
     <button type="button" class="sym-btn" id="symVoiceBtn" hidden title="Voce, velocità e volume, anche durante il simposio" aria-label="Impostazioni della voce" aria-expanded="false">🔊 <span>Voce</span></button>
+    <button type="button" class="sym-btn sym-livebtn" id="symLiveBtn" hidden title="Diretta: un link per far seguire il simposio ad altri mentre accade" aria-label="Diretta" aria-expanded="false">📡 <span>Diretta</span></button>
     <button type="button" class="sym-btn" id="symEnd" hidden title="Ultimo giro di dichiarazioni finali, poi il rapporto" aria-label="Concludi">🏁 <span>Concludi</span></button>
     <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
     <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)" aria-label="Dettagli">☰ <span>Dettagli</span></button>
@@ -620,6 +621,20 @@
         <input type="range" id="symLvVol" min="0.1" max="1" step="0.05"></label>
       <label class="check"><input type="checkbox" id="symLvReal"> Discussione realistica (interruzioni e commenti)</label>
       <p class="hint">Vale dalla prossima frase. Con le voci cloud la velocità non cambia (la decide il servizio).</p>
+    </div>
+    <div class="sym-vpop sym-livepop" id="symLivePop" role="dialog" aria-label="Diretta del simposio" hidden>
+      <b class="sym-livehead" id="symLiveState">📡 Diretta</b>
+      <p class="hint" id="symLiveHint">Chi apre il link vede il simposio mentre accade: titolo, esperti e ogni intervento appena viene detto, anche se entra a metà. Può solo guardare.</p>
+      <input type="text" id="symLiveUrl" readonly aria-label="Link della diretta">
+      <div class="sym-liveacts">
+        <button type="button" class="sym-btn" id="symLiveCopy">📋 Copia</button>
+        <button type="button" class="sym-btn" id="symLiveShare" hidden>↗ Condividi</button>
+        <button type="button" class="sym-btn" id="symLiveOpen">👁 Apri</button>
+      </div>
+      <div class="sym-liveacts">
+        <button type="button" class="sym-btn" id="symLiveToggle">⏹ Interrompi la diretta</button>
+        <button type="button" class="sym-btn" id="symLiveNew" title="Un link nuovo: quello vecchio smette di funzionare">🔄 Nuovo link</button>
+      </div>
     </div>
   </header>
 
@@ -697,7 +712,8 @@
     </div>
     <label class="check"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
     <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
-    <label class="check"><input type="checkbox" id="symRepPdf"> Alla fine scarica il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
+    <label class="check"><input type="checkbox" id="symRepAuto"> Alla fine prepara da solo il resoconto e il rapporto PDF (se spento, solo quando tocchi «📋 Resoconto» o «⬇️ Scarica PDF»)</label>
+    <label class="check"><input type="checkbox" id="symRepPdf"> Con il resoconto automatico scarica anche il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
     <label class="check"><input type="checkbox" id="symRepGh"> ☁️ Salva anche su GitHub, per vederlo da altri dispositivi</label>
     <p class="hint" id="symRepGhHint"></p>
     <label class="sym-field">Modello per il rapporto PDF
@@ -798,6 +814,7 @@
 <script src="js/dialog.js"></script>
 <script src="js/symposium.js"></script>
 <script src="js/symreport.js"></script>
+<script src="js/symlive.js"></script>
 <script src="js/props.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

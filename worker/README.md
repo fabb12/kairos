@@ -90,6 +90,22 @@ oppure ripetere `npx wrangler deploy`.
 e uno con i dati) o lontani, scrivi lo **stesso codice stanza** su tutti (Impostazioni → Carattere → Dialogo e riunione
 tra Kairos). La stanza non salva niente: inoltra i messaggi a chi è collegato in quel momento.
 
+## 5. Diretta del simposio (link da condividere) — facoltativo
+Con «📡 Diretta» nel simposio Kairos crea un **link** da mandare a chi vuoi: chi lo apre (da qualsiasi telefono o
+computer, senza installare niente) vede il simposio **mentre accade**: titolo, tesi, esperti, ogni intervento appena
+viene detto con la frase in corso evidenziata e, alla fine, il resoconto se l'hai chiesto. Chi entra a metà vede tutto
+dall'inizio. Chi guarda **non può scrivere** e non ha bisogno della password del server.
+
+Anche la diretta usa un **Durable Object** (la classe `KairosLive`, collegata come `LIVE`): si crea pubblicando con la
+riga di comando, come al punto 4 (`npx wrangler deploy` dalla cartella `worker`; il blocco `[[migrations]]` con
+`tag = "v2"` in `wrangler.toml` la crea la prima volta, non va tolto). Se hai già fatto il punto 4 basta ripetere
+`npx wrangler deploy` con il `wrangler.toml` aggiornato.
+
+Come funziona: l'app che fa il simposio è il «regista» e ha una chiave segreta che solo lei conosce; il link contiene
+solo l'id della diretta (12 caratteri a caso). Il server conserva il verbale della diretta e **lo cancella da solo 7
+giorni** dopo l'ultimo collegamento del regista; «🔄 Nuovo link» ne crea uno nuovo e quello vecchio smette di
+ricevere il simposio. Al massimo 300 spettatori per diretta.
+
 ## Sicurezza: cosa sapere
 - Il server accetta solo le richieste che servono a Kairos (chat, elenco modelli, sintesi vocale, voci, riconoscimento
   musicale): con le tue chiavi non si possono gestire account, file o fatture.
@@ -97,6 +113,7 @@ tra Kairos). La stanza non salva niente: inoltra i messaggi a chi è collegato i
   dall'esterno. **Imposta sempre un tetto di spesa nei pannelli dei fornitori** (OpenAI: Settings → Limits; Cartesia e
   AudD: il piano scelto) e, se vuoi più protezione, il limite giornaliero o la password.
 - Una chiave scritta a mano nelle impostazioni dell'app ha la precedenza su quella del server.
+- Chiunque abbia il link di una diretta può guardarla (non scriverci): mandalo solo a chi vuoi tu.
 - Il canale tra Kairos accetta solo il sito in `ALLOWED_ORIGINS` (e la password, se impostata), al massimo 12 Kairos
   per stanza e messaggi piccoli. Chi conosce il codice stanza può entrare nella stanza: scegline uno non banale.
 

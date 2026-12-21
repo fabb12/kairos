@@ -12,6 +12,8 @@
                                                 (Durable Object ROOMS, classe KairosRoom) inoltra i messaggi di
                                                 ognuno a tutti gli altri. Senza room: stanza della stessa rete
                                                 (stesso indirizzo IPv4, o stesso prefisso /64 in IPv6)
+                WS   /live?id=…[&role=host&k=…] → diretta di un simposio (Durable Object LIVE, classe KairosLive):
+                                                il regista scrive, chi ha il link guarda (pagina diretta.html)
 
    Protezioni:  - solo i siti in ALLOWED_ORIGINS (es. https://tuonome.github.io)
                 - solo i percorsi che servono a Kairos (niente gestione account, file, cancellazioni…)
@@ -295,6 +297,66 @@ export class KairosRoom {
   webSocketError(ws) { this.peers(ws); }
 }
 
+/* La diretta di un simposio: un Durable Object per link (classe KairosLive).
+   Il "regista" (l'app che fa il simposio) entra con role=host e la sua chiave segreta k: la prima volta la chiave si
+   lega alla diretta (se ne tiene solo l'impronta SHA-256), poi solo chi la conosce può scrivere. Gli spettatori (la
+   pagina diretta.html) entrano con il solo id e possono solo guardare: i loro messaggi, tranne «ping», si scartano.
+   La stanza conserva il verbale (titolo, esperti, interventi): chi apre il link a metà vede tutto dall'inizio.
+   Tutto si cancella da solo 7 giorni dopo l'ultimo collegamento del regista. */
+const LIVE_TTL = 7 * 86400000, LIVE_MAX_VIEW = 300;
+const liveKey = (uid) => 'e:' + String(Math.max(0, Math.floor(+uid) || 0)).padStart(7, '0');
+async function sha256(text) {
+  const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text)));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+export class KairosLive {
+  constructor(state) { this.state = state; }
+  async fetch(request) {
+    const url = new URL(request.url), st = this.state.storage;
+    const host = url.searchParams.get('role') === 'host';
+    if (host) {
+      const k = url.searchParams.get('k') || '';
+      if (k.length < 16) return new Response('chiave del regista mancante', { status: 403 });
+      const h = await sha256(k), saved = await st.get('host');
+      if (saved && saved !== h) return new Response('chiave del regista sbagliata', { status: 403 });
+      if (!saved) await st.put('host', h);
+      // un solo regista alla volta: chi entra prende il posto del collegamento precedente
+      for (const w of this.state.getWebSockets('host')) try { w.close(4000, 'sostituito'); } catch {}
+      await st.setAlarm(Date.now() + LIVE_TTL);
+    } else if (this.state.getWebSockets('view').length >= LIVE_MAX_VIEW) return new Response('troppi spettatori', { status: 429 });
+    const pair = new WebSocketPair(), [client, server] = Object.values(pair);
+    this.state.acceptWebSocket(server, [host ? 'host' : 'view']);
+    if (!host) try { server.send(JSON.stringify(await this.snap())); } catch {}
+    this.count();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+  async snap() {
+    const st = this.state.storage, [meta, list] = await Promise.all([st.get('meta'), st.list({ prefix: 'e:' })]);
+    return { t: 'snap', meta: meta || null, entries: [...list.values()], cur: (await st.get('cur')) || null, viewers: this.state.getWebSockets('view').length };
+  }
+  // spettatori collegati: lo sanno tutti (il regista lo mostra accanto al link)
+  count(gone) {
+    const n = this.state.getWebSockets('view').filter(w => w !== gone).length, msg = JSON.stringify({ t: 'viewers', n });
+    for (const w of this.state.getWebSockets()) if (w !== gone) try { w.send(msg); } catch {}
+  }
+  send(msg, tag = 'view') { for (const w of this.state.getWebSockets(tag)) try { w.send(msg); } catch {} }
+  async webSocketMessage(ws, msg) {
+    if (msg === 'ping') { try { ws.send('pong'); } catch {} return; }
+    if (typeof msg !== 'string' || msg.length > 65536 || !this.state.getTags(ws).includes('host')) return;
+    let m; try { m = JSON.parse(msg); } catch { return; }
+    const st = this.state.storage;
+    if (m.t === 'reset') { const h = await st.get('host'); await st.deleteAll(); if (h) await st.put('host', h); await st.setAlarm(Date.now() + LIVE_TTL); this.send(JSON.stringify(await this.snap())); return; }
+    if (m.t === 'meta' && m.meta && typeof m.meta === 'object') await st.put('meta', m.meta);
+    else if (m.t === 'entry' && m.e && typeof m.e === 'object') await st.put(liveKey(m.e.uid), m.e);
+    else if (m.t === 'cur') await st.put('cur', { uid: m.uid, i: m.i });
+    else return;
+    this.send(msg);
+  }
+  webSocketClose(ws, code) { try { ws.close(code === 1005 ? 1000 : code, 'ciao'); } catch {} this.count(ws); }
+  webSocketError(ws) { this.count(ws); }
+  async alarm() { for (const w of this.state.getWebSockets()) try { w.close(4001, 'diretta scaduta'); } catch {} await this.state.storage.deleteAll(); }
+}
+
 const hits = new Map();   // limite al minuto per IP (per istanza del Worker: un freno, non una garanzia)
 
 /* ---------- archivio dei simposi su GitHub ----------
@@ -377,9 +439,11 @@ export default {
     const okOrigin = !allowed.length || allowed.includes('*') || allowed.includes(origin);
     if (request.method === 'OPTIONS') return new Response(null, { status: okOrigin ? 204 : 403, headers: okOrigin ? cors(origin) : {} });
     if (!okOrigin) return json({ error: 'sito non autorizzato' }, 403, '');
-    // le WebSocket del browser non possono avere intestazioni: per /link la password arriva nell'indirizzo
-    const pass = request.headers.get('x-kairos-pass') || (url.pathname === '/link' ? url.searchParams.get('p') : '');
-    if (env.ACCESS_PASSWORD && !sameText(pass, env.ACCESS_PASSWORD)) return json({ error: 'password del server mancante o sbagliata' }, 401, origin);
+    // le WebSocket del browser non possono avere intestazioni: per /link e /live la password arriva nell'indirizzo
+    const pass = request.headers.get('x-kairos-pass') || (url.pathname === '/link' || url.pathname === '/live' ? url.searchParams.get('p') : '');
+    // chi guarda una diretta non ha la password: può solo leggere, e solo la diretta di cui ha il link
+    const viewer = url.pathname === '/live' && url.searchParams.get('role') !== 'host';
+    if (env.ACCESS_PASSWORD && !viewer && !sameText(pass, env.ACCESS_PASSWORD)) return json({ error: 'password del server mancante o sbagliata' }, 401, origin);
 
     if (url.pathname === '/' || url.pathname === '/config') {
       const defaults = {};
@@ -395,7 +459,7 @@ export default {
       }
       if (Object.keys(models).length) defaults.models = models;
       if (Object.keys(symModels).length) defaults.symModels = symModels;
-      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS, github: env.GITHUB_TOKEN ? ghCfg(env).repo : '' }, 200, origin);
+      return json({ services: Object.keys(SERVICES).filter(s => env[SERVICES[s].secret]), defaults, password: !!env.ACCESS_PASSWORD, agent: env.BRAVE_API_KEY ? 'Brave' : env.TAVILY_API_KEY ? 'Tavily' : 'Bing, DuckDuckGo, Google News, Wikipedia', link: !!env.ROOMS, live: !!env.LIVE, github: env.GITHUB_TOKEN ? ghCfg(env).repo : '' }, 200, origin);
     }
 
     // canale tra Kairos: la connessione passa alla stanza (un Durable Object per stanza)
@@ -407,6 +471,17 @@ export default {
       const code = (url.searchParams.get('room') || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 40);
       const room = code ? 'codice:' + code : 'rete:' + netOf(ip);
       return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request);
+    }
+
+    // diretta di un simposio: il regista scrive (role=host&k=…), gli spettatori guardano (solo id)
+    if (url.pathname === '/live') {
+      if ((request.headers.get('upgrade') || '').toLowerCase() !== 'websocket') return json({ error: 'qui serve una WebSocket' }, 426, origin);
+      if (!env.LIVE) return json({ error: 'diretta non attiva: manca il Durable Object LIVE (vedi worker/README.md)' }, 501, origin);
+      const id = (url.searchParams.get('id') || '').toLowerCase();
+      if (!/^[a-z0-9]{10,32}$/.test(id)) return json({ error: 'link della diretta non valido' }, 400, origin);
+      const ip = request.headers.get('cf-connecting-ip') || 'x';
+      if (!rateOk(ip + ':live', 60)) return json({ error: 'troppe richieste, riprova tra un minuto' }, 429, origin);
+      return env.LIVE.get(env.LIVE.idFromName('diretta:' + id)).fetch(request);
     }
 
     // archivio dei simposi su GitHub: GET elenco, GET ?file=nome il file, POST {files: [{name, b64}], message} salva
