@@ -108,7 +108,7 @@ function symRepTranscript(max = 90000) {
     if (l.kind === 'mod') return `[MODERATORE] ${l.text}`;
     if (l.kind === 'human') return `[PUBBLICO, dopo il ${symTurnLbl(l.turn)}] ${l.text}`;
     const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
-    const tag = [p != null ? symStance(p) : '', q != null && q !== p ? `in privato ${symStance(q)}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : '', l.idea ? `idea nuova: ${l.idea}` : ''].filter(Boolean).join('; ');
+    const tag = [p != null ? symStance(p) : '', q != null && q !== p ? `in privato ${symStance(q)}` : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'ultime battute' : '', l.idea ? `idea nuova: ${l.idea}` : ''].filter(Boolean).join('; ');
     return `[${symTurnLbl(l.turn)}] ${e?.name} (${e?.role})${tag ? ` [${tag}]` : ''}: ${symRepSaid(l)}` + (l.bcDone || []).map(b => `\n   (commento di ${symById(b.id)?.first}: ${b.text})`).join('') + (l.thought ? `\n   (pensiero nascosto di ${e?.first}${l.thoughtOn != null && symById(l.thoughtOn) ? `, mentre parlava ${symById(l.thoughtOn).first}` : ''}: ${l.thought})` : '');
   });
   let t = lines.join('\n');
@@ -785,7 +785,7 @@ function symRepBuild(j) {
     if (l.kind === 'human') { D.box([{ t: `**Dal pubblico** · ${l.text}`, size: 9.4, gap: 0 }], { bg: '#fff6e0', pad: 7, after: 6 }); return; }
     const e = symById(l.id); if (!e) return;
     const p = symNum(l.meta?.posizione);
-    const note = [p != null ? sgn(p) : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'dichiarazione finale' : ''].filter(Boolean).join(' · ');
+    const note = [p != null ? sgn(p) : '', l.phase === 'taglio' ? `interrompe ${symById(l.spec?.victim)?.first}` : '', l.cut ? `interrotto da ${symById(l.cutBy)?.first}` : '', l.phase === 'chiusura' ? 'ultime battute' : ''].filter(Boolean).join(' · ');
     D.need(40); const top = D.y;
     D.circle(M + 4, top - 7.5, 3.2, e.color);
     D.text(`${l.turn}° · ${e.name}`, M + 12, top - 10, 9.2, 'F2', SYM_INK);
