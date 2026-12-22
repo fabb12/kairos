@@ -17,7 +17,8 @@
       (il browser non ne fa suonare due insieme), quindi interruzioni e commenti arrivano subito dopo.
       La regia lavora in anticipo: mentre uno parla, il prossimo intervento è già scritto (e, con le voci cloud,
       già sintetizzato) e quello dopo si sta scrivendo. Così la riunione scorre senza pause.
-   4) CHIUSURA: quando si arriva al limite di interventi (o tocchi «Concludi») c'è un ultimo giro di dichiarazioni finali.
+   4) CHIUSURA: quando si arriva al limite di interventi (o tocchi «Concludi») la discussione si spegne come tra persone: solo qualcuno dice
+      ancora qualcosa (una battuta, un dubbio, una frecciata, un saluto al volo), gli altri restano zitti.
    5) VOCI: un nome maschile parla con una voce maschile, un nome femminile con una femminile. Il genere delle voci
       del dispositivo si indovina dal nome e si può correggere nell'impostazione; le voci cloud hanno il genere noto.
       Se mancano voci di un genere, il tono si abbassa o si alza.
@@ -110,6 +111,19 @@ const SYM_MOVES = {
   sbotto: (t) => `perdi la pazienza${t ? ` con ${t}` : ''}: alza i toni, fai capire che sei irritato o che ti senti preso in giro (niente insulti, ma niente diplomazia).`,
   deviazione: () => 'sposta il discorso su un aspetto che nessuno ha ancora toccato e che secondo te è il vero nodo della questione.',
   personale: () => 'di\' cosa ne pensi tu come persona, non solo come esperto: cosa ti tocca, cosa ti fa arrabbiare o ti preoccupa davvero.'
+};
+// i modi di finire: ognuno di quelli che parlano ancora ne riceve uno diverso; nessuno tira le somme per dovere
+const SYM_ENDS = {
+  replica: () => 'rispondi soltanto all\'ultima cosa che è stata detta, come se la discussione potesse andare avanti ancora un\'ora. Non salutare. Massimo 30 parole.',
+  secco: () => 'sei stanco, o per te basta così: te la cavi con pochissime parole, buttate lì. Massimo 10 parole.',
+  battuta: () => 'alleggerisci con una battuta su qualcosa che è successo davvero in questa discussione. Massimo 25 parole.',
+  dubbio: () => 'c\'è una cosa detta da qualcuno che ti è rimasta in testa e non sai ancora cosa pensarne: dillo come ti viene, anche lasciando la frase a metà. Massimo 35 parole.',
+  ostinato: () => 'non ti hanno convinto e lo dici, a modo tuo, su un punto preciso; puoi essere affettuoso o ancora un po\' seccato. Massimo 30 parole.',
+  ammissione: (t) => `ammetti qualcosa a ${t || 'qualcuno del tavolo'}, a denti stretti o con simpatia: un punto su cui ti ha spiazzato, o un momento in cui hai esagerato. Massimo 30 parole.`,
+  frecciata: (t) => `un'ultima frecciata, più complice che cattiva, a ${t || 'chi ti ha dato più filo da torcere'}. Massimo 20 parole.`,
+  seguito: (t) => `proponi a ${t || 'qualcuno del tavolo'} di riparlarne in modo concreto e informale (un caffè, una telefonata, un articolo da mandargli). Massimo 25 parole.`,
+  ripensamento: () => 'ti viene in mente adesso un dettaglio o un esempio che avresti voluto dire prima: lo dici al volo, senza concludere niente. Massimo 35 parole.',
+  saluto: () => 'devi andare: saluti alla buona, come si fa alzandosi da tavola con gente che conosci. Massimo 15 parole.'
 };
 const SYM_LEN = {
   breve: ['tra 25 e 45 parole (2-3 frasi parlate)', 380],
@@ -593,10 +607,10 @@ function symClockText() {
   const end = sym.on ? 0 : sym.t1, ms = (end || Date.now()) - sym.t0;
   const start = new Date(sym.t0).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
   const max = sym.setup.max >= 999 ? 0 : sym.setup.max, done = sym.turn;
-  // nell'ultimo giro (anche se hai toccato «Concludi» prima) mancano le dichiarazioni finali di chi non l'ha ancora fatta
-  // (gli interventi già scritti ma non ancora detti, più le dichiarazioni finali ancora da scrivere)
+  // alla fine (anche se hai toccato «Concludi» prima) mancano solo le ultime battute di chi parla ancora:
+  // quelle già scritte ma non ancora dette, più quelle in scrittura o in coda
   const finals = sym.closing ? sym.script.filter(l => l.kind === 'exp' && !l.shown).length +
-    sym.experts.filter(e => !sym.script.some(l => l.kind === 'exp' && l.id === e.id && l.phase === 'chiusura')).length : null;
+    new Set([...sym.queue, ...[...sym.pend].map(g => g.spec)].map(q => q.id + q.phase)).size : null;
   const left = finals != null ? finals : max ? Math.max(0, max - done) : null;
   return { start, dur: symDur(ms), live: sym.on, done, max, left };
 }
@@ -608,9 +622,9 @@ function symClockTick() {
   const E = symEsc;
   const turns = c.max
     ? (c.live
-      ? `<span class="left${c.left <= 3 ? ' few' : ''}${c.left === 0 ? ' done' : ''}" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>· ${c.left === 0 ? 'ultime parole' : c.left === 1 ? 'ne manca 1' : `ne mancano ${c.left}`}${sym.closing && c.left ? ' (dichiarazioni finali)' : ''}</small></span>`
+      ? `<span class="left${c.left <= 3 ? ' few' : ''}${c.left === 0 ? ' done' : ''}" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>· ${c.left === 0 ? 'ultime parole' : c.left === 1 ? 'ne manca 1' : `ne mancano ${c.left}`}${sym.closing && c.left ? ' (ultime battute)' : ''}</small></span>`
       : `<span class="left done" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>interventi</small></span>`)
-    : `<span class="left" title="Interventi fatti (senza limite)">💬 ${c.done} <small>interventi · ${c.live && sym.closing ? (c.left === 1 ? 'ne manca 1 (dichiarazioni finali)' : `ne mancano ${c.left} (dichiarazioni finali)`) : 'senza limite'}</small></span>`;
+    : `<span class="left" title="Interventi fatti (senza limite)">💬 ${c.done} <small>interventi · ${c.live && sym.closing ? (c.left === 1 ? 'ne manca 1 (ultime battute)' : `ne mancano ${c.left} (ultime battute)`) : 'senza limite'}</small></span>`;
   el.innerHTML = `<span title="Ora di inizio">🕒 <small class="wide">iniziato alle</small> ${E(c.start)}</span>` +
     `<span title="${c.live ? 'Da quanto dura la discussione' : 'Durata della discussione'}">${c.live && sym.paused ? '⏸' : '⏱'} <small class="wide">${c.live ? (sym.paused ? 'in pausa ·' : 'da') : 'durata'}</small> ${c.dur}</span>` + turns;
   el.setAttribute('aria-label', `Iniziato alle ${c.start}, ${c.live ? 'in corso da' : 'durato'} ${c.dur}; ${c.max ? `${c.done} interventi su ${c.max}${c.live ? `, ne mancano ${c.left}` : ''}` : `${c.done} interventi`}`);
@@ -720,7 +734,7 @@ async function symStart() {
   });
   symCast(sym.experts);
   symBonds(sym.experts);
-  Object.assign(sym, { heat: symTone()[1], moves: [], on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
+  Object.assign(sym, { heat: symTone()[1], moves: [], finals: symFinalsCount(sym.experts.length), on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanAsks: [], humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
     topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0 });
   symBgOn();   // dentro il tocco di «Apri il simposio»: il mantenimento in secondo piano (non udibile) può partire
@@ -834,7 +848,13 @@ function symPhaseText(spec) {
   const max = sym.setup.max >= 999 ? 0 : sym.setup.max;
   const v = symById(spec.victim);
   if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.';
-  if (spec.phase === 'chiusura') return `DICHIARAZIONE FINALE: in poche frasi (al massimo 50 parole) di' dove sei arrivato, se e perché hai cambiato idea, e la cosa più importante che porti via da questo confronto${sym.setup.goal === 'consenso' ? '; se c\'è una posizione comune, dilla' : sym.setup.goal === 'problema' ? '; indica la proposta che sostieni' : ''}. Non fare domande.`;
+  if (spec.phase === 'chiusura') {
+    const goal = !spec.first ? '' : sym.setup.goal === 'consenso' ? ' Se vi siete trovati d\'accordo su qualcosa dillo, con parole tue; se no, dillo lo stesso. Per questo puoi arrivare a 45 parole.'
+      : sym.setup.goal === 'problema' ? ' Di\' anche quale soluzione proveresti per prima, detta come a voce. Per questo puoi arrivare a 45 parole.' : '';
+    return `LA DISCUSSIONE STA FINENDO, da sola, come tra persone vere: qualcuno parla ancora, qualcuno no. TU: ${(SYM_ENDS[spec.end] || SYM_ENDS.replica)(symById(spec.target)?.first)}${goal}\n` +
+      'Non è un discorso di chiusura: niente bilanci, morali, riassunti della tua posizione o ringraziamenti di rito, e niente frasi da convegno come «mi porto via», «porto a casa», «questo confronto», «in conclusione», «è stato un piacere». ' +
+      'Se qualcuno ha già salutato o chiuso in un certo modo, non rifarlo uguale.';
+  }
   if (spec.phase === 'taglio') return `INTERROMPI ${v?.first || 'chi parla'}: sta ancora parlando (l'ultimo intervento è rimasto a metà) e tu non ce la fai ad aspettare. Gli parli sopra come in una discussione accesa tra persone vere: attacca con «No, no, aspetta…», «Scusa ma…», «Ma no!», «Fermati un attimo…» o simili, chiamalo per nome e dì la tua con foga. LUNGHEZZA: tra 12 e 35 parole.`;
   if (spec.phase === 'tagliato') return `${symById(spec.cutter)?.first || 'Qualcuno'} ti ha appena interrotto mentre parlavi. Stavi per dire: «${spec.rest || '…'}». Reagisci come una persona vera: fagli notare che non ti ha lasciato finire («Fammi finire!», «Scusa, non avevo finito…») o rispondi a tono, poi riprendi in breve il tuo punto alla luce di quello che ha detto.`;
   const late = max && sym.decided >= max * .7;
@@ -899,10 +919,10 @@ function symAsk(spec) {
   const tr = symTranscript();
   s += tr ? `\nGLI ULTIMI INTERVENTI:\n${tr}\n` : '\nNessuno ha ancora parlato: apri tu.\n';
   s += `\nORA TOCCA A TE (intervento ${sym.decided + 1}, ${max} in tutto). ${symPhaseText(spec)}`;
-  if (spec.phase !== 'apertura' && spec.phase !== 'chiusura') s += `\n${symClimaText(spec)}`;
+  if (spec.phase !== 'apertura') s += `\n${symClimaText(spec)}`;
   // come hanno cominciato gli ultimi: chi parla adesso deve attaccare in un altro modo
   const opens = sym.script.filter(l => l.kind === 'exp' && l.text).slice(-5).map(l => l.text.split(/\s+/).slice(0, 4).join(' '));
-  if (opens.length >= 2 && spec.phase !== 'chiusura') s += `\nGLI ULTIMI HANNO COMINCIATO COSÌ: ${opens.map(o => `«${o}…»`).join(', ')}. Tu comincia in un altro modo, con parole e struttura diverse.`;
+  if (opens.length >= 2) s += `\nGLI ULTIMI HANNO COMINCIATO COSÌ: ${opens.map(o => `«${o}…»`).join(', ')}. Tu comincia in un altro modo, con parole e struttura diverse.`;
   // il pubblico conta più degli altri esperti: la sua richiesta si esegue davvero, per prima
   if (spec.human) s += `\n\n⚠️ PRIORITÀ ASSOLUTA — IL PUBBLICO HA APPENA DETTO: «${spec.human}».\nÈ la persona per cui si tiene il simposio: quello che chiede va fatto, non commentato. Comincia proprio da lì: se è una domanda rispondi in modo diretto e concreto; se chiede di fare qualcosa (cambiare argomento, fare esempi, essere più brevi o più semplici, prendere posizione, votare, riassumere, approfondire un punto, rivolgersi a qualcuno) fallo in questo intervento, senza girarci intorno e senza tornare subito al tuo discorso di prima. Non ignorarla, non sminuirla, non rimandarla.`;
   const asks = (sym.humanAsks || []).filter(a => a.text !== spec.human).slice(-3);
@@ -1005,9 +1025,9 @@ async function symPrepare(g, r) {
   e.lastTurn = sym.decided;
   if (g.spec.move) (sym.moves ||= []).push(g.spec.move);
   symHeat(e, r, g.spec);
-  // chi chiude? al limite di interventi (meno il giro finale) parte l'ultimo giro
+  // al limite di interventi (meno le ultime battute, in numero deciso all'inizio) la discussione comincia a spegnersi
   const max = sym.setup.max >= 999 ? Infinity : sym.setup.max;
-  if (!sym.closing && sym.decided >= max - sym.experts.length && !sym.queue.some(q => q.phase === 'apertura')) symBeginClosing();
+  if (!sym.closing && sym.decided >= max - sym.finals && !sym.queue.some(q => q.phase === 'apertura')) symBeginClosing(e.id);
   const nextSpec = sym.closing && !sym.queue.length ? null : symPickNext(g.spec, r.meta, item);
   if (!nextSpec) item.last = true;
   symVoicePrep(item, nextSpec);
@@ -1156,12 +1176,24 @@ function symVoicePrep(item, nextSpec) {
     }
   }
 }
-// quando si chiude: un ultimo giro, chi ha parlato da più tempo comincia
-function symBeginClosing() {
+// quanti dicono ancora qualcosa alla fine: mai per forza tutti, ogni volta un numero diverso (in due: uno o entrambi)
+function symFinalsCount(n) {
+  return n <= 2 ? 1 + Math.floor(Math.random() * 2) : 2 + Math.floor(Math.random() * Math.min(3, n - 2));
+}
+// quando si chiude: qualcuno dice ancora qualcosa, ognuno a modo suo; gli altri restano zitti.
+// lastId = chi ha appena parlato (non attacca lui, sarebbe un monologo)
+function symBeginClosing(lastId = -1) {
   if (sym.closing || !sym.on) return;
   sym.closing = true;
-  sym.queue = [...sym.experts].sort((a, b) => a.lastTurn - b.lastTurn).map(e => ({ id: e.id, phase: 'chiusura' }));
-  dbg('simposio', 'giro finale');
+  // più facile che parlino i loquaci; chi non ha ancora mai parlato ha la precedenza
+  const ids = sym.experts.map(e => ({ id: e.id, k: (e.spoke || e.id === lastId ? 0 : 9) + Math.random() * e.talk })).sort((a, b) => b.k - a.k).map(x => x.id);
+  let who = symShuffle(ids.slice(0, sym.finals));
+  if (who[0] === lastId) who = who.length > 1 ? [...who.slice(1), lastId] : [ids.find(id => id !== lastId) ?? lastId];
+  // il saluto, se capita, è di chi parla per ultimo: prima suonerebbe fuori posto
+  const ends = symShuffle(Object.keys(SYM_ENDS).filter(k => k !== 'saluto'));
+  sym.queue = who.map((id, i) => ({ id, phase: 'chiusura', first: i === 0, end: i && i === who.length - 1 && Math.random() < .35 ? 'saluto' : ends[i],
+    target: symRand(sym.experts.filter(x => x.id !== id))?.id ?? -1 }));
+  dbg('simposio', 'ultime battute', sym.queue.map(q => `${symById(q.id).first}: ${q.end}`));
   symButtons();
 }
 // tutto ciò che non è ancora stato detto va rifatto (un umano è intervenuto, o si chiude)
@@ -1171,8 +1203,8 @@ function symInvalidate() {
   const keep = cur >= 0 ? cur + 1 : sym.script.findIndex(x => x.kind === 'exp' && !x.shown);
   const gone = keep >= 0 ? sym.script.splice(keep) : [];
   // i turni del giro d'apertura o di chiusura tolti tornano in coda, nello stesso ordine
-  const back = [...gone.filter(x => x.kind === 'exp' && (x.phase === 'apertura' || x.phase === 'chiusura')).map(x => ({ id: x.id, phase: x.phase })),
-    ...[...sym.pend].filter(g => g.spec.phase === 'apertura' || g.spec.phase === 'chiusura').sort((a, b) => a.seq - b.seq).map(g => ({ id: g.spec.id, phase: g.spec.phase }))];
+  const back = [...gone.filter(x => x.kind === 'exp' && (x.phase === 'apertura' || x.phase === 'chiusura')).map(x => ({ ...x.spec, human: '' })),
+    ...[...sym.pend].filter(g => g.spec.phase === 'apertura' || g.spec.phase === 'chiusura').sort((a, b) => a.seq - b.seq).map(g => ({ ...g.spec, human: '' }))];
   gone.forEach(x => { if (x.kind === 'exp') sym.decided--; });
   sym.pend.forEach(g => { try { g.ctrl.abort(); } catch {} }); sym.pend.clear();
   const seen = new Set(sym.queue.map(q => q.id + q.phase));
@@ -1221,7 +1253,7 @@ async function symRun(g0) {
     await sp.handoff;
     if (!alive()) return;
     if (sym.paused) { await sp.done; if (!alive()) return; symStatus('⏸ In pausa'); await symUntilResumed(); if (!alive()) return; }
-    if (item.last) { await sp.done; if (alive()) symFinish(); return; }
+    if (item.last && !sym.queue.length) { await sp.done; if (!sym.queue.length) { if (alive()) symFinish(); return; } if (!alive()) return; }
     let nx = cur.next;
     if (!nx || symStale(nx)) {
       try { nx?.ctrl.abort(); } catch {}
@@ -1514,7 +1546,7 @@ async function symObserve(g, final = false) {
     } else {
       symStatus('🔭 L\'osservatore scrive il rapporto…');
       const ask = base + `\n\nFENOMENI SEGNALATI DURANTE LA DISCUSSIONE: ${sym.phen.map(p => `${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n\n` +
-        'Scrivi il RAPPORTO FINALE del simposio in Markdown (massimo 450 parole), con queste sezioni: ## Esito (si è arrivati a qualcosa?), ## Chi si è mosso (posizioni iniziali e finali, cambi d\'idea e per merito di chi), ' +
+        'Scrivi il RAPPORTO FINALE del simposio in Markdown (massimo 180 parole, solo le cose davvero importanti), con queste sezioni: ## Esito (si è arrivati a qualcosa?), ## Chi si è mosso (posizioni iniziali e finali, cambi d\'idea e per merito di chi), ' +
         '## Comportamenti emergenti (alleanze, leader, interruzioni e chi domina la parola, conformismo, contagio delle idee, ruoli spontanei: solo ciò che è successo davvero, con le prove), ## Idee nate dal confronto (quelle che nessuno aveva all\'inizio), ## Cosa ci insegna. Niente premesse.';
       sym.report = symTurnFix(String(await symLLM([{ role: 'user', content: ask }], sys, 1800) || '').trim());
     }
@@ -1610,7 +1642,7 @@ async function symStopReport(g, recap) {
   symButtons(); if (sym.open) symRenderObs();
   if (recap && sym.turn >= 3 && sym.open && typeof symRecapEnd === 'function') symRecapEnd(g);
 }
-async function symFinish() {   // fine naturale: dopo il giro finale
+async function symFinish() {   // fine naturale: dopo le ultime battute
   const g = sym.gen;
   sym.on = false; sym.ending = true; sym.closing = false; sym.t1 = Date.now(); symButtons(); symRenderTable(); symNow(null);
   symAbortAll();
@@ -1682,6 +1714,8 @@ function symHuman(text) {
   (sym.humanAsks ||= []).push({ text: sym.humanNote, turn: sym.turn }); if (sym.humanAsks.length > 5) sym.humanAsks.shift();
   const who = sym.experts.find(e => symNorm(text).split(' ').includes(symNorm(e.first)));
   sym.forceNext = who ? who.id : (sym.experts.slice().sort((a, b) => a.lastTurn - b.lastTurn)[0]?.id ?? -1);
+  // ci si stava già salutando e non doveva parlare più nessuno: al pubblico qualcuno risponde comunque
+  if (sym.closing && !sym.queue.length) sym.queue.push({ id: sym.forceNext, phase: 'chiusura', end: 'replica', target: -1 });
   symRenderLog();
   toast(who ? `Domanda per ${who.first}: risponde appena finisce chi sta parlando.` : 'Intervento ricevuto: ne terranno conto subito.');
 }
@@ -2132,8 +2166,8 @@ function symInit() {
   });
   symEl('symEnd').addEventListener('click', () => {
     if (!sym.on) return;
-    symBeginClosing(); symInvalidate();   // quello che era già pronto lascia il posto al giro finale
-    toast('Ultimo giro: ognuno fa la sua dichiarazione finale.'); if (sym.paused) symResume();
+    symBeginClosing(sym.script.filter(x => x.kind === 'exp' && x.shown).pop()?.id); symInvalidate();   // quello che era già pronto lascia il posto alle ultime battute
+    toast('Si va a chiudere: ancora qualche battuta.'); if (sym.paused) symResume();
   });
   symEl('symStop').addEventListener('click', () => symStop('utente'));
   symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; sym.script = []; symEl('symTable').dataset.k = ''; symView('setup'); symRenderSetup(); });
