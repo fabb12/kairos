@@ -1546,7 +1546,7 @@ async function symObserve(g, final = false) {
     } else {
       symStatus('🔭 L\'osservatore scrive il rapporto…');
       const ask = base + `\n\nFENOMENI SEGNALATI DURANTE LA DISCUSSIONE: ${sym.phen.map(p => `${p.titolo}: ${p.descrizione}`).join(' | ') || 'nessuno'}\n\n` +
-        'Scrivi il RAPPORTO FINALE del simposio in Markdown (massimo 450 parole), con queste sezioni: ## Esito (si è arrivati a qualcosa?), ## Chi si è mosso (posizioni iniziali e finali, cambi d\'idea e per merito di chi), ' +
+        'Scrivi il RAPPORTO FINALE del simposio in Markdown (massimo 180 parole, solo le cose davvero importanti), con queste sezioni: ## Esito (si è arrivati a qualcosa?), ## Chi si è mosso (posizioni iniziali e finali, cambi d\'idea e per merito di chi), ' +
         '## Comportamenti emergenti (alleanze, leader, interruzioni e chi domina la parola, conformismo, contagio delle idee, ruoli spontanei: solo ciò che è successo davvero, con le prove), ## Idee nate dal confronto (quelle che nessuno aveva all\'inizio), ## Cosa ci insegna. Niente premesse.';
       sym.report = symTurnFix(String(await symLLM([{ role: 'user', content: ask }], sys, 1800) || '').trim());
     }
