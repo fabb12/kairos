@@ -55,7 +55,7 @@ h1{font-size:24px;line-height:1.25;margin:10px 0 4px;font-weight:600}
 .msg .s{border-radius:4px;transition:background .2s,color .2s}
 .msg.live .s{color:var(--muted)}
 .msg.live .s.on{color:var(--ink);background:color-mix(in srgb,var(--c,#fff) 22%,transparent)}
-.msg.mod{border-left-color:var(--glow)}
+.msg.mod{border-left-color:var(--glow)}.msg.mod p{white-space:pre-line}
 .msg.human{border-left-color:#efefef;background:rgba(255,255,255,.07)}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .tags:empty{display:none}
@@ -70,6 +70,8 @@ h1{font-size:24px;line-height:1.25;margin:10px 0 4px;font-weight:600}
 .report h2{font-size:18px;margin:0 0 6px;font-weight:600}
 .report h5{font-size:15px;margin:12px 0 4px;color:var(--glow);font-weight:500}
 .report p,.report li{font-size:15px}
+.report blockquote{margin:6px 0;padding:2px 12px;border-left:3px solid var(--glow);font-size:15px}
+.report pre{overflow-x:auto;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,.35);font-size:13px}
 .report:empty{display:none}
 .md h5{font-size:15px;margin:10px 0 3px;color:var(--glow);font-weight:500}
 .tw{overflow-x:auto;margin:8px 0}
@@ -117,9 +119,12 @@ const nearBottom = () => innerHeight + scrollY >= document.documentElement.scrol
 
 function md(text) {
   const inl = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<i>$1</i>');
-  let html = '', ul = false, tab = false;
+  let html = '', ul = false, tab = false, pre = null;
+  const close = () => { html += (ul ? '</ul>' : '') + (tab ? '</table></div>' : ''); ul = tab = false; };
   String(text || '').split('\n').forEach(line => {
     const l = line.trim();
+    if (/^```/.test(l)) { if (pre) { html += `<pre>${esc(pre.join('\n'))}</pre>`; pre = null; } else { close(); pre = []; } return; }   // blocco da riportare com'è
+    if (pre) { pre.push(line); return; }
     if (/^\|.*\|$/.test(l)) {   // tabella
       if (ul) { html += '</ul>'; ul = false; }
       if (/^[|\s:-]+$/.test(l)) return;
@@ -127,17 +132,19 @@ function md(text) {
       html += tab ? `<tr><td>${c.join('</td><td>')}</td></tr>` : `<div class="tw"><table><tr><th>${c.join('</th><th>')}</th></tr>`; tab = true; return;
     }
     if (tab) { html += '</table></div>'; tab = false; }
-    if (/^(?:```|---$)/.test(l)) return;
+    if (/^---$/.test(l)) return;
     if (/^[-*•]\s+/.test(l)) { if (!ul) { html += '<ul>'; ul = true; } html += `<li>${inl(l.replace(/^[-*•]\s+/, ''))}</li>`; return; }
     if (ul) { html += '</ul>'; ul = false; }
     if (!l) return;
-    const h = l.match(/^#{1,4}\s+(.*)/);
-    html += h ? `<h5>${inl(h[1])}</h5>` : `<p>${inl(l)}</p>`;
+    const h = l.match(/^#{1,4}\s+(.*)/), q = l.match(/^>\s?(.*)/);
+    html += h ? `<h5>${inl(h[1])}</h5>` : q ? `<blockquote>${inl(q[1])}</blockquote>` : `<p>${inl(l)}</p>`;
   });
-  return html + (ul ? '</ul>' : '') + (tab ? '</table></div>' : '');
+  if (pre) html += `<pre>${esc(pre.join('\n'))}</pre>`;
+  close();
+  return html;
 }
 function entryHtml(l) {
-  if (l.kind === 'mod') return `<b>${l.who ? '🧭 ' + esc(l.who) : '🎙️ Moderatore'}</b><p>${esc(l.text)}</p>`;
+  if (l.kind === 'mod') return `<b>${l.who ? esc(l.who) : '🎙️ Moderatore'}</b><p>${esc(l.text)}</p>`;
   if (l.kind === 'human') return `<b>🙋 Dal pubblico</b><p>${esc(l.text)}</p>`;
   const e = exById(l.id) || { emoji: '🗣️', name: 'Esperto', role: '' };
   const on = V.cur.uid === l.uid ? V.cur.i : -1;

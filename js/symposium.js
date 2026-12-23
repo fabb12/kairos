@@ -598,7 +598,7 @@ function symCtxRender() {
   symEl('symCtxSum').textContent = t ? `${sym.setup.ctxName || 'testo'} · ${words.toLocaleString('it-IT')} parole${cut ? ' (agli esperti va la prima parte, circa ' + Math.round(SYM_CTX_MAX / 6.5).toLocaleString('it-IT') + ' parole)' : ''}` : 'nessuno';
   if (sym.setup.mode === 'crea') {
     symEl('symTopicLbl').textContent = 'Che cosa devono creare?';
-    symEl('symTopic').placeholder = t ? 'Es. Trasformate il documento in un gioco per insegnarlo a scuola (vuoto = decidono loro che cosa ricavarne)' : 'Es. Inventate una lingua nuova che gli esseri umani non possano capire (vuoto = decidono loro)';
+    symEl('symTopic').placeholder = t ? 'Es. Trasformate il documento in un gioco per insegnarlo a scuola (vuoto = decidono loro che cosa ricavarne)' : 'Qualunque cosa: un concetto, un modo nuovo di fare qualcosa, un gioco, un racconto, una teoria… (vuoto = decidono loro)';
     return;
   }
   symEl('symTopicLbl').textContent = t ? 'Domanda sul documento' : 'Tema o domanda';
@@ -664,7 +664,7 @@ function symButtons() {
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
   symClockRun();
   if (typeof symRepButtons === 'function') symRepButtons();
-  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
+  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = !symMeetView() ? '▦ <span>Riunione</span>' : lab ? '🌳 <span class="keep">Idee</span>' : '☰ <span>Dettagli</span>'; symEl('symViewBtn').setAttribute('aria-label', !symMeetView() ? 'Riunione' : lab ? 'Le idee e il lavoro' : 'Dettagli');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; if (typeof symLiveKick === 'function') symLiveKick(); }
 /* ---------- l'orologio del simposio: quando è iniziato, da quanto si discute, quanti interventi mancano ---------- */
@@ -2135,7 +2135,7 @@ function symOnDoubleTap(el, fn, single) {
 /* ---------- disegno: il verbale ---------- */
 function symEntryHtml(l) {
   if (l.kind === 'lab') return symLabEntryHtml(l);
-  if (l.kind === 'mod') return `<b>${l.who ? '🧭 ' + symEsc(l.who) : '🎙️ Moderatore'}</b><p>${symEsc(l.text)}</p>`;
+  if (l.kind === 'mod') return `<b>${l.who ? symEsc(l.who) : '🎙️ Moderatore'}</b><p>${symEsc(l.text)}</p>`;
   if (l.kind === 'human') return `<b>🙋 Dal pubblico</b><p>${symEsc(l.text)}</p>`;
   const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
   const sents = (l.say || l.sents).map((s, i) => `<span class="s" data-i="${i}">${symEsc(s.text)}${s.frag ? '…' : ''}</span>`).join(' ');
@@ -2366,7 +2366,7 @@ function symInit() {
   symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; sym.script = []; sym.lab = null; symEl('symTable').dataset.k = ''; symView('setup'); symRenderSetup(); });
   symEl('symExport').addEventListener('click', symExport);
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
-  symEl('symViewBtn').addEventListener('click', () => symSetView(symMeetView() ? 'detail' : 'meet'));
+  symEl('symViewBtn').addEventListener('click', () => { const lab = sym.lab && symMeetView(); symSetView(symMeetView() ? 'detail' : 'meet'); if (lab) symTab('obs'); });   // in laboratorio si apre sull'albero delle idee
   symOnDoubleTap(symEl('symMeet'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) { symFaceStart(); if (sym.on || sym.ending) { symWakeLock(); symBgOn(); dbg('simposio', 'di nuovo in primo piano: tornano le voci'); } }
