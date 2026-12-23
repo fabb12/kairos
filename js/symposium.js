@@ -155,7 +155,7 @@ const SYM_VF = 'elsa alice federica paola carla isabella bianca giorgia chiara f
 const SYM_VM = 'cosimo diego luca giorgio roberto pietro riccardo giuseppe marco paolo andrea lorenzo fabio benigno gianni rinaldo matteo davide stefano alberto franco tommaso enrico bruno ettore alessandro leonardo francesco antonio giovanni mario carlo'.split(' ');
 
 const sym = {
-  open: false, on: false, paused: false, ending: false, closing: false, gen: 0,
+  open: false, on: false, paused: false, ending: false, closing: false, gen: 0, max: 30, gap: 0, resumedAt: -1,
   setup: Object.assign({ seats: [], topic: '', goal: 'libera', len: 'media', tone: 'vivace', max: 30, voice: true, speed: 1, engine: 'device', real: true, stage: 'auto' }, store.get('kairos.sym', {}) || {}),
   experts: [], log: [], script: [], turn: 0, decided: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '', clima: '',
   hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0,
@@ -590,6 +590,11 @@ function symButtons() {
   symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
   symEl('symSkip').hidden = !sym.on; symEl('symVoiceBtn').hidden = !sym.on && !sym.ending; if (!sym.on && !sym.ending) symVoicePop(false);
+  // a simposio finito «Continua», in corso «Allunga» (senza limite non serve, a meno che non si stia già chiudendo)
+  const more = symEl('symMore');
+  more.hidden = !live || !sym.turn || sym.ending || (sym.on && sym.max >= 999 && !sym.closing);
+  more.innerHTML = sym.on && !sym.closing ? '➕ <span>Allunga</span>' : '▶ <span class="keep">Continua</span>'; more.setAttribute('aria-label', sym.on && !sym.closing ? 'Aggiungi interventi' : 'Continua la discussione');
+  if (more.hidden) symMorePop(false);
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
   symClockRun();
   if (typeof symRepButtons === 'function') symRepButtons();
@@ -604,9 +609,9 @@ function symDur(ms) {
 }
 function symClockText() {
   if (!sym.t0) return null;
-  const end = sym.on ? 0 : sym.t1, ms = (end || Date.now()) - sym.t0;
+  const end = sym.on ? 0 : sym.t1, ms = (end || Date.now()) - sym.t0 - sym.gap;
   const start = new Date(sym.t0).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
-  const max = sym.setup.max >= 999 ? 0 : sym.setup.max, done = sym.turn;
+  const max = sym.max >= 999 ? 0 : sym.max, done = sym.turn;
   // alla fine (anche se hai toccato «Concludi» prima) mancano solo le ultime battute di chi parla ancora:
   // quelle già scritte ma non ancora dette, più quelle in scrittura o in coda
   const finals = sym.closing ? sym.script.filter(l => l.kind === 'exp' && !l.shown).length +
@@ -736,7 +741,8 @@ async function symStart() {
   symBonds(sym.experts);
   Object.assign(sym, { heat: symTone()[1], moves: [], finals: symFinalsCount(sym.experts.length), on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanAsks: [], humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
-    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0 });
+    topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0,
+    max: st.max, gap: 0, resumedAt: -1 });   // max: il limite di questo simposio (si allunga con «Continua», senza toccare quello scelto nell'impostazione)
   symBgOn();   // dentro il tocco di «Apri il simposio»: il mantenimento in secondo piano (non udibile) può partire
   await symWakeLock();
   sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
@@ -845,7 +851,7 @@ const symList = (v) => (Array.isArray(v) ? v : typeof v === 'string' && v ? v.sp
 const symNum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? clamp(Math.round(x * 2) / 2, -2, 2) : null; };
 
 function symPhaseText(spec) {
-  const max = sym.setup.max >= 999 ? 0 : sym.setup.max;
+  const max = sym.max >= 999 ? 0 : sym.max;
   const v = symById(spec.victim);
   if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.';
   if (spec.phase === 'chiusura') {
@@ -911,7 +917,7 @@ function symTranscript(maxItems = 14, list = sym.script) {
     : `${symById(l.id)?.name} (${symById(l.id)?.role})${l.cut ? ' [interrotto]' : ''}: ${l.text}`).join('\n\n');
 }
 function symAsk(spec) {
-  const max = sym.setup.max >= 999 ? 'senza limite' : `circa ${sym.setup.max}`;
+  const max = sym.max >= 999 ? 'senza limite' : `circa ${sym.max}`;
   let s = `TEMA: ${sym.title}${sym.question ? ' — ' + sym.question : ''}\nTESI IN ESAME: «${sym.thesis}» (-2 = del tutto contrario, 0 = incerto, +2 = del tutto d'accordo)\n`;
   // un tema lungo (con dettagli, casi, vincoli) non sta nel titolo e nella domanda: chi parla lo legge per intero
   if (sym.topic.length > 160) s += `IL TEMA COME L'HA POSTO IL PUBBLICO (tienine conto, dettagli compresi): «${sym.topic}»\n`;
@@ -927,6 +933,7 @@ function symAsk(spec) {
   if (spec.human) s += `\n\n⚠️ PRIORITÀ ASSOLUTA — IL PUBBLICO HA APPENA DETTO: «${spec.human}».\nÈ la persona per cui si tiene il simposio: quello che chiede va fatto, non commentato. Comincia proprio da lì: se è una domanda rispondi in modo diretto e concreto; se chiede di fare qualcosa (cambiare argomento, fare esempi, essere più brevi o più semplici, prendere posizione, votare, riassumere, approfondire un punto, rivolgersi a qualcuno) fallo in questo intervento, senza girarci intorno e senza tornare subito al tuo discorso di prima. Non ignorarla, non sminuirla, non rimandarla.`;
   const asks = (sym.humanAsks || []).filter(a => a.text !== spec.human).slice(-3);
   if (asks.length) s += `\nRICHIESTE DEL PUBBLICO ANCORA VALIDE (rispettale per tutto il resto della discussione, se riguardano il tema, il modo di parlare o cosa fare): ${asks.map(a => `«${a.text}»`).join('; ')}.`;
+  if (sym.resumedAt >= 0 && sym.decided - sym.resumedAt < 3) s += '\nLA DISCUSSIONE SEMBRAVA FINITA, MA IL PUBBLICO VUOLE SENTIRVI ANCORA: riprendete con naturalezza, senza salutare di nuovo e senza ricominciare da capo. Riparti da qualcosa rimasto in sospeso, o porta un lato della questione che nessuno ha ancora toccato.';
   if (spec.callerId >= 0 && symById(spec.callerId)) s += `\n${symById(spec.callerId).first} ti ha chiamato in causa: rispondigli.`;
   return s;
 }
@@ -1026,7 +1033,7 @@ async function symPrepare(g, r) {
   if (g.spec.move) (sym.moves ||= []).push(g.spec.move);
   symHeat(e, r, g.spec);
   // al limite di interventi (meno le ultime battute, in numero deciso all'inizio) la discussione comincia a spegnersi
-  const max = sym.setup.max >= 999 ? Infinity : sym.setup.max;
+  const max = sym.max >= 999 ? Infinity : sym.max;
   if (!sym.closing && sym.decided >= max - sym.finals && !sym.queue.some(q => q.phase === 'apertura')) symBeginClosing(e.id);
   const nextSpec = sym.closing && !sym.queue.length ? null : symPickNext(g.spec, r.meta, item);
   if (!nextSpec) item.last = true;
@@ -1253,12 +1260,13 @@ async function symRun(g0) {
     await sp.handoff;
     if (!alive()) return;
     if (sym.paused) { await sp.done; if (!alive()) return; symStatus('⏸ In pausa'); await symUntilResumed(); if (!alive()) return; }
-    if (item.last && !sym.queue.length) { await sp.done; if (!sym.queue.length) { if (alive()) symFinish(); return; } if (!alive()) return; }
+    // (mentre finisce di parlare può arrivare una domanda del pubblico o «Continua»: allora non si chiude)
+    if (item.last && !sym.queue.length) { await sp.done; if (item.last && !sym.queue.length) { if (alive()) symFinish(); return; } if (!alive()) return; }
     let nx = cur.next;
     if (!nx || symStale(nx)) {
       try { nx?.ctrl.abort(); } catch {}
-      const spec = symRedoSpec(item);
-      if (!spec) { await sp.done; if (alive()) symFinish(); return; }
+      let spec = symRedoSpec(item);
+      if (!spec) { await sp.done; if (!alive()) return; spec = symRedoSpec(item); if (!spec) { symFinish(); return; } }
       nx = symGen(spec);
     }
     cur = nx;
@@ -1292,8 +1300,8 @@ function symSpeakItem(item, alive) {
   lastActivity = Date.now();
   if (sym.turn - sym.obsAt >= 6 && !sym.closing) symObserve(sym.gen);
   const tag = item.phase === 'taglio' ? '⚡ interrompe' : item.phase === 'tagliato' ? '↩️ riprende' : '🗣️';
-  symStatus(`${tag} ${e.name} · ${e.role} · intervento ${sym.turn}${sym.setup.max < 999 ? '/' + sym.setup.max : ''}`);
-  symBgState(`${e.name} · ${e.role} · intervento ${sym.turn}${sym.setup.max < 999 ? '/' + sym.setup.max : ''}`);
+  symStatus(`${tag} ${e.name} · ${e.role} · intervento ${sym.turn}${sym.max < 999 ? '/' + sym.max : ''}`);
+  symBgState(`${e.name} · ${e.role} · intervento ${sym.turn}${sym.max < 999 ? '/' + sym.max : ''}`);
   (async () => {
     try {
       const live = () => alive() && !item.skip;   // «⏭ Salta»: il resto dell'intervento non si sente
@@ -1581,7 +1589,7 @@ function symBgOn() {
     }
     if (actx?.state === 'suspended') actx.resume().catch(() => {});
   } catch (err) { dbg('simposio', 'mantenimento in secondo piano non avviato', err?.message || ''); }
-  try { window.KairosBg?.since?.(sym.t0); window.KairosBg?.start(`Simposio: ${sym.title || sym.topic || 'in corso'}`, 'Continua in silenzio anche a schermo spento'); } catch {}
+  try { window.KairosBg?.since?.(sym.t0 + sym.gap); window.KairosBg?.start(`Simposio: ${sym.title || sym.topic || 'in corso'}`, 'Continua in silenzio anche a schermo spento'); } catch {}
 }
 // testo della notifica dell'app Android (chi sta parlando)
 function symBgState(text) {
@@ -1619,7 +1627,7 @@ function symStop(why = 'utente') {
   try { sym.wake?.release(); } catch {} sym.wake = null;
   symBgOff();
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
-  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «📋 Resoconto» o «⬇️ Scarica PDF» se vuoi il riassunto.' : ''}`);
+  symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «▶ Continua» per riprenderlo, «📋 Resoconto» o «⬇️ Scarica PDF» per il riassunto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
   if ((why === 'utente' || why === 'chiuso') && symAutoRecap()) symStopReport(sym.gen, why === 'utente');
 }
@@ -1658,7 +1666,7 @@ async function symFinish() {   // fine naturale: dopo le ultime battute
   sym.ending = false;
   try { sym.wake?.release(); } catch {} sym.wake = null;
   symStatus(auto ? `✅ Simposio concluso: ${sym.turn} interventi. Resoconto e rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`
-    : `✅ Simposio concluso: ${sym.turn} interventi. Il resoconto si prepara solo se lo chiedi: «📋 Resoconto» o «⬇️ Scarica PDF».`);
+    : `✅ Simposio concluso: ${sym.turn} interventi. «▶ Continua» per altre battute, «📋 Resoconto» o «⬇️ Scarica PDF» per il riassunto.`);
   symButtons(); symRenderObs();
   // il resoconto (js/symreport.js): subito, letto a voce; se l'app è in secondo piano, una notifica e il resoconto al ritorno.
   // Con il resoconto su richiesta (predefinito) solo l'avviso che è finito
@@ -1666,6 +1674,56 @@ async function symFinish() {   // fine naturale: dopo le ultime battute
     if (auto && sym.turn >= 3 && typeof symRecapEnd === 'function') symRecapEnd(g);
     else { if (!auto && document.hidden && typeof symNotify === 'function') symNotify('✅ Simposio concluso', `«${sym.title || 'Simposio'}» · ${sym.turn} interventi. Tocca «📋 Resoconto» se vuoi il riassunto.`, true); symBgOff(); }
   }
+}
+
+/* ---------- «▶ Continua» / «➕ Allunga»: altri interventi, anche a simposio finito ----------
+   Stessi esperti, stesso verbale: chi parla ricorda tutto. Se è in corso si sposta solo il limite (e se ci si stava già
+   salutando non si chiude più); se è finito o fermato la riunione riparte da dove era rimasta. Il vecchio resoconto resta
+   finché non se ne chiede uno aggiornato. */
+function symExtend(n) {
+  symMorePop(false);
+  if (sym.ending || !sym.turn || !sym.experts.length) return;
+  const from = sym.on && !sym.closing && sym.max < 999 ? sym.max : sym.turn;
+  sym.max = n >= 999 ? 999 : from + n;
+  // con poche battute in più ne bastano poche anche per chiudere
+  if (!sym.on || sym.closing) sym.finals = Math.min(symFinalsCount(sym.experts.length), Math.max(1, Math.floor(n / 4)));
+  const say = n >= 999 ? 'senza limite' : `altri ${n} interventi`;
+  dbg('simposio', 'allungato', { finito: !sym.on, chiudeva: sym.closing, limite: sym.max });
+  if (sym.on) {
+    if (sym.closing) {
+      symInvalidate();
+      sym.closing = false; sym.queue = sym.queue.filter(q => q.phase !== 'chiusura');
+      sym.script.forEach(x => { x.last = false; });
+      sym.resumedAt = sym.decided;
+    }
+    symButtons(); symClockTick(); toast(`➕ Si va avanti: ${say}.`);
+    return;
+  }
+  // finito o fermato: ciò che era pronto ma non detto si butta, e si riparte
+  const g = ++sym.gen;
+  symAbortAll();
+  sym.script = sym.script.filter(x => x.kind !== 'exp' || x.shown);
+  sym.script.forEach(x => { x.speaking = x.last = false; });
+  sym.humanSeq++;
+  const last = sym.script.filter(x => x.kind === 'exp').pop();
+  sym.decided = sym.turn;
+  sym.experts.forEach(e => { e.lastTurn = Math.min(e.lastTurn, sym.decided); });
+  sym.gap += Math.max(0, Date.now() - (sym.t1 || Date.now()));   // il tempo da fermo non conta nella durata
+  Object.assign(sym, { on: true, paused: false, closing: false, t1: 0, queue: [], report: '', speakingId: -1, err: '', fails: 0, resumedAt: sym.decided });
+  Object.assign(symRep, { retried: 0, dl: '', err: '' }); symRecap.pending = false; symRecapHide();
+  const mod = { kind: 'mod', text: `La discussione riprende: ${say}.`, uid: ++sym.uid };
+  sym.log.push(mod); sym.script.push(mod);
+  symBgOn(); symWakeLock(); symFaceStart();
+  symTab('live'); symButtons(); symRepButtons(); symRenderLog(); symRenderTable();
+  symStatus(`▶ Si riprende: ${say}.`);
+  sym.queue = [{ ...symPickNext({ id: last?.id ?? -1 }, last?.meta, null), phase: 'dibattito' }];
+  symRun(g);
+}
+function symMorePop(open = symEl('symMorePop').hidden) {
+  symEl('symMorePop').hidden = !open; symEl('symMore').setAttribute('aria-expanded', String(open));
+  if (!open) return;
+  symVoicePop(false);
+  symEl('symMoreHint').textContent = sym.on && !sym.closing ? `Il limite adesso è di ${sym.max} interventi: quanti ne aggiungo?` : 'Gli stessi esperti riprendono da dove erano rimasti. Quanti interventi ancora?';
 }
 
 /* ---------- «⏭ Salta»: chiude l'intervento in corso (il testo resta nel verbale) e passa al successivo ---------- */
@@ -1706,7 +1764,7 @@ function symVoiceSet(k, v) {
 function symHuman(text) {
   text = text.trim(); if (!text) return;
   if (/^(?:basta|stop|fermi|fine)\b/i.test(text)) { symStop('utente'); return; }
-  if (!sym.on) { toast('Il simposio non è in corso: avviane uno nuovo.'); return; }
+  if (!sym.on) { toast('Il simposio è finito: tocca «▶ Continua» per farlo ripartire, poi scrivi.'); return; }
   symInvalidate();
   const h = { kind: 'human', text: text.slice(0, 400), turn: sym.turn, uid: ++sym.uid, shown: true };
   sym.script.push(h); sym.log.push(h);
@@ -2155,6 +2213,9 @@ function symInit() {
   symEl('symSkip').addEventListener('click', symSkip);
   symEl('symVoiceBtn').addEventListener('click', (ev) => { ev.stopPropagation(); symVoicePop(); });
   symEl('symVoicePop').addEventListener('click', (ev) => ev.stopPropagation());
+  symEl('symMore').addEventListener('click', (ev) => { ev.stopPropagation(); symMorePop(); });
+  symEl('symMorePop').addEventListener('click', (ev) => { ev.stopPropagation(); const b = ev.target.closest('[data-more]'); if (b) symExtend(+b.dataset.more); });
+  document.addEventListener('click', () => { if (!symEl('symMorePop').hidden) symMorePop(false); });
   document.addEventListener('click', () => { if (!symEl('symVoicePop').hidden) symVoicePop(false); });
   symEl('symLvVoice').addEventListener('change', (ev) => symVoiceSet('voice', ev.target.checked));
   symEl('symLvReal').addEventListener('change', (ev) => symVoiceSet('real', ev.target.checked));

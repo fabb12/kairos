@@ -97,7 +97,7 @@ function symRepStats() {
     ideas: cnt('idea'), riprese: cnt('ripresa'), cambi: cnt('cambio'), tagli: cnt('taglio'),
     moved, hidden, coal: symCoalitions(), phen: sym.phen.length, human: sym.log.filter(l => l.kind === 'human').length,
     comments: exp.reduce((n, l) => n + (l.bcDone || []).length, 0), words: exp.reduce((n, l) => n + String(l.text || '').split(/\s+/).filter(Boolean).length, 0),
-    mins: sym.t0 ? Math.max(1, Math.round(((sym.t1 || Date.now()) - sym.t0) / 60000)) : null
+    mins: sym.t0 ? Math.max(1, Math.round(((sym.t1 || Date.now()) - sym.t0 - sym.gap) / 60000)) : null
   };
 }
 const symRepSaid = (l) => l.cut && (l.say || l.sents)?.length ? (l.say || l.sents).map(s => s.text).join(' ') + '…' : String(l.text || '');
@@ -1011,7 +1011,7 @@ async function symArchSave(extra = {}) {
     j: symRep.j || null, report: sym.report || '', summary: sym.summary || '', pdf: symRep.blob, partial: !!symRep.partial,
     thoughts: symThoughts().map(t => ({ who: symById(t.id)?.first || '?', color: symById(t.id)?.color, text: t.text, when: symThoughtWhen(t) })),
     // un riassunto intermedio già visto non vale per il rapporto finale: quello torna «nuovo» finché non lo vedi
-    seen: symRep.partial || (() => { const o = symArch.list.find(a => a.id === sym.t0); return !!o?.seen && !(o.partial && !symRep.partial); })(),
+    seen: symRep.partial || (() => { const o = symArch.list.find(a => a.id === sym.t0); return !!o?.seen && o.turn === sym.turn && !(o.partial && !symRep.partial); })(),
     uri: (() => { const o = symArch.list.find(a => a.id === sym.t0); return o && o.name === symRep.name ? o.uri || '' : ''; })(),
     gh: symArch.list.find(a => a.id === sym.t0)?.gh || '', ...extra
   };
