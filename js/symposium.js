@@ -1713,11 +1713,13 @@ function symStop(why = 'utente') {
   const r = sym.waitResume; sym.waitResume = null; r?.();
   sym.speakingId = -1;
   try { sym.wake?.release(); } catch {} sym.wake = null;
-  symBgOff();
+  // se si prepara il resoconto, l'app resta sveglia finché non è fatto e salvato (symStopReport)
+  const report = (why === 'utente' || why === 'chiuso') && symAutoRecap() && sym.turn >= 2;
+  if (!report) symBgOff();
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
   symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «▶ Continua» per riprenderlo, «📋 Resoconto» o «⬇️ Scarica PDF» per il riassunto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
-  if ((why === 'utente' || why === 'chiuso') && symAutoRecap()) symStopReport(sym.gen, why === 'utente');
+  if (report) symStopReport(sym.gen, why === 'utente');
 }
 // resoconto e rapporto alla fine: sempre, da soli (con il salvataggio su GitHub), a meno che non lo spegni nell'impostazione
 const symAutoRecap = () => sym.setup.autoRecap !== false;
@@ -1729,6 +1731,7 @@ async function symStopReport(g, recap) {
     const rep = sym.turn >= 3 && !sym.report ? symObserve(g, true) : null;
     if (sym.turn >= 3) await symRepAuto(g, rep); else await symRepMake(g, rep);
     try { await symArch.saving; } catch {}
+    await symSaved(g);
   } catch (err) { warn('simposio', 'rapporto dopo lo stop non riuscito', err?.message || String(err)); }
   if (g !== sym.gen) return;
   dbg('simposio', 'fermato: rapporto PDF', { pronto: !!symRep.blob, interventi: sym.turn });
@@ -1736,7 +1739,13 @@ async function symStopReport(g, recap) {
     ? `⏹ Simposio fermato dopo ${sym.turn} interventi: rapporto PDF pronto e salvato in «📚 Simposi salvati».`
     : `⏹ Simposio fermato dopo ${sym.turn} interventi: il PDF non è riuscito${symRep.err ? ` (${symRep.err})` : ''}, tocca «Scarica PDF» per riprovare.`);
   symButtons(); if (sym.open) symRenderObs();
-  if (recap && sym.turn >= 3 && sym.open && typeof symRecapEnd === 'function') symRecapEnd(g);
+  if (recap && sym.turn >= 3 && sym.open && typeof symRecapEnd === 'function') symRecapEnd(g); else symBgOff();
+}
+// nessuno sta guardando: si aspetta che il rapporto sia arrivato su GitHub prima di lasciare che il telefono si addormenti
+async function symSaved(g) {
+  if (!document.hidden || g !== sym.gen || !symRep.saved) return;
+  try { window.KairosBg?.update(`Simposio: ${sym.title || 'concluso'}`, '☁️ Salvo il resoconto su GitHub'); } catch {}
+  try { await symRep.saved; } catch {}
 }
 async function symFinish() {   // fine naturale: dopo le ultime battute
   const g = sym.gen;
@@ -1750,6 +1759,7 @@ async function symFinish() {   // fine naturale: dopo le ultime battute
     // il rapporto dell'osservatore e la sintesi per il PDF (js/symreport.js) si scrivono insieme
     const rep = symObserve(g, true);
     await (typeof symRepAuto === 'function' ? symRepAuto(g, rep) : rep);
+    await symSaved(g);
   }
   if (g !== sym.gen) return;   // intanto hai toccato «Continua»: il resoconto si farà alla nuova fine
   sym.ending = false;
