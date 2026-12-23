@@ -1214,8 +1214,10 @@ function symGhMd(j = symRep.j) {
   return L.join('\n');
 }
 // salva PDF e resoconto del simposio in corso di lettura (dopo la fine, o a mano dall'archivio)
-async function symGhSave(quiet = false) {
-  if (!symGhOn() || !symRep.blob || symGh.busy) return null;
+async function symGhSave(quiet = false, tries = 0) {
+  if (!symGhOn() || !symRep.blob) return null;
+  const g = sym.gen, again = (ms) => { if (quiet && tries < 3) setTimeout(() => { if (g === sym.gen) symGhSave(true, tries + 1); }, ms); };
+  if (symGh.busy) { again(8000); return null; }
   symGh.busy = true; symGh.err = '';
   const base = symGhBase(), id = sym.t0;
   try {
@@ -1229,7 +1231,8 @@ async function symGhSave(quiet = false) {
   } catch (e) {
     symGh.err = e?.message || String(e);
     warn('simposio', 'salvataggio su GitHub non riuscito', symGh.err);
-    toast(`☁️ Non sono riuscito a salvare su GitHub: ${symGh.err}`);
+    // salvataggio automatico: si riprova da solo (rete del telefono, server occupato)
+    if (quiet && tries < 3) again(20000 * (tries + 1)); else toast(`☁️ Non sono riuscito a salvare su GitHub: ${symGh.err}`);
     return null;
   } finally { symGh.busy = false; if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender(); void id; }
 }
@@ -1315,7 +1318,7 @@ function symRepInit() {
   sel.value = known ? v : 'custom'; inp.value = known ? '' : v; inp.hidden = known;
   pdf.checked = sym.setup.pdf !== false;
   const auto = symEl('symRepAuto');
-  if (auto) { auto.checked = sym.setup.autoRecap === true; auto.addEventListener('change', () => { sym.setup.autoRecap = auto.checked; symSave(); }); }
+  if (auto) { auto.checked = sym.setup.autoRecap !== false; auto.addEventListener('change', () => { sym.setup.autoRecap = auto.checked; symSave(); }); }
   const hint = () => { const h = symEl('symRepHint'); if (!h) return; const m = symRepModel(); h.textContent = sel.value === 'auto' ? `Ora: ${m.label || 'il modello del simposio'}${m.why ? ` (${m.why})` : ''}.` : ''; };
   sel.addEventListener('change', () => { inp.hidden = sel.value !== 'custom'; sym.setup.repModel = sel.value === 'custom' ? inp.value.trim() || 'auto' : sel.value; symSave(); hint(); if (sel.value === 'custom') inp.focus(); });
   inp.addEventListener('change', () => { sym.setup.repModel = inp.value.trim() || 'auto'; symSave(); });

@@ -95,6 +95,63 @@ const SYM_QUIRKS = [
   'sei ostinato: torni sullo stesso punto finché qualcuno non ti risponde davvero',
   'hai un umorismo asciutto e un po\' cinico, che non tutti apprezzano'
 ];
+// con che umore ci si siede al tavolo: [volto (js/emotions.js), cosa ha dentro]. Ognuno ne riceve uno diverso, vicino al suo
+// temperamento: è l'espressione con cui comincia e quella a cui torna quando ascolta
+const SYM_MOODS = {
+  curioso: 'oggi sei di buon umore e hai voglia di ascoltare qualcosa che non sai già',
+  determinato: 'sei qui con un\'idea precisa e vuoi che oggi venga presa sul serio',
+  annoiato: 'hai dormito male e hai poca pazienza per i discorsi lunghi; ma se qualcosa ti punge ti svegli di colpo',
+  malizioso: 'sei in vena di stuzzicare gli altri, senza cattiveria',
+  preoccupato: 'hai un pensiero che ti gira in testa da stamattina e questo tema te lo ingigantisce',
+  compiaciuto: 'arrivi da un piccolo successo di lavoro e ti senti sicuro di te, forse un po\' troppo',
+  sospettoso: 'non ti fidi del tutto di come è stata posta la questione, e tieni gli occhi aperti',
+  entusiasta: 'il tema ti piace da matti e fai fatica a stare fermo sulla sedia',
+  imbarazzato: 'parlare davanti a un pubblico ti mette a disagio: all\'inizio esiti, poi ti sciogli',
+  serio: 'prendi la cosa molto sul serio e le battute, per ora, ti sembrano fuori posto',
+  infastidito: 'qualcosa, prima di entrare, ti ha innervosito e un po\' si sente',
+  sognante: 'hai la testa un po\' altrove, e i pensieri ti arrivano per associazioni',
+  nostalgico: 'il tema ti ha riportato a una cosa di tanti anni fa'
+};
+// gli umori più naturali per ogni temperamento, e le facce che fa mentre ascolta
+const SYM_TEMPER_MOODS = {
+  metodico: ['serio', 'sospettoso', 'preoccupato'], polemico: ['infastidito', 'determinato', 'malizioso'], visionario: ['sognante', 'entusiasta', 'curioso'],
+  ironico: ['malizioso', 'annoiato', 'compiaciuto'], mediatore: ['curioso', 'nostalgico', 'preoccupato'], dogmatico: ['determinato', 'compiaciuto', 'serio'],
+  scettico: ['sospettoso', 'annoiato', 'serio'], entusiasta: ['entusiasta', 'curioso', 'sognante'], ambizioso: ['compiaciuto', 'determinato', 'infastidito'],
+  timido: ['imbarazzato', 'preoccupato', 'nostalgico'], conformista: ['preoccupato', 'imbarazzato', 'curioso']
+};
+const SYM_TEMPER_FACES = {
+  metodico: ['concentrato', 'serio', 'perplesso'], polemico: ['infastidito', 'scettico', 'determinato'], visionario: ['sognante', 'stupito', 'curioso'],
+  ironico: ['sarcastico', 'divertito', 'annoiato'], mediatore: ['empatico', 'speranzoso', 'preoccupato'], dogmatico: ['serio', 'infastidito', 'orgoglioso'],
+  scettico: ['scettico', 'perplesso', 'sospettoso'], entusiasta: ['entusiasta', 'sorpreso', 'felice'], ambizioso: ['orgoglioso', 'annoiato', 'determinato'],
+  timido: ['imbarazzato', 'curioso', 'preoccupato'], conformista: ['empatico', 'perplesso', 'imbarazzato']
+};
+// un pezzo di vita vera: non va raccontato per forza, ma spiega come reagisce
+const SYM_LIVES = [
+  'anni fa hai difeso in pubblico una cosa che poi si è rivelata sbagliata: non l\'hai dimenticato',
+  'in famiglia c\'è chi ti contraddice su tutto, e ti ha cambiato più dei libri',
+  'vieni da un posto piccolo e da gente semplice: chi parla difficile ti mette subito sul chi vive',
+  'una persona che ammiravi moltissimo ti ha deluso, e da allora ti fidi meno delle autorità',
+  'prima di questo mestiere hai fatto tutt\'altro, e a volte pensi ancora come allora',
+  'hai assistito a lungo un genitore anziano: quando si parla di fragilità non riesci a essere neutrale',
+  'i colleghi ti hanno sempre dato poco credito, e ogni tanto senti ancora il bisogno di dimostrare qualcosa',
+  'hai vissuto a lungo lontano da casa e hai visto fare le stesse cose in modo del tutto diverso',
+  'hai rinunciato a un\'occasione importante per coerenza, e non sai ancora se hai fatto bene',
+  'da poco hai perso una persona cara e certe cose, adesso, le pesi in un altro modo',
+  'hai un vecchio amico che la pensa all\'opposto di te, e gli vuoi bene lo stesso'
+];
+// come si parla: il ritmo e le parole, così due esperti non suonano mai uguali
+const SYM_SPEECH = [
+  'frasi corte, spesso senza verbo; vai al sodo', 'parti largo, fai giri lunghi e ti accorgi tardi di dove volevi arrivare', 'parli per immagini e somiglianze',
+  'ti interrompi da solo, ti correggi, ricominci la frase', 'tono basso e parole misurate: quando alzi la voce si nota', 'espressioni popolari e modi di dire, anche in mezzo ai concetti',
+  'fai molte domande, anche a te stesso', 'esageri per farti capire e poi ridimensioni', 'parli in prima persona: «io», «a me», «una volta mi è capitato»', 'preciso fino alla pignoleria sulle parole degli altri',
+  'parti a razzo, metti insieme due pensieri nella stessa frase'
+];
+// i modi di prendere la parola la prima volta: ognuno il suo
+const SYM_OPENS = [
+  'comincia da un episodio concreto che hai visto con i tuoi occhi', 'comincia dicendo chiaro e tondo da che parte stai, in una frase secca', 'comincia da un dubbio sincero che questo tema ti mette addosso',
+  'comincia prendendotela con una parola della tesi che secondo te è sbagliata o ambigua', 'comincia con una battuta', 'comincia con una domanda al tavolo che ti sta a cuore', 'comincia da un dato o da un caso che ti ha colpito',
+  'comincia ammettendo che fino a poco fa la pensavi diversamente', 'comincia da come questa cosa tocca la vita di tutti i giorni', 'comincia un po\' in sordina, cercando le parole, e scaldati strada facendo'
+];
 // le «mosse» di un intervento: ogni volta una diversa, così la discussione non segue mai lo stesso schema
 const SYM_MOVES = {
   libero: () => '',
@@ -135,7 +192,8 @@ const SYM_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aa
 const SYM_NAMES_F = ['Elena', 'Giulia', 'Chiara', 'Marta', 'Sara', 'Laura', 'Irene', 'Paola', 'Silvia', 'Anna', 'Valeria', 'Federica', 'Lucia', 'Bianca', 'Ilaria', 'Nora'];
 const SYM_NAMES_M = ['Marco', 'Luca', 'Paolo', 'Andrea', 'Giorgio', 'Stefano', 'Matteo', 'Davide', 'Riccardo', 'Alberto', 'Franco', 'Tommaso', 'Pietro', 'Enrico', 'Bruno', 'Ettore'];
 const SYM_SURN = ['Ferri', 'Rinaldi', 'Conti', 'Galli', 'Moretti', 'Bassi', 'Fontana', 'Marino', 'Greco', 'Colombo', 'Barbieri', 'Testa', 'Sala', 'Leone', 'Serra', 'Villa', 'Lombardi', 'Caruso', 'Gatti', 'Pellegrini'];
-const SYM_EMOS = ['sereno', 'felice', 'entusiasta', 'pensieroso', 'scettico', 'arrabbiato', 'triste', 'sorpreso', 'ironico'];
+const SYM_EMOS = ['sereno', 'felice', 'entusiasta', 'pensieroso', 'scettico', 'arrabbiato', 'triste', 'sorpreso', 'ironico',
+  'curioso', 'divertito', 'infastidito', 'preoccupato', 'imbarazzato', 'commosso', 'deluso', 'determinato'];
 // tipi di fenomeno emergente che l'osservatore può segnalare: [etichetta, icona]
 const SYM_PHEN = {
   consenso: ['Convergenza', '🤝'], polarizzazione: ['Polarizzazione', '↔️'], coalizione: ['Coalizione', '🧩'], leadership: ['Leader spontaneo', '👑'],
@@ -592,7 +650,7 @@ function symButtons() {
   symEl('symSkip').hidden = !sym.on; symEl('symVoiceBtn').hidden = !sym.on && !sym.ending; if (!sym.on && !sym.ending) symVoicePop(false);
   // a simposio finito «Continua», in corso «Allunga» (senza limite non serve, a meno che non si stia già chiudendo)
   const more = symEl('symMore');
-  more.hidden = !live || !sym.turn || sym.ending || (sym.on && sym.max >= 999 && !sym.closing);
+  more.hidden = !live || !sym.turn || (sym.on && sym.max >= 999 && !sym.closing);
   more.innerHTML = sym.on && !sym.closing ? '➕ <span>Allunga</span>' : '▶ <span class="keep">Continua</span>'; more.setAttribute('aria-label', sym.on && !sym.closing ? 'Aggiungi interventi' : 'Continua la discussione');
   if (more.hidden) symMorePop(false);
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
@@ -739,6 +797,7 @@ async function symStart() {
   });
   symCast(sym.experts);
   symBonds(sym.experts);
+  symSouls(sym.experts);
   Object.assign(sym, { heat: symTone()[1], moves: [], finals: symFinalsCount(sym.experts.length), on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanAsks: [], humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
     topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0,
@@ -753,7 +812,8 @@ async function symStart() {
   dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper}${e.rival.length ? ', ruggine con ' + e.rival.map(i => symById(i).first).join('/') : ''})`), tema: sym.topic, obiettivo: st.goal, toni: st.tone, voci: st.engine, realistica: st.real });
   await symFrame(g);
   if (g !== sym.gen || !sym.on) return;
-  sym.queue = symShuffle(sym.experts.map(e => e.id)).map(id => ({ id, phase: 'apertura' }));
+  const opens = symShuffle(SYM_OPENS);
+  sym.queue = symShuffle(sym.experts.map(e => e.id)).map((id, i) => ({ id, phase: 'apertura', open: opens[i % opens.length] }));
   symRun(g);
 }
 // i toni scelti (il dibattito a fazioni parte almeno vivace)
@@ -777,6 +837,30 @@ function symBonds(ex) {
     if (nRiv > ex.filter(e => e.rival.length).length / 2 && !a.rival.length && !b.rival.length) { a.rival.push(b.id); b.rival.push(a.id); used.add(k); }
     else if (nAl > ex.filter(e => e.ally.length).length / 2 && !a.ally.length && !b.ally.length && !a.rival.includes(b.id)) { a.ally.push(b.id); b.ally.push(a.id); used.add(k); }
   });
+}
+// la persona dietro l'esperto: umore di oggi (e quindi il volto di partenza), un pezzo di vita, un modo di parlare; tutti diversi
+function symSouls(ex) {
+  const lives = symShuffle(SYM_LIVES), speech = symShuffle(SYM_SPEECH), used = new Set();
+  const free = (list) => symShuffle(list).find(m => !used.has(m));
+  symShuffle(ex).forEach(e => { e.mood = free(SYM_TEMPER_MOODS[e.temper] || []) || free(Object.keys(SYM_MOODS)) || 'curioso'; used.add(e.mood); });
+  ex.forEach((e, i) => {
+    e.look = e.mood; e.lookAt = 0; e.saidAt = 0;
+    e.speech = speech[i % speech.length];
+    e.life = /bambin/.test(e.role) ? '' : lives[i % lives.length];   // una bambina di nove anni non ha un passato da raccontare
+  });
+}
+// come sta adesso, per quello che gli è successo davvero al tavolo: chi lo ha attaccato, difeso o interrotto, da quanto tace
+function symAnimo(e) {
+  const said = sym.script.filter(l => l.kind === 'exp'), mine = said.map(l => l.id).lastIndexOf(e.id), after = said.slice(mine + 1).slice(-8);
+  if (!said.length) return '';
+  const names = (key) => [...new Set(after.filter(l => symList(l.meta?.[key]).some(x => x.id === e.id)).map(l => symById(l.id)?.first))].filter(Boolean);
+  const against = names('in_disaccordo_con'), pro = names('daccordo_con').filter(n => !against.includes(n)), t = [];
+  if (mine >= 0 && said[mine].cut) t.push(`${symById(said[mine].cutBy)?.first || 'qualcuno'} non ti ha lasciato finire`);
+  if (against.length) t.push(`${against.join(' e ')} ${against.length > 1 ? 'ti hanno' : 'ti ha'} appena dato torto`);
+  if (pro.length) t.push(`${pro.join(' e ')} ${pro.length > 1 ? 'ti hanno' : 'ti ha'} dato ragione, e fa piacere`);
+  if (mine >= 0 && after.length >= 6) t.push('è un pezzo che ascolti in silenzio e ti sei tenuto dentro più di una cosa');
+  if (e.pub.length > 1 && Math.abs(e.pub[e.pub.length - 1].v - e.pub[0].v) >= 1) t.push('non la pensi più come all\'inizio, e un po\' ti costa ammetterlo');
+  return t.length ? `COME STAI ADESSO: ${t.join('; ')}. Reagisci come farebbe una persona con il tuo carattere; non spiegare il tuo stato d'animo, fallo sentire.` : '';
 }
 // il moderatore: dal tema (o dal nulla) a una tesi precisa, su cui misurare le posizioni
 async function symFrame(g) {
@@ -853,7 +937,7 @@ const symNum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? cla
 function symPhaseText(spec) {
   const max = sym.max >= 999 ? 0 : sym.max;
   const v = symById(spec.victim);
-  if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.';
+  if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.' + (spec.open ? ` IL TUO MODO DI PRENDERE LA PAROLA: ${spec.open}. Il primo tag [emo] rispecchi il tuo umore di oggi.` : '');
   if (spec.phase === 'chiusura') {
     const goal = !spec.first ? '' : sym.setup.goal === 'consenso' ? ' Se vi siete trovati d\'accordo su qualcosa dillo, con parole tue; se no, dillo lo stesso. Per questo puoi arrivare a 45 parole.'
       : sym.setup.goal === 'problema' ? ' Di\' anche quale soluzione proveresti per prima, detta come a voce. Per questo puoi arrivare a 45 parole.' : '';
@@ -887,6 +971,9 @@ function symPrompt(e) {
     `LA TUA DISCIPLINA: ragiona davvero da ${e.role}: usa concetti, metodi, autori, esperimenti, dati ed esempi tipici del tuo campo (veri, mai inventati); la tua lente: ${e.lens}.\n` +
     `IL TUO TEMPERAMENTO: ${e.temperText}.\n` +
     (e.quirk ? `UNA TUA ABITUDINE: ${e.quirk}.\n` : '') +
+    (e.mood ? `IL TUO UMORE OGGI: ${SYM_MOODS[e.mood]}. Può cambiare, a seconda di come ti trattano e di cosa senti.\n` : '') +
+    (e.life ? `UN PEZZO DELLA TUA VITA: ${e.life}. Gli altri non lo sanno: ti influenza, ma parlane al massimo una volta e solo se viene naturale.\n` : '') +
+    (e.speech ? `COME PARLI TU: ${e.speech}. Si deve capire che sei tu anche senza leggere il nome.\n` : '') +
     `GLI ALTRI AL TAVOLO: ${others}.\n` +
     (e.rival || []).map(id => symById(id)).filter(Boolean).map(r => `CON ${r.name.toUpperCase()} C'È UNA VECCHIA RUGGINE: vi siete già scontrati in passato (a convegni, sui giornali) e non vi risparmiate frecciatine; ti costa dar${r.g === 'f' ? 'le' : 'gli'} ragione, anche se a volte devi.\n`).join('') +
     (e.ally || []).map(id => symById(id)).filter(Boolean).map(a => `CON ${a.name.toUpperCase()} C'È STIMA RECIPROCA (vi conoscete da anni), ma non per questo vi date sempre ragione: tra amici ci si dice anche le cose in faccia.\n`).join('') +
@@ -926,6 +1013,7 @@ function symAsk(spec) {
   s += tr ? `\nGLI ULTIMI INTERVENTI:\n${tr}\n` : '\nNessuno ha ancora parlato: apri tu.\n';
   s += `\nORA TOCCA A TE (intervento ${sym.decided + 1}, ${max} in tutto). ${symPhaseText(spec)}`;
   if (spec.phase !== 'apertura') s += `\n${symClimaText(spec)}`;
+  { const a = symAnimo(symById(spec.id)); if (a) s += `\n${a}`; }
   // come hanno cominciato gli ultimi: chi parla adesso deve attaccare in un altro modo
   const opens = sym.script.filter(l => l.kind === 'exp' && l.text).slice(-5).map(l => l.text.split(/\s+/).slice(0, 4).join(' '));
   if (opens.length >= 2) s += `\nGLI ULTIMI HANNO COMINCIATO COSÌ: ${opens.map(o => `«${o}…»`).join(', ')}. Tu comincia in un altro modo, con parole e struttura diverse.`;
@@ -1631,8 +1719,8 @@ function symStop(why = 'utente') {
   symNow(null); symRenderTable(); symButtons();
   if ((why === 'utente' || why === 'chiuso') && symAutoRecap()) symStopReport(sym.gen, why === 'utente');
 }
-// resoconto e rapporto alla fine: da soli solo se l'hai scelto (predefinito: solo su richiesta)
-const symAutoRecap = () => sym.setup.autoRecap === true;
+// resoconto e rapporto alla fine: sempre, da soli (con il salvataggio su GitHub), a meno che non lo spegni nell'impostazione
+const symAutoRecap = () => sym.setup.autoRecap !== false;
 // fermato a metà (o chiuso): come alla fine naturale si prepara il rapporto PDF, che si salva da solo nei «📚 Simposi salvati»
 async function symStopReport(g, recap) {
   if (sym.turn < 2 || typeof symRepMake !== 'function') return;
@@ -1663,13 +1751,14 @@ async function symFinish() {   // fine naturale: dopo le ultime battute
     const rep = symObserve(g, true);
     await (typeof symRepAuto === 'function' ? symRepAuto(g, rep) : rep);
   }
+  if (g !== sym.gen) return;   // intanto hai toccato «Continua»: il resoconto si farà alla nuova fine
   sym.ending = false;
   try { sym.wake?.release(); } catch {} sym.wake = null;
-  symStatus(auto ? `✅ Simposio concluso: ${sym.turn} interventi. Resoconto e rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}.`
+  symStatus(auto ? `✅ Simposio concluso: ${sym.turn} interventi. Resoconto e rapporto nell'Osservatorio${typeof symRep !== 'undefined' && symRep.blob ? ' e in PDF' : ''}. «▶ Continua» per altre battute.`
     : `✅ Simposio concluso: ${sym.turn} interventi. «▶ Continua» per altre battute, «📋 Resoconto» o «⬇️ Scarica PDF» per il riassunto.`);
   symButtons(); symRenderObs();
   // il resoconto (js/symreport.js): subito, letto a voce; se l'app è in secondo piano, una notifica e il resoconto al ritorno.
-  // Con il resoconto su richiesta (predefinito) solo l'avviso che è finito
+  // Con il resoconto su richiesta solo l'avviso che è finito
   if (g === sym.gen) {
     if (auto && sym.turn >= 3 && typeof symRecapEnd === 'function') symRecapEnd(g);
     else { if (!auto && document.hidden && typeof symNotify === 'function') symNotify('✅ Simposio concluso', `«${sym.title || 'Simposio'}» · ${sym.turn} interventi. Tocca «📋 Resoconto» se vuoi il riassunto.`, true); symBgOff(); }
@@ -1682,7 +1771,7 @@ async function symFinish() {   // fine naturale: dopo le ultime battute
    finché non se ne chiede uno aggiornato. */
 function symExtend(n) {
   symMorePop(false);
-  if (sym.ending || !sym.turn || !sym.experts.length) return;
+  if (!sym.turn || !sym.experts.length) return;
   const from = sym.on && !sym.closing && sym.max < 999 ? sym.max : sym.turn;
   sym.max = n >= 999 ? 999 : from + n;
   // con poche battute in più ne bastano poche anche per chiudere
@@ -1709,7 +1798,7 @@ function symExtend(n) {
   sym.decided = sym.turn;
   sym.experts.forEach(e => { e.lastTurn = Math.min(e.lastTurn, sym.decided); });
   sym.gap += Math.max(0, Date.now() - (sym.t1 || Date.now()));   // il tempo da fermo non conta nella durata
-  Object.assign(sym, { on: true, paused: false, closing: false, t1: 0, queue: [], report: '', speakingId: -1, err: '', fails: 0, resumedAt: sym.decided });
+  Object.assign(sym, { on: true, paused: false, ending: false, closing: false, t1: 0, queue: [], report: '', speakingId: -1, err: '', fails: 0, resumedAt: sym.decided });
   Object.assign(symRep, { retried: 0, dl: '', err: '' }); symRecap.pending = false; symRecapHide();
   const mod = { kind: 'mod', text: `La discussione riprende: ${say}.`, uid: ++sym.uid };
   sym.log.push(mod); sym.script.push(mod);
@@ -1784,7 +1873,22 @@ function symHuman(text) {
    eyePath, browPath, la bocca a due curve), stesso bagliore al neon, stesse espressioni (js/emotions.js: target), nel colore
    dell'esperto. Un unico ciclo di animazione li tiene vivi tutti: battito di ciglia irregolare, respiro, sguardo che va
    verso chi sta parlando (o vaga), bocca che si apre mentre parla, espressione che cambia con l'emozione della frase. */
-const SYM_EMO_K = { sereno: 'neutro', felice: 'felice', entusiasta: 'entusiasta', pensieroso: 'pensieroso', scettico: 'scettico', arrabbiato: 'arrabbiato', triste: 'triste', sorpreso: 'sorpreso', ironico: 'sarcastico' };
+const SYM_EMO_K = { sereno: 'neutro', felice: 'felice', entusiasta: 'entusiasta', pensieroso: 'pensieroso', scettico: 'scettico', arrabbiato: 'arrabbiato', triste: 'triste', sorpreso: 'sorpreso', ironico: 'sarcastico',
+  curioso: 'curioso', divertito: 'divertito', infastidito: 'infastidito', preoccupato: 'preoccupato', imbarazzato: 'imbarazzato', commosso: 'commosso', deluso: 'deluso', determinato: 'determinato' };
+// la faccia di chi non sta parlando: di base il suo umore; ogni tanto una reazione, secondo il carattere e il rapporto con chi parla
+function symLook(e, now) {
+  if (now < e.saidAt) return SYM_EMO_K[e.emo] || e.mood || 'neutro';   // l'emozione dell'ultima frase resta un attimo sul volto
+  if (now >= (e.lookAt || 0)) {
+    const first = !e.lookAt, s = sym.speakingId >= 0 && sym.speakingId !== e.id ? symById(sym.speakingId) : null;
+    e.lookAt = now + 3000 + Math.random() * 6000;
+    e.look = e.mood || 'neutro';
+    if (s && !first && Math.random() < .55) {
+      const r = (sym.rel[e.id < s.id ? `${e.id}-${s.id}` : `${s.id}-${e.id}`] || 0) - ((e.rival || []).includes(s.id) ? 1 : 0) + ((e.ally || []).includes(s.id) ? 1 : 0);
+      e.look = symRand(r <= -1 && Math.random() < .6 ? ['infastidito', 'scettico', 'annoiato', 'sarcastico'] : r >= 1 && Math.random() < .6 ? ['felice', 'compiaciuto', 'empatico'] : SYM_TEMPER_FACES[e.temper] || ['curioso']);
+    }
+  }
+  return e.look || 'neutro';
+}
 const SYM_FK = ['eLw', 'eLh', 'eRw', 'eRh', 'lift', 'ltL', 'ltR', 'laL', 'laR', 'lb', 'shine', 'bo', 'byL', 'byR', 'bal', 'bar', 'barc', 'mW', 'mC', 'mO', 'wv', 'mAs', 'gx', 'gy', 'tilt', 'bob'];
 // k distingue le due copie (tavolo «s», riquadro della riunione «t»): le maschere delle palpebre hanno id diversi
 function symFaceSvg(e, k = 's') {
@@ -1819,7 +1923,8 @@ function symFaceTick(svg, now, dt, speaker) {
     for (const k of ['eL', 'eR', 'sL', 'sR', 'sL2', 'sR2', 'lTL', 'lTR', 'lBL', 'lBR', 'bL', 'bR', 'mo', 'fg']) f.E[k] = svg.querySelector('.' + k);
   }
   const spot = svg.closest('.sym-pt, .sym-seat'), voicing = !!spot?.classList.contains('voicing'), thinking = !!spot?.classList.contains('thinking');
-  const emoK = thinking && !voicing ? 'pensieroso' : SYM_EMO_K[e.emo] || 'sereno';
+  if (voicing || sym.speakingId === e.id) e.saidAt = now + 2500;
+  const emoK = voicing || sym.speakingId === e.id ? SYM_EMO_K[e.emo] || 'neutro' : thinking ? 'pensieroso' : symLook(e, now);
   if (f.emoK !== emoK) { f.emoK = emoK; f.T = target(emoK, .9); }
   if (!f.cur) { f.cur = {}; SYM_FK.forEach(k => f.cur[k] = f.T[k]); }
   const s60 = dt / 16.7, K = (k) => 1 - Math.pow(1 - k, s60), c = f.cur;
