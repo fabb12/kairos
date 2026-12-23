@@ -140,7 +140,7 @@
     <p class="sp-sub" id="startPickSub"></p>
     <div class="sp-grid" id="startGrid">
       <button type="button" data-start="voce"><span class="sp-ic">🎙️</span><b>Parla con Kairos</b><small>A voce ti ascolta e ti risponde; doppio tocco sullo schermo per scrivere in chat.</small></button>
-      <button type="button" data-start="simposio"><span class="sp-ic">🏛️</span><b>Simposio di esperti</b><small>Più esperti discutono un tema che scegli tu; alla fine resoconto e PDF.</small></button>
+      <button type="button" data-start="simposio"><span class="sp-ic">🏛️</span><b>Simposio di esperti</b><small>Più esperti discutono un tema, o creano insieme qualcosa di nuovo; alla fine il risultato e il PDF.</small></button>
     </div>
     <div class="sp-foot">
       <button type="button" class="sp-arch" id="startArch" hidden>📚 Simposi salvati</button>
@@ -260,7 +260,7 @@
         <h3>Simposio di esperti (su questo dispositivo)</h3>
         <p class="hint">Una riunione da 2 a 10 esperti, <b>senza altri dispositivi</b>: scegli tu le discipline (psicologa, antropologo, filosofo…
           o una qualunque scritta a mano), il tema e l'obiettivo. Discutono a voce attorno a un tavolo, ognuno con il suo volto, la sua voce e il suo temperamento;
-          nell'<b>Osservatorio</b> vedi consenso, polarizzazione, alleanze, cambi d'idea e i comportamenti emergenti. Puoi anche dire "avvia un simposio".</p>
+          nell'<b>Osservatorio</b> vedi consenso, polarizzazione, alleanze, cambi d'idea e i comportamenti emergenti. Con <b>«Creare insieme»</b> invece inventano: dai una richiesta qualunque e ti consegnano il risultato, nato dalle idee di tutti. Puoi anche dire "avvia un simposio" o "fai inventare agli esperti un modo nuovo di…" (e la fine della frase la metti tu).</p>
         <button type="button" class="ghost" id="btnSymposium">🏛️ Apri il simposio di esperti</button>
         <button type="button" class="ghost" id="btnSymArchive" title="Resoconti e PDF dei simposi passati">📚 Simposi salvati</button>
         <p class="hint">Ogni simposio concluso si salva da solo qui, con il resoconto e il rapporto PDF. Durante il simposio «📋 Riassunto» e «⬇️ PDF finora»
@@ -649,8 +649,15 @@
     </div>
   </header>
 
+  <!-- «Creare insieme»: i passi del lavoro (js/symlab.js) -->
+  <div class="sym-labbar" id="symLabBar" role="group" aria-label="Passi del lavoro" hidden></div>
+
   <section class="sym-setup" id="symSetup">
    <div class="sym-setin">
+    <div class="sym-mode" id="symMode" role="radiogroup" aria-label="Che cosa devono fare gli esperti">
+      <button type="button" role="radio" data-mode="discuti" aria-checked="true"><b>💬 Discutere</b><small>Un dibattito a voce su un tema, con l'Osservatorio e il resoconto</small></button>
+      <button type="button" role="radio" data-mode="crea" aria-checked="false"><b>🛠️ Creare insieme</b><small>Chiedi qualunque cosa: inventano idee nuove, le fanno evolvere e ti consegnano il risultato</small></button>
+    </div>
    <div class="sym-col sym-col-a">
     <h3>Chi siede al tavolo? <small id="symCount">0/10</small></h3>
     <div class="sym-roles" id="symRoles"></div>
@@ -678,7 +685,25 @@
     <label class="sym-field"><span id="symTopicLbl">Tema o domanda</span>
       <span class="sym-dictwrap"><textarea id="symTopic" rows="3" maxlength="2000" placeholder="Es. Perché crediamo alle teorie del complotto? (vuoto = lo sceglie il moderatore)"></textarea><button type="button" class="sym-dict" id="symTopicMic" title="Detta il tema a voce" aria-label="Detta il tema o la domanda a voce" aria-pressed="false">🎙️</button></span>
     </label>
-    <div class="sym-grid">
+    <div class="only-lab">
+      <div class="sym-roles sym-labex" id="symLabEx" role="group" aria-label="Inizi di frase: toccane uno e completa la richiesta"></div>
+      <label class="sym-field">Impegno
+        <select id="symDepth">
+          <option value="rapida">Rapido: una generazione di idee, pochi minuti</option>
+          <option value="normale">Normale: 2 o 3 generazioni, poi lo provano e lo correggono</option>
+          <option value="profonda">Profondo: 3 o 4 generazioni, più prove e correzioni</option>
+        </select>
+      </label>
+      <p class="hint" id="symLabHint"></p>
+      <details class="sym-how"><summary>Come nascono le idee nuove</summary>
+        <p class="hint"><b>1. Il caso.</b> Kairos dà a ognuno, a sorte, un presupposto da rompere e tre meccanismi veri di campi lontani dal suo. Le prime idee che vengono in mente (a loro e a un'IA da sola) sono vietate.</p>
+        <p class="hint"><b>2. L'evoluzione.</b> Le idee stanno su un tavolo, senza nomi: ognuno sceglie quelle degli altri da cui farne nascere una che non stava in nessuna. Un critico toglie ciò che esiste già, e la domanda stessa cambia strada facendo. Nel «Percorso» vedi l'albero crescere e puoi mettere un ❤️ alle idee che vuoi tenere in gara.</p>
+        <p class="hint"><b>3. Il lavoro.</b> Votano, cercano sul web se l'idea esiste già, la costruiscono a più mani, la provano e la correggono. Se chiedi una discussione prima conversano davvero.</p>
+        <p class="hint"><b>4. Il confronto.</b> Un giudice mette il risultato, alla cieca, accanto a quello che un'IA avrebbe fatto da sola, e ti dico com'è andata. Il risultato è un testo: si scarica in PDF, Word, pagina web o Markdown.</p>
+      </details>
+      <label class="check"><input type="checkbox" id="symLabVoice"> Alla fine raccontami a voce che cosa hanno fatto</label>
+    </div>
+    <div class="sym-grid only-talk">
       <label class="sym-field">Obiettivo
         <select id="symGoal">
           <option value="libera">Discussione libera</option>
@@ -721,13 +746,13 @@
         </select>
       </label>
     </div>
-    <label class="check"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
-    <label class="check"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
-    <label class="check"><input type="checkbox" id="symRepAuto"> Alla fine prepara sempre il resoconto e il rapporto PDF (se spento, solo quando tocchi «📋 Resoconto» o «⬇️ Scarica PDF»)</label>
-    <label class="check"><input type="checkbox" id="symRepPdf"> Con il resoconto automatico scarica anche il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
+    <label class="check only-talk"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
+    <label class="check only-talk"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
+    <label class="check only-talk"><input type="checkbox" id="symRepAuto"> Alla fine prepara sempre il resoconto e il rapporto PDF (se spento, solo quando tocchi «📋 Resoconto» o «⬇️ Scarica PDF»)</label>
+    <label class="check only-talk"><input type="checkbox" id="symRepPdf"> Con il resoconto automatico scarica anche il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
     <label class="check"><input type="checkbox" id="symRepGh"> ☁️ Salva anche su GitHub, per vederlo da altri dispositivi</label>
     <p class="hint" id="symRepGhHint"></p>
-    <label class="sym-field">Modello per il rapporto PDF
+    <label class="sym-field"><span id="symRepModelLbl">Modello per il rapporto PDF</span>
       <select id="symRepModel">
         <option value="auto">Automatico: Sonnet, oppure Opus se la discussione è complessa (consigliato)</option>
         <option value="same">Lo stesso del simposio</option>
@@ -735,18 +760,18 @@
       </select>
       <input type="text" id="symRepCustom" placeholder="es. claude-opus-5-5, gpt-4.1, gemini-2.5-pro" maxlength="80" autocomplete="off" hidden>
     </label>
-    <p class="hint"><span id="symRepHint"></span> In automatico il rapporto lo scrive Sonnet; Opus solo per le discussioni complesse (molti interventi o esperti, un documento, un problema o un dibattito a fazioni). Con altri fornitori, il loro modello più capace. Il rapporto è una sola richiesta in più; se il modello scelto non risponde si usa quello del simposio. Puoi scaricarlo quando vuoi con «⬇️ Scarica PDF».</p>
-    <label class="sym-field">Voci
+    <p class="hint only-talk"><span id="symRepHint"></span> In automatico il rapporto lo scrive Sonnet; Opus solo per le discussioni complesse (molti interventi o esperti, un documento, un problema o un dibattito a fazioni). Con altri fornitori, il loro modello più capace. Il rapporto è una sola richiesta in più; se il modello scelto non risponde si usa quello del simposio. Puoi scaricarlo quando vuoi con «⬇️ Scarica PDF».</p>
+    <label class="sym-field only-talk">Voci
       <select id="symEngine"></select>
     </label>
-    <p class="hint" id="symEngineHint"></p>
-    <details class="sym-voices">
+    <p class="hint only-talk" id="symEngineHint"></p>
+    <details class="sym-voices only-talk">
       <summary>🔊 Voci del dispositivo · <span id="symVoiceSum"></span></summary>
       <p class="hint">Un nome maschile parla con una voce maschile e un nome femminile con una femminile. Il genere di ogni voce si indovina dal nome:
         se è sbagliato correggilo qui (▶ per ascoltarla). Se mancano voci di un genere, Kairos alza o abbassa il tono.</p>
       <ul class="sym-vlist" id="symVoiceList"></ul>
     </details>
-    <p class="hint">Ogni esperto riceve un nome, un colore e un temperamento (a caso o scelto da te). Il simposio usa il modello impostato in Impostazioni → Assistente:
+    <p class="hint only-talk">Ogni esperto riceve un nome, un colore e un temperamento (a caso o scelto da te). Il simposio usa il modello impostato in Impostazioni → Assistente:
       ogni intervento è una richiesta, più una ogni 6 interventi per l'osservatore.</p>
     <button type="button" class="sym-go" id="symGo">🏛️ Apri il simposio</button>
     <button type="button" class="sym-btn sym-archsetup" id="symArchSetup">📚 Simposi salvati</button>
@@ -826,6 +851,8 @@
 <script src="js/symposium.js"></script>
 <script src="js/symreport.js"></script>
 <script src="js/symlive.js"></script>
+<script src="js/symcards.js"></script>
+<script src="js/symlab.js"></script>
 <script src="js/props.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/main.js"></script>

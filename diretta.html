@@ -55,7 +55,7 @@ h1{font-size:24px;line-height:1.25;margin:10px 0 4px;font-weight:600}
 .msg .s{border-radius:4px;transition:background .2s,color .2s}
 .msg.live .s{color:var(--muted)}
 .msg.live .s.on{color:var(--ink);background:color-mix(in srgb,var(--c,#fff) 22%,transparent)}
-.msg.mod{border-left-color:var(--glow)}
+.msg.mod{border-left-color:var(--glow)}.msg.mod p{white-space:pre-line}
 .msg.human{border-left-color:#efefef;background:rgba(255,255,255,.07)}
 .tags{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px}
 .tags:empty{display:none}
@@ -70,7 +70,13 @@ h1{font-size:24px;line-height:1.25;margin:10px 0 4px;font-weight:600}
 .report h2{font-size:18px;margin:0 0 6px;font-weight:600}
 .report h5{font-size:15px;margin:12px 0 4px;color:var(--glow);font-weight:500}
 .report p,.report li{font-size:15px}
+.report blockquote{margin:6px 0;padding:2px 12px;border-left:3px solid var(--glow);font-size:15px}
+.report pre{overflow-x:auto;padding:8px 12px;border-radius:10px;background:rgba(0,0,0,.35);font-size:13px}
 .report:empty{display:none}
+.md h5{font-size:15px;margin:10px 0 3px;color:var(--glow);font-weight:500}
+.tw{overflow-x:auto;margin:8px 0}
+.tw table{border-collapse:collapse;font-size:14px}
+.tw :is(th,td){border:1px solid var(--line);padding:4px 9px;text-align:left;vertical-align:top}
 .jump{position:fixed;left:50%;bottom:calc(18px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:4;border:0;border-radius:999px;padding:9px 18px;
   font:inherit;font-size:14px;color:#07051a;background:var(--glow);box-shadow:0 6px 24px rgba(0,0,0,.4);cursor:pointer}
 .foot{margin-top:28px;color:var(--muted);font-size:12px;text-align:center}
@@ -113,19 +119,32 @@ const nearBottom = () => innerHeight + scrollY >= document.documentElement.scrol
 
 function md(text) {
   const inl = (t) => esc(t).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\*([^*]+)\*/g, '<i>$1</i>');
-  let html = '', ul = false;
+  let html = '', ul = false, tab = false, pre = null;
+  const close = () => { html += (ul ? '</ul>' : '') + (tab ? '</table></div>' : ''); ul = tab = false; };
   String(text || '').split('\n').forEach(line => {
     const l = line.trim();
+    if (/^```/.test(l)) { if (pre) { html += `<pre>${esc(pre.join('\n'))}</pre>`; pre = null; } else { close(); pre = []; } return; }   // blocco da riportare com'è
+    if (pre) { pre.push(line); return; }
+    if (/^\|.*\|$/.test(l)) {   // tabella
+      if (ul) { html += '</ul>'; ul = false; }
+      if (/^[|\s:-]+$/.test(l)) return;
+      const c = l.slice(1, -1).split('|').map(x => inl(x.trim()));
+      html += tab ? `<tr><td>${c.join('</td><td>')}</td></tr>` : `<div class="tw"><table><tr><th>${c.join('</th><th>')}</th></tr>`; tab = true; return;
+    }
+    if (tab) { html += '</table></div>'; tab = false; }
+    if (/^---$/.test(l)) return;
     if (/^[-*•]\s+/.test(l)) { if (!ul) { html += '<ul>'; ul = true; } html += `<li>${inl(l.replace(/^[-*•]\s+/, ''))}</li>`; return; }
     if (ul) { html += '</ul>'; ul = false; }
     if (!l) return;
-    const h = l.match(/^#{1,4}\s+(.*)/);
-    html += h ? `<h5>${inl(h[1])}</h5>` : `<p>${inl(l)}</p>`;
+    const h = l.match(/^#{1,4}\s+(.*)/), q = l.match(/^>\s?(.*)/);
+    html += h ? `<h5>${inl(h[1])}</h5>` : q ? `<blockquote>${inl(q[1])}</blockquote>` : `<p>${inl(l)}</p>`;
   });
-  return html + (ul ? '</ul>' : '');
+  if (pre) html += `<pre>${esc(pre.join('\n'))}</pre>`;
+  close();
+  return html;
 }
 function entryHtml(l) {
-  if (l.kind === 'mod') return `<b>🎙️ Moderatore</b><p>${esc(l.text)}</p>`;
+  if (l.kind === 'mod') return `<b>${l.who ? esc(l.who) : '🎙️ Moderatore'}</b><p>${esc(l.text)}</p>`;
   if (l.kind === 'human') return `<b>🙋 Dal pubblico</b><p>${esc(l.text)}</p>`;
   const e = exById(l.id) || { emoji: '🗣️', name: 'Esperto', role: '' };
   const on = V.cur.uid === l.uid ? V.cur.i : -1;
@@ -137,7 +156,7 @@ function entryHtml(l) {
     l.phase === 'tagliato' ? '<span class="tag">↩️ riprende</span>' : '',
     l.phase === 'chiusura' ? '<span class="tag">finale</span>' : '',
     ...(l.bc || []).map(b => `<span class="tag bc" style="--c:${esc(exById(b.id)?.color || '#888')}">💬 ${esc(exById(b.id)?.first || '')}: ${esc(b.text)}</span>`)].join('');
-  return `<b>${esc(e.emoji)} ${esc(e.name)} <small>${esc(e.role)}${e.prov ? ' · ' + esc(e.prov) : ''} · ${turnLbl(l.turn)}</small></b><p>${sents}</p><div class="tags">${tags}</div>`;
+  return `<b>${esc(e.emoji)} ${esc(e.name)} <small>${esc(e.role)}${e.prov ? ' · ' + esc(e.prov) : ''} · ${l.label ? esc(l.label) : turnLbl(l.turn)}</small></b>${l.md ? `${sents ? `<p><b>${sents}</b></p>` : ''}<div class="md">${md(l.md)}</div>` : `<p>${sents}</p>`}<div class="tags">${tags}</div>`;
 }
 function renderEntry(l) {
   const box = $('log'), stick = nearBottom();
@@ -167,7 +186,7 @@ function afterChange(stick) {
 }
 function renderMeta() {
   const m = V.meta || {};
-  $('title').textContent = m.title || (m.state === 'attesa' || !m.state ? 'Simposio di Kairos' : 'Il moderatore prepara la tesi…');
+  $('title').textContent = m.title || (m.state === 'attesa' || !m.state ? 'Simposio di Kairos' : m.lab ? 'Il coordinatore prepara l\'incarico…' : 'Il moderatore prepara la tesi…');
   document.title = (m.title ? m.title + ' · ' : '') + 'Simposio in diretta · Kairos';
   $('question').textContent = m.question && m.question !== m.title ? m.question : '';
   $('thesis').hidden = !m.thesis;
@@ -177,7 +196,7 @@ function renderMeta() {
   badge(V.ok ? st[0] : 'riconnessione…', V.ok ? st[1] : '');
   $('status').textContent = m.status || '';
   $('report').innerHTML = m.state === 'concluso' && (m.report || m.summary)
-    ? `<h2>📋 Resoconto dell'osservatore</h2>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}${m.report ? md(m.report) : ''}` : '';
+    ? `<h2>${m.lab ? '🎁 Il risultato' : '📋 Resoconto dell\'osservatore'}</h2>${m.summary ? `<p>${esc(m.summary)}</p>` : ''}${m.report ? md(m.report) : ''}` : '';
   $('typing').textContent = m.state === 'diretta' && m.speaking < 0 && V.entries.size ? '… qualcuno sta per parlare' : '';
   clock();
 }
@@ -185,7 +204,7 @@ function badge(text, cls) { const b = $('badge'); b.textContent = text; b.classN
 function clock() {
   const m = V.meta; if (!m?.t0) { $('clock').textContent = ''; return; }
   const end = m.state === 'concluso' && m.t1 ? m.t1 : Date.now(), s = Math.max(0, Math.round((end - m.t0) / 1000));
-  $('clock').textContent = `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${m.turn ? ` · ${m.turn}${m.max ? '/' + m.max : ''} interventi` : ''}`;
+  $('clock').textContent = `⏱ ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}${m.turn ? ` · ${m.turn}${m.max ? '/' + m.max : ''} ${m.lab ? 'contributi' : 'interventi'}` : ''}`;
 }
 function setCur(c) {
   const num = (x) => Number.isFinite(+x) ? +x : -1, old = V.cur; V.cur = { uid: num(c?.uid), i: num(c?.i) };

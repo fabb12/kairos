@@ -218,7 +218,8 @@ const sym = {
   experts: [], log: [], script: [], turn: 0, decided: 0, queue: [], topic: '', title: '', thesis: '', question: '', summary: '', clima: '',
   hist: [], phen: [], events: [], rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanSeq: 0,
   ctrl: new Set(), pend: new Set(), players: new Set(), speakingId: -1, wake: null, prevWant: false, showPriv: false, tab: 'live',
-  waitResume: null, err: '', uid: 0, lastCut: -9, cloudWarned: false
+  waitResume: null, err: '', uid: 0, lastCut: -9, cloudWarned: false,
+  lab: null   // «Creare insieme» (js/symlab.js): il lavoro in corso o appena finito; null = discussione
 };
 const symEl = (id) => document.getElementById(id);
 const symSave = () => store.set('kairos.sym', sym.setup);
@@ -336,6 +337,7 @@ function symRenderSetup() {
   symEl('symVoice').checked = !!st.voice; symEl('symSpeed').value = String([...symEl('symSpeed').options].map(x => +x.value).reduce((a, b) => Math.abs(b - (+st.speed || 1)) < Math.abs(a - (+st.speed || 1)) ? b : a, 1)); symEl('symReal').checked = !!st.real;
   symRenderEngines(); symRenderVoices();
   symEl('symGo').disabled = st.seats.length < 2;
+  if (typeof symLabSetup === 'function') symLabSetup();   // discutere o creare insieme
 }
 function symAddSeat(role, custom) {
   if (sym.setup.seats.length >= SYM_MAX_EXPERTS) { toast(`Al massimo ${SYM_MAX_EXPERTS} esperti al tavolo.`); return; }
@@ -594,6 +596,11 @@ function symCtxRender() {
   const words = t ? t.split(/\s+/).length : 0, cut = t.length > SYM_CTX_MAX;
   box.classList.toggle('on', !!t);
   symEl('symCtxSum').textContent = t ? `${sym.setup.ctxName || 'testo'} · ${words.toLocaleString('it-IT')} parole${cut ? ' (agli esperti va la prima parte, circa ' + Math.round(SYM_CTX_MAX / 6.5).toLocaleString('it-IT') + ' parole)' : ''}` : 'nessuno';
+  if (sym.setup.mode === 'crea') {
+    symEl('symTopicLbl').textContent = 'Che cosa devono creare?';
+    symEl('symTopic').placeholder = t ? 'Es. Trasformate il documento in un gioco per insegnarlo a scuola (vuoto = decidono loro che cosa ricavarne)' : 'Qualunque cosa: un concetto, un modo nuovo di fare qualcosa, un gioco, un racconto, una teoria… (vuoto = decidono loro)';
+    return;
+  }
   symEl('symTopicLbl').textContent = t ? 'Domanda sul documento' : 'Tema o domanda';
   symEl('symTopic').placeholder = t ? 'Es. Le conclusioni del testo reggono? Cosa manca? (vuoto = la sceglie il moderatore dal documento)' : 'Es. Perché crediamo alle teorie del complotto? (vuoto = lo sceglie il moderatore)';
 }
@@ -634,6 +641,7 @@ function symView(which) {
   symEl('symSetup').hidden = which !== 'setup';
   symEl('symLive').hidden = which !== 'live';
   symButtons();
+  if (typeof symLabUi === 'function') symLabUi();
   if (which === 'live') symFaceStart();
 }
 function symTab(which) {
@@ -644,19 +652,19 @@ function symTab(which) {
 }
 const symObsShown = () => !symEl('symLive').hidden && !symMeetView() && (symWide() || sym.tab === 'obs');
 function symButtons() {
-  const live = !symEl('symLive').hidden;
+  const live = !symEl('symLive').hidden, lab = sym.lab;   // lab: stanno creando, non discutendo
   symEl('symPause').hidden = !sym.on; symEl('symPause').innerHTML = sym.paused ? '▶ <span>Riprendi</span>' : '⏸ <span>Pausa</span>'; symEl('symPause').setAttribute('aria-label', sym.paused ? 'Riprendi' : 'Pausa');
   symEl('symEnd').hidden = !sym.on || sym.closing; symEl('symStop').hidden = !sym.on;
-  symEl('symSkip').hidden = !sym.on; symEl('symVoiceBtn').hidden = !sym.on && !sym.ending; if (!sym.on && !sym.ending) symVoicePop(false);
+  symEl('symSkip').hidden = !sym.on || !!lab; symEl('symVoiceBtn').hidden = (!sym.on && !sym.ending) || !!lab; if (!sym.on && !sym.ending) symVoicePop(false);
   // a simposio finito «Continua», in corso «Allunga» (senza limite non serve, a meno che non si stia già chiudendo)
   const more = symEl('symMore');
-  more.hidden = !live || !sym.turn || (sym.on && sym.max >= 999 && !sym.closing);
+  more.hidden = lab ? !live || sym.on || lab.finale : !live || !sym.turn || (sym.on && sym.max >= 999 && !sym.closing);
   more.innerHTML = sym.on && !sym.closing ? '➕ <span>Allunga</span>' : '▶ <span class="keep">Continua</span>'; more.setAttribute('aria-label', sym.on && !sym.closing ? 'Aggiungi interventi' : 'Continua la discussione');
   if (more.hidden) symMorePop(false);
   symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
   symClockRun();
   if (typeof symRepButtons === 'function') symRepButtons();
-  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = symMeetView() ? '☰ <span>Dettagli</span>' : '▦ <span>Riunione</span>'; symEl('symViewBtn').setAttribute('aria-label', symMeetView() ? 'Dettagli' : 'Riunione');
+  symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = !symMeetView() ? '▦ <span>Riunione</span>' : lab ? '🌳 <span class="keep">Idee</span>' : '☰ <span>Dettagli</span>'; symEl('symViewBtn').setAttribute('aria-label', !symMeetView() ? 'Riunione' : lab ? 'Le idee e il lavoro' : 'Dettagli');
 }
 function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; if (typeof symLiveKick === 'function') symLiveKick(); }
 /* ---------- l'orologio del simposio: quando è iniziato, da quanto si discute, quanti interventi mancano ---------- */
@@ -679,18 +687,18 @@ function symClockText() {
 }
 function symClockTick() {
   const el = symEl('symClock'); if (!el) return;
-  const c = sym.open && !symEl('symLive').hidden && (sym.on || sym.ending || sym.turn) ? symClockText() : null;
+  const c = sym.open && !symEl('symLive').hidden && (sym.on || sym.ending || sym.turn || sym.lab?.n) ? symClockText() : null;
   el.hidden = !c;
   if (!c) return;
   const E = symEsc;
-  const turns = c.max
+  const turns = sym.lab ? symLabClock() : c.max
     ? (c.live
       ? `<span class="left${c.left <= 3 ? ' few' : ''}${c.left === 0 ? ' done' : ''}" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>· ${c.left === 0 ? 'ultime parole' : c.left === 1 ? 'ne manca 1' : `ne mancano ${c.left}`}${sym.closing && c.left ? ' (ultime battute)' : ''}</small></span>`
       : `<span class="left done" title="Interventi fatti e interventi concordati">💬 ${c.done}/${c.max} <small>interventi</small></span>`)
     : `<span class="left" title="Interventi fatti (senza limite)">💬 ${c.done} <small>interventi · ${c.live && sym.closing ? (c.left === 1 ? 'ne manca 1 (ultime battute)' : `ne mancano ${c.left} (ultime battute)`) : 'senza limite'}</small></span>`;
   el.innerHTML = `<span title="Ora di inizio">🕒 <small class="wide">iniziato alle</small> ${E(c.start)}</span>` +
     `<span title="${c.live ? 'Da quanto dura la discussione' : 'Durata della discussione'}">${c.live && sym.paused ? '⏸' : '⏱'} <small class="wide">${c.live ? (sym.paused ? 'in pausa ·' : 'da') : 'durata'}</small> ${c.dur}</span>` + turns;
-  el.setAttribute('aria-label', `Iniziato alle ${c.start}, ${c.live ? 'in corso da' : 'durato'} ${c.dur}; ${c.max ? `${c.done} interventi su ${c.max}${c.live ? `, ne mancano ${c.left}` : ''}` : `${c.done} interventi`}`);
+  el.setAttribute('aria-label', `Iniziato alle ${c.start}, ${c.live ? 'in corso da' : 'durato'} ${c.dur}; ${sym.lab ? `${sym.lab.n} contributi` : c.max ? `${c.done} interventi su ${c.max}${c.live ? `, ne mancano ${c.left}` : ''}` : `${c.done} interventi`}`);
 }
 function symClockRun() {
   clearInterval(symClock.timer); symClock.timer = 0;
@@ -780,7 +788,8 @@ async function symStart() {
   if (st.seats.length < 2) { toast('Servono almeno due esperti al tavolo.'); return; }
   if (!llmReady() && !symProvs().length && !/localhost|127\.0\.0\.1/.test(S.base)) { toast('Per il simposio serve il modello: inserisci la chiave in Impostazioni → Cervello.'); return; }
   // voce e audio si sbloccano con il tocco (iPhone)
-  if (st.voice && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} }
+  const crea = st.mode === 'crea' && typeof symLabNew === 'function';   // «Creare insieme»: js/symlab.js
+  if ((st.voice || crea) && window.speechSynthesis) { try { const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u); } catch {} }
   try { ensureAudio(); } catch {}
   const g = ++sym.gen;
   const used = new Set(), provs = symSeatProvs();
@@ -801,7 +810,7 @@ async function symStart() {
   Object.assign(sym, { heat: symTone()[1], moves: [], finals: symFinalsCount(sym.experts.length), on: true, paused: false, ending: false, closing: false, log: [], script: [], turn: 0, decided: 0, queue: [], summary: '', clima: '', hist: [], phen: [], events: [],
     rel: {}, obsBusy: false, obsAt: 0, report: '', forceNext: -1, humanNote: '', humanAsks: [], humanSeq: 0, speakingId: -1, err: '', lastCut: -9, cloudWarned: false,
     topic: st.topic.trim(), title: '', thesis: '', question: '', ctx: (st.ctx || '').trim(), ctxName: st.ctxName || '', t0: Date.now(), t1: 0,
-    max: st.max, gap: 0, resumedAt: -1 });   // max: il limite di questo simposio (si allunga con «Continua», senza toccare quello scelto nell'impostazione)
+    max: st.max, gap: 0, resumedAt: -1, lab: crea ? symLabNew() : null });   // max: il limite di questo simposio (si allunga con «Continua», senza toccare quello scelto nell'impostazione)
   symBgOn();   // dentro il tocco di «Apri il simposio»: il mantenimento in secondo piano (non udibile) può partire
   await symWakeLock();
   sym.view = 'meet'; symEl('symLive').dataset.view = 'meet';
@@ -809,7 +818,8 @@ async function symStart() {
   symEl('symThesis').innerHTML = '<span class="sym-muted">Il moderatore prepara la tesi…</span>';
   symEl('symMeetTitle').textContent = 'Il moderatore prepara la tesi…'; symEl('symGallery').dataset.k = '';
   symStatus('🏛️ Il moderatore apre il simposio…');
-  dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper}${e.rival.length ? ', ruggine con ' + e.rival.map(i => symById(i).first).join('/') : ''})`), tema: sym.topic, obiettivo: st.goal, toni: st.tone, voci: st.engine, realistica: st.real });
+  dbg('simposio', 'inizio', { esperti: sym.experts.map(e => `${e.name} (${e.role}, ${e.temper}${e.rival.length ? ', ruggine con ' + e.rival.map(i => symById(i).first).join('/') : ''})`), tema: sym.topic, obiettivo: crea ? 'creare insieme' : st.goal, toni: st.tone, voci: st.engine, realistica: st.real });
+  if (crea) return symLabStart(g);
   await symFrame(g);
   if (g !== sym.gen || !sym.on) return;
   const opens = symShuffle(SYM_OPENS);
@@ -1717,6 +1727,7 @@ function symStop(why = 'utente') {
   const report = (why === 'utente' || why === 'chiuso') && symAutoRecap() && sym.turn >= 2;
   if (!report) symBgOff();
   dbg('simposio', 'fermato', { motivo: why, interventi: sym.turn });
+  if (sym.lab) { symStatus(symLabStopped()); symNow(null); symRenderTable(); symButtons(); return; }
   symStatus(`⏹ Simposio fermato dopo ${sym.turn} interventi.${sym.turn >= 2 ? ' «▶ Continua» per riprenderlo, «📋 Resoconto» o «⬇️ Scarica PDF» per il riassunto.' : ''}`);
   symNow(null); symRenderTable(); symButtons();
   if (report) symStopReport(sym.gen, why === 'utente');
@@ -1862,6 +1873,7 @@ function symVoiceSet(k, v) {
 /* ---------- intervento del pubblico (scritto) ---------- */
 function symHuman(text) {
   text = text.trim(); if (!text) return;
+  if (sym.lab) { symLabHuman(text); return; }
   if (/^(?:basta|stop|fermi|fine)\b/i.test(text)) { symStop('utente'); return; }
   if (!sym.on) { toast('Il simposio è finito: tocca «▶ Continua» per farlo ripartire, poi scrivi.'); return; }
   symInvalidate();
@@ -1932,7 +1944,7 @@ function symFaceTick(svg, now, dt, speaker) {
     f = svg._f = { E: {}, cur: null, emoK: '', bl: { s: 0, d: 160, next: now + 300 + Math.random() * 3000 }, g: { x: 0, y: 0, tx: 0, ty: 0, next: 0 }, talk: 0, tt: 0, flap: 0, ph: Math.random() * 9 };
     for (const k of ['eL', 'eR', 'sL', 'sR', 'sL2', 'sR2', 'lTL', 'lTR', 'lBL', 'lBR', 'bL', 'bR', 'mo', 'fg']) f.E[k] = svg.querySelector('.' + k);
   }
-  const spot = svg.closest('.sym-pt, .sym-seat'), voicing = !!spot?.classList.contains('voicing'), thinking = !!spot?.classList.contains('thinking');
+  const spot = svg.closest('.sym-pt, .sym-seat'), voicing = !!spot?.classList.contains('voicing'), thinking = !!spot?.classList.contains('pensa');
   if (voicing || sym.speakingId === e.id) e.saidAt = now + 2500;
   const emoK = voicing || sym.speakingId === e.id ? SYM_EMO_K[e.emo] || 'neutro' : thinking ? 'pensieroso' : symLook(e, now);
   if (f.emoK !== emoK) { f.emoK = emoK; f.T = target(emoK, .9); }
@@ -2036,7 +2048,8 @@ function symMouth(id, on) {
   symSpots(id).forEach(x => { x.querySelector('.sym-face')?.classList.toggle('talk', on); x.classList.toggle('voicing', on); });
 }
 function symFlicker(id) { symMouth(id, true); setTimeout(() => symMouth(id, false), 600); }   // l'interrotto si ferma un attimo dopo
-function symThinking(id, on) { symSpots(id).forEach(x => x.classList.toggle('thinking', on)); }
+// (non «thinking»: è la classe dei puntini di Kairos in css/face.css, che sposterebbe i riquadri)
+function symThinking(id, on) { symSpots(id).forEach(x => x.classList.toggle('pensa', on)); }
 function symPop(id, text) {
   symSpots(id).forEach(x => {
     const p = x.querySelector('.sym-pop'); if (!p) return;
@@ -2068,7 +2081,7 @@ function symSetView(v, focusId) {
   symRenderTable(); symRenderObs();
   const box = symEl('symLog');
   // doppio tocco su un esperto: il verbale mostra il suo ultimo intervento
-  const last = focusId >= 0 ? sym.log.filter(l => l.kind === 'exp' && l.id === focusId).pop() : null;
+  const last = focusId >= 0 ? sym.log.filter(l => (l.kind === 'exp' || l.kind === 'lab') && l.id === focusId).pop() : null;
   requestAnimationFrame(() => {
     const d = last && symEl('symMsg' + last.uid);
     if (d) { d.scrollIntoView({ block: 'center' }); d.classList.add('flash'); setTimeout(() => d.classList.remove('flash'), 1400); }
@@ -2121,7 +2134,8 @@ function symOnDoubleTap(el, fn, single) {
 
 /* ---------- disegno: il verbale ---------- */
 function symEntryHtml(l) {
-  if (l.kind === 'mod') return `<b>🎙️ Moderatore</b><p>${symEsc(l.text)}</p>`;
+  if (l.kind === 'lab') return symLabEntryHtml(l);
+  if (l.kind === 'mod') return `<b>${l.who ? symEsc(l.who) : '🎙️ Moderatore'}</b><p>${symEsc(l.text)}</p>`;
   if (l.kind === 'human') return `<b>🙋 Dal pubblico</b><p>${symEsc(l.text)}</p>`;
   const e = symById(l.id), p = symNum(l.meta?.posizione), q = symNum(l.meta?.convinzione);
   const sents = (l.say || l.sents).map((s, i) => `<span class="s" data-i="${i}">${symEsc(s.text)}${s.frag ? '…' : ''}</span>`).join(' ');
@@ -2136,10 +2150,11 @@ function symEntryHtml(l) {
   const priv = sym.showPriv && (l.thought || (q != null && q !== p)) ? `<p class="sym-priv">🤫 ${q != null ? `in privato: ${symStance(q)}` : ''}${l.thought ? ` · «${symEsc(l.thought)}»` : ''}</p>` : '';
   return `<b>${e.emoji} ${symEsc(e.name)} <small>${symEsc(e.role)}${symProvTag(e)} · ${symTurnLbl(l.turn)}</small></b><p>${sents}</p><div class="sym-tags">${tags}</div>${priv}`;
 }
+const symMsgHtml = (l) => `<div class="sym-msg${l.kind !== 'exp' ? ' ' + l.kind : ''}${l.speaking ? ' live' : ''}" id="symMsg${l.uid}"${symById(l.id) ? ` style="--c:${symById(l.id).color}"` : ''}>${symEntryHtml(l)}</div>`;
 function symRenderLog() {
   const box = symEl('symLog'); if (!box) return;
   const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
-  box.innerHTML = sym.log.map(l => `<div class="sym-msg${l.kind !== 'exp' ? ' ' + l.kind : ''}${l.speaking ? ' live' : ''}" id="symMsg${l.uid}"${l.kind === 'exp' ? ` style="--c:${symById(l.id).color}"` : ''}>${symEntryHtml(l)}</div>`).join('');
+  box.innerHTML = sym.log.map(symMsgHtml).join('');
   if (stick) box.scrollTop = box.scrollHeight;
   symButtons();
   if (typeof symLiveKick === 'function') symLiveKick();
@@ -2169,6 +2184,7 @@ function symTrend(key) {
 }
 function symRenderObs() {
   const box = symEl('symObs'); if (!box || !symObsShown()) return;
+  if (sym.lab) { symLabObs(box); return; }
   const keep = box.scrollTop;
   const m = sym.hist[sym.hist.length - 1] || {};
   const ideas = sym.events.filter(x => x.kind === 'idea').length, cuts = sym.events.filter(x => x.kind === 'taglio').length;
@@ -2315,7 +2331,7 @@ async function symExport() {
   const d = new Date(), pad = (n) => String(n).padStart(2, '0');
   const slug = symNorm(sym.title).split(' ').slice(0, 5).join('-') || 'simposio';
   const name = `simposio-${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}-${slug}.md`;
-  const blob = new Blob([symMarkdown()], { type: 'text/markdown' });
+  const blob = new Blob([sym.lab ? symLabExport() : symMarkdown()], { type: 'text/markdown' });
   try { const r = await saveFile(name, blob, true); rememberSaved(r, blob); toast(`📄 Salvato ${r.where}: ${r.name}`); }
   catch { fsDownload(name, blob); toast('📄 Verbale scaricato: ' + name); }
 }
@@ -2328,7 +2344,7 @@ function symInit() {
   symEl('symSkip').addEventListener('click', symSkip);
   symEl('symVoiceBtn').addEventListener('click', (ev) => { ev.stopPropagation(); symVoicePop(); });
   symEl('symVoicePop').addEventListener('click', (ev) => ev.stopPropagation());
-  symEl('symMore').addEventListener('click', (ev) => { ev.stopPropagation(); symMorePop(); });
+  symEl('symMore').addEventListener('click', (ev) => { ev.stopPropagation(); if (sym.lab) symLabResume(); else symMorePop(); });
   symEl('symMorePop').addEventListener('click', (ev) => { ev.stopPropagation(); const b = ev.target.closest('[data-more]'); if (b) symExtend(+b.dataset.more); });
   document.addEventListener('click', () => { if (!symEl('symMorePop').hidden) symMorePop(false); });
   document.addEventListener('click', () => { if (!symEl('symVoicePop').hidden) symVoicePop(false); });
@@ -2338,18 +2354,19 @@ function symInit() {
   symEl('symLvVol').addEventListener('input', (ev) => symVoiceSet('vol', +ev.target.value || 1));
   symEl('symPause').addEventListener('click', () => {
     if (!sym.on) return;
-    if (sym.paused) symResume(); else { sym.paused = true; symButtons(); symBgState(); symStatus('⏸ In pausa alla fine della frase…'); }
+    if (sym.paused) symResume(); else { sym.paused = true; symButtons(); symBgState(); symStatus(sym.lab ? '⏸ In pausa: finiscono quello che stanno scrivendo e si fermano…' : '⏸ In pausa alla fine della frase…'); }
   });
   symEl('symEnd').addEventListener('click', () => {
     if (!sym.on) return;
+    if (sym.lab) { symLabHurry(); return; }
     symBeginClosing(sym.script.filter(x => x.kind === 'exp' && x.shown).pop()?.id); symInvalidate();   // quello che era già pronto lascia il posto alle ultime battute
     toast('Si va a chiudere: ancora qualche battuta.'); if (sym.paused) symResume();
   });
   symEl('symStop').addEventListener('click', () => symStop('utente'));
-  symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; sym.script = []; symEl('symTable').dataset.k = ''; symView('setup'); symRenderSetup(); });
+  symEl('symNew').addEventListener('click', () => { sym.experts = []; sym.log = []; sym.script = []; sym.lab = null; symEl('symTable').dataset.k = ''; symView('setup'); symRenderSetup(); });
   symEl('symExport').addEventListener('click', symExport);
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
-  symEl('symViewBtn').addEventListener('click', () => symSetView(symMeetView() ? 'detail' : 'meet'));
+  symEl('symViewBtn').addEventListener('click', () => { const lab = sym.lab && symMeetView(); symSetView(symMeetView() ? 'detail' : 'meet'); if (lab) symTab('obs'); });   // in laboratorio si apre sull'albero delle idee
   symOnDoubleTap(symEl('symMeet'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) { symFaceStart(); if (sym.on || sym.ending) { symWakeLock(); symBgOn(); dbg('simposio', 'di nuovo in primo piano: tornano le voci'); } }

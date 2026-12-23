@@ -31,9 +31,11 @@ caricati da `index.html` con normali `<script>`, **in quest'ordine**:
 | 23 | `symposium.js` | Simposio di esperti su un solo dispositivo: scelta degli esperti, turni, voci, interruzioni e voci sovrapposte, voci per genere, Osservatorio dei comportamenti emergenti, esportazione, funzionamento in secondo piano (in silenzio, timer in un Worker, nuovi tentativi automatici) |
 | 24 | `symreport.js` | Archivio dei simposi salvati nell'app (PDF e resoconto in IndexedDB), resoconto a fine simposio (pannello letto a voce, notifica se l'app è in secondo piano) e rapporto PDF: sintesi con il modello più capace (punti nuovi e interessanti, valore aggiunto), statistiche e grafici dell'Osservatorio, verbale, scaricamento |
 | 25 | `symlive.js` | Diretta del simposio: «📡 Diretta» crea un link (pagina `diretta.html`) per farlo seguire ad altri mentre accade; manda il verbale al server delle chiavi (WebSocket `/live`) |
-| 26 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
-| 27 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
-| 28 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
+| 26 | `symcards.js` | Il mazzo di «Creare insieme»: 168 meccanismi veri di 11 campi (vita, materia, numeri, mestieri…) che il codice pesca a caso per ogni esperto, mai dal suo campo (`SYM_CARDS`, `SYM_CARDS_HOME`) |
+| 27 | `symlab.js` | «Creare insieme» nel simposio: gli esperti svolgono una richiesta qualunque. Semi privati da un presupposto rotto e da carte pescate a caso, generazioni di idee su un tavolo anonimo con un critico che toglie ciò che esiste già (`symLabBreed`, `symLabSift`), voto, controllo sul web, progetto, costruzione a parti, prove, opera finale, confronto alla cieca con un'IA da sola; per le discussioni, una conversazione vera. Albero delle idee (`symLabTree`), ripresa dopo stop o errori, pannello del risultato, PDF, Word, HTML, Markdown |
+| 28 | `props.js` | Oggetti che gli cadono (scossone, capovolto) e passatempi mentre aspetta |
+| 29 | `ui.js` | Cronologia, cassetti, modulo delle impostazioni, menu dei modelli, schermo intero |
+| 30 | `main.js` | Avvio (prima animazione, saluto, sensori) e installazione PWA |
 
 ## Regole
 - **Spazio dei nomi condiviso**: i file non sono moduli ES; le dichiarazioni in cima a ogni file

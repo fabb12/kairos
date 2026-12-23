@@ -204,6 +204,8 @@ async function callLLMOnce(messages, opt, U) {
   // opt.model: un altro modello dello stesso fornitore per una sola richiesta (es. il rapporto finale del simposio)
   const model = (opt.model || C.model || '').trim();
   if (!model) throw new Error('Scegli un modello nelle impostazioni.');
+  // opt.temp: più libertà per una sola richiesta (le idee del laboratorio), senza toccare l'impostazione
+  const temp = +(opt.temp ?? S.temp);
   needKey(C);
   const base = baseUrl(C);
   if (C.kind === 'anthropic') {
@@ -213,7 +215,7 @@ async function callLLMOnce(messages, opt, U) {
     // perché la risposta va detta subito ad alta voce. Dove il ragionamento non si può spegnere, sforzo "low"
     // e spazio in più nei token, così non li consuma tutti prima di rispondere
     const c5 = /claude-(?:(?:opus|sonnet|haiku)-5|opus-4-[78])|fable|mythos/i.test(model);
-    if (!c5) body.temperature = Math.min(1, +S.temp);
+    if (!c5) body.temperature = Math.min(1, temp);
     else {
       // opt.effort (es. 'medium'): per i testi da leggere con calma (rapporti) il modello ragiona di più
       const deep = !!opt.effort && opt.effort !== 'low';
@@ -266,7 +268,7 @@ async function callLLMOnce(messages, opt, U) {
     return full;
   }
   if (C.kind === 'gemini') {
-    const gen = { temperature: +S.temp, maxOutputTokens: maxTok() };
+    const gen = { temperature: temp, maxOutputTokens: maxTok() };
     // i modelli "thinking" consumano token per ragionare: per i flash lo spegniamo, per gli altri diamo margine
     if (/flash/.test(model) && /2\.5/.test(model)) gen.thinkingConfig = { thinkingBudget: 0 };
     else if (/2\.5|[3-9]\.\d|thinking/.test(model)) gen.maxOutputTokens = maxTok() + (opt.effort && opt.effort !== 'low' ? 8000 : 2048);
@@ -316,7 +318,7 @@ async function callLLMOnce(messages, opt, U) {
   const body = { model, messages: [{ role: 'system', content: sys }, ...messages] };
   if (official) body.max_completion_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
   else body.max_tokens = reasoning ? Math.max(1500, maxTok() * 6) : maxTok();
-  if (!reasoning) body.temperature = +S.temp;
+  if (!reasoning) body.temperature = temp;
   // meno "ragionamento" = risposta molto più rapida (va bene per una chiacchierata)
   if (official && reasoning) body.reasoning_effort = opt.effort && opt.effort !== 'low' ? 'medium' : /gpt-5/.test(model) ? 'minimal' : 'low';
   if (stream) body.stream = true;

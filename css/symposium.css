@@ -410,3 +410,121 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-livepop input[type=text]{width:100%;margin-top:10px;padding:8px 10px;border-radius:10px;border:1px solid var(--line);background:rgba(0,0,0,.3);color:var(--ink);font:13px/1.3 ui-monospace,monospace;user-select:all;-webkit-user-select:all}
 .sym-liveacts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
 .sym-liveacts .sym-btn{flex:1 1 auto}
+
+/* ---------- «Creare insieme» (js/symlab.js) ---------- */
+/* al lavoro: il riquadro respira piano e in basso a destra scorrono i puntini */
+.sym-pt.pensa,.sym-seat.pensa .sym-face{animation:symPensa 1.8s ease-in-out infinite}
+@keyframes symPensa{50%{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--c) 75%,transparent),0 0 16px color-mix(in srgb,var(--c) 22%,transparent)}}
+.sym-seat .sym-face{border-radius:50%}
+.sym-pt.pensa::after{content:"···";position:absolute;right:12px;top:6px;font-size:clamp(18px,7cqw,30px);line-height:1;font-weight:700;color:var(--c);animation:symPuntini 1.2s steps(4,jump-none) infinite}
+@keyframes symPuntini{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 0 0 0)}}
+@media (prefers-reduced-motion:reduce){.sym-pt.pensa,.sym-seat.pensa .sym-face,.sym-pt.pensa::after{animation:none}}
+.sym-pt.pensa{box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+/* impostazione: discutere o creare */
+.sym-mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:4px 0 14px}
+.sym-mode button{font:inherit;text-align:left;color:var(--ink);background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:16px;padding:10px 14px;cursor:pointer;transition:background .15s,border-color .15s}
+.sym-mode button:hover{border-color:var(--glow)}
+.sym-mode button.on{border-color:var(--glow);background:color-mix(in srgb,var(--glow) 14%,transparent);box-shadow:0 0 0 1px var(--glow)}
+.sym-mode b{display:block;font-size:16px;font-weight:600}
+.sym-mode small{display:block;margin-top:2px;font-size:12.5px;line-height:1.35;color:var(--muted)}
+@media (min-width:1000px){.sym-mode{grid-column:1/-1;max-width:900px}}
+.sym-setup[data-mode="crea"] .only-talk,.sym-setup:not([data-mode="crea"]) .only-lab{display:none!important}
+.sym-labex{margin-top:8px}
+.sym-labex .sym-chip{font-size:13px;padding:6px 11px;text-align:left}
+.sym-how{margin:10px 0;border-top:1px solid var(--line);padding-top:4px}
+.sym-how summary{cursor:pointer;font-size:14px;color:var(--glow);padding:6px 0}
+.sym-how .hint{margin:4px 0 8px}.sym-how .hint b{color:var(--ink);font-weight:600}
+/* i passi, sotto la barra in alto */
+.sym-labbar{flex:none;position:relative;display:flex;gap:4px;overflow-x:auto;padding:7px 10px 8px;border-bottom:1px solid var(--line);scrollbar-width:none!important}
+.sym-labbar::-webkit-scrollbar{display:none}
+.sym-labbar span{flex:1 0 auto;display:inline-flex;align-items:center;justify-content:center;gap:5px;font-size:12.5px;color:var(--muted);padding:3px 9px 5px;white-space:nowrap;border-bottom:3px solid rgba(255,255,255,.1)}
+.sym-labbar em{font-style:normal}
+.sym-labbar .ok{border-bottom-color:color-mix(in srgb,var(--glow) 55%,transparent)}
+.sym-labbar .now{color:var(--ink);font-weight:600;border-bottom-color:var(--glow)}
+.sym.lab .sym-privsw{display:none}
+/* le idee appena nate salgono dal posto di chi le ha avute: serve un po' di spazio sopra il tavolo */
+.sym.lab .sym-table{margin-top:20px}
+/* il lavoro nel verbale */
+.sym.lab .sym-msg.mod p{white-space:pre-line}
+.sym-lab-t{font-weight:600}
+.sym-msg .sym-lab-md{margin-top:4px}
+.sym-msg details{margin:0;padding:0;border:0}
+.sym-msg details>summary{display:block;min-height:0;cursor:pointer;margin-top:4px;font-size:15px;line-height:1.45;color:var(--muted)}
+.sym-msg details[open]>summary i{display:none}
+.sym.lab .sym-seat .sym-pop{max-width:120px;overflow:hidden;text-overflow:ellipsis}
+.sym.lab .sym-pt .sym-pop{max-width:92%;overflow:hidden;text-overflow:ellipsis}
+.sym-msg details>summary i{font-style:normal;color:var(--glow);white-space:nowrap}
+.sym-lab-md{font-size:15.5px;line-height:1.55;overflow-wrap:anywhere}
+.sym-lab-md>:first-child{margin-top:0}
+.sym .sym-lab-md p{margin:0 0 9px;font-size:inherit;line-height:inherit}
+.sym .sym-lab-md :is(h1,h2,h3,h4,h5,h6){margin:18px 0 7px;line-height:1.25;color:var(--ink);font-weight:600}
+.sym .sym-lab-md h1{font-size:21px}.sym .sym-lab-md h2{font-size:18.5px;color:var(--glow)}.sym .sym-lab-md h3{font-size:16.5px}.sym .sym-lab-md :is(h4,h5,h6){font-size:15.5px}
+.sym-lab-md :is(ul,ol){margin:0 0 10px;padding-left:22px}
+.sym-lab-md li{margin:3px 0}
+.sym-lab-md blockquote{margin:10px 0;padding:6px 12px;border-left:3px solid var(--glow);background:rgba(255,255,255,.04);border-radius:0 10px 10px 0}
+.sym-lab-md pre{margin:10px 0;padding:10px 12px;overflow:auto;border-radius:10px;background:rgba(0,0,0,.32);font-size:13.5px}
+.sym-lab-md code{font-family:ui-monospace,Consolas,monospace;font-size:.93em}
+.sym-lab-md hr{border:0;border-top:1px solid var(--line);margin:16px 0}
+.sym-lab-tw{overflow-x:auto;margin:0 0 12px}
+.sym-lab-md table{border-collapse:collapse;font-size:14px;min-width:50%}
+.sym-lab-md :is(th,td){border:1px solid var(--line);padding:5px 9px;text-align:left;vertical-align:top;overflow-wrap:normal}
+.sym-lab-md th{background:rgba(255,255,255,.06);font-weight:600}
+/* il risultato: prima di tutto il prodotto */
+.sym-lab-acts{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 12px}
+.sym-lab-opera{padding:16px 18px;border:1px solid color-mix(in srgb,var(--glow) 35%,var(--line));border-radius:16px;background:rgba(0,0,0,.22);font-size:16px}
+.sym-lab-ref{display:flex;gap:6px;margin:12px 0 4px}
+.sym-lab-ref input{flex:1;min-width:0;margin:0;padding:10px 12px}
+.sym-lab-em{margin:0 0 8px;padding:9px 12px;border-left:3px solid #0a9f7a;border-radius:0 12px 12px 0;background:rgba(255,255,255,.03)}
+.sym-lab-em p{margin:0 0 4px}
+.sym-lab-em small{color:var(--muted);font-size:13px}
+.sym-lab-da span{font-size:12.5px;padding:1px 8px;border-radius:999px;border:1px solid var(--c);background:color-mix(in srgb,var(--c) 18%,transparent)}
+.sym-rc-vote.no{background:rgba(255,255,255,.14);color:var(--ink)}
+/* l'idea nuova, in cima al risultato */
+.sym section.sym-lab-new{margin:0 0 12px;padding:12px 16px;border-radius:16px;border:1px solid color-mix(in srgb,var(--glow) 45%,transparent);background:color-mix(in srgb,var(--glow) 9%,transparent)}
+.sym .sym-lab-new h4{margin:0 0 4px;font-size:17px;color:var(--glow)}
+.sym .sym-lab-new p{margin:0;font-size:16px;line-height:1.5}
+.sym .sym-lab-like,.sym .sym-lab-new .sym-lab-like{margin:8px 0 0;font-size:13.5px;line-height:1.5;color:var(--muted)}
+.sym-lab-like b{color:var(--ink);font-weight:600}.sym-lab-like small{display:block;font-size:12.5px;margin-top:2px}
+.sym-lab-alt{display:flex;gap:10px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.sym-lab-alt p{flex:1;min-width:0;margin:0}
+.sym-lab-alt .sym-btn{flex:none}
+/* l'albero delle idee: una riga per generazione, in evidenza la discendenza di quella scelta */
+.sym .sym-lab-tree{overflow-x:auto;margin:4px 0 10px;padding:2px 0 4px;-webkit-overflow-scrolling:touch}
+.sym .sym-lab-tree svg{width:100%;height:auto;margin:0 auto;display:block;font:10.5px Fredoka,system-ui,sans-serif}
+.sym .sym-lab-tree path{fill:none;stroke-width:1.3;opacity:.3;vector-effect:none}
+.sym .sym-lab-tree path.on{stroke-width:2.6;opacity:1}
+.sym .sym-lab-tree circle{fill:color-mix(in srgb,var(--c) 26%,#130e28);stroke:var(--c);stroke-width:1.6}
+.sym .sym-lab-tree text{text-anchor:middle;fill:var(--ink);font-size:10.5px;paint-order:stroke;stroke:#130e28;stroke-width:3.5px;stroke-linejoin:round}
+.sym .sym-lab-tree text.em{font-size:17px;stroke:none}
+.sym .sym-lab-tree g{cursor:pointer;outline:0}
+.sym .sym-lab-tree .off circle{stroke-dasharray:3 3;opacity:.55}
+.sym .sym-lab-tree .off text{fill:var(--muted)}.sym .sym-lab-tree .off .em{opacity:.45}
+.sym .sym-lab-tree .win circle{stroke:#fff;stroke-width:2.6;fill:color-mix(in srgb,var(--c) 70%,#130e28)}
+.sym .sym-lab-tree .win text:not(.em){font-weight:600;fill:#fff}
+.sym .sym-lab-tree g:is(:hover,:focus-visible) circle{stroke:var(--glow);stroke-width:3}
+/* il percorso */
+.sym-lab-path ol{list-style:none;margin:0;padding:0;display:grid;gap:7px}
+.sym-lab-path li{font-size:14px;line-height:1.4;color:var(--muted)}
+.sym-lab-path li b{color:var(--ink);font-weight:500}
+.sym-lab-path li small{font-size:12.5px;display:block}
+.sym-lab-path li.ok small,.sym-lab-path li:not(.now):not(.ok) b{opacity:.7}
+.sym-lab-path li.now b{color:var(--glow);font-weight:600}
+.sym-lab-ideas details{margin:0;border-top:1px solid var(--line);padding:7px 0}
+.sym-lab-ideas :is(h4,h5)+details{border-top:0}
+.sym .sym-lab-ideas h5{margin:12px 0 2px;font-size:13px;font-weight:600;color:var(--glow)}
+.sym-lab-ideas details .sym-btn{margin:2px 0 8px}
+.sym-lab-ideas summary{display:list-item;list-style:disclosure-closed inside;min-height:0;cursor:pointer;color:var(--ink);font-size:14px;line-height:1.45}
+.sym-lab-ideas details[open]>summary{list-style-type:disclosure-open}
+.sym-lab-ideas summary b{color:color-mix(in srgb,var(--c) 70%,#fff)}
+.sym-lab-ideas summary small{display:block;color:var(--muted);font-size:12.5px;padding-left:15px}
+.sym-lab-ideas .win summary{font-weight:600}
+.sym-lab-ideas .off summary{color:var(--muted)}
+@media (max-width:520px){
+  .sym-mode button{padding:9px 11px}.sym-mode b{font-size:15px}
+  .sym-labbar span:not(.now) em{display:none}
+  .sym-labbar{padding:5px 8px 6px;gap:3px}.sym-labbar span{padding:2px 5px 4px}
+  .sym-lab-opera{padding:12px 13px;font-size:15.5px}
+  .sym-lab-ref{flex-direction:column}
+  .sym-lab-alt{flex-direction:column;align-items:flex-start;gap:6px}.sym section.sym-lab-new{padding:10px 12px}
+  .sym.lab .sym-seat .sym-pop{max-width:88px}
+}

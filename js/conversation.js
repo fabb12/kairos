@@ -120,6 +120,9 @@ async function send(text, opts = {}) {
   if (!opts.internal && typeof symArchShow === 'function' && (/\bsimposi\b/.test(dlgNorm(text)) || (/\bsimposio\b/.test(dlgNorm(text)) && /\b(?:archivi\w*|salvat\w*|passat\w*|precedent\w*|vecchi\w*|ultimo)\b/.test(dlgNorm(text))))) {
     youSaid.textContent = '“' + text + '”'; input.value = ''; if (!sym.open) symOpen(); symArchShow(); return;
   }
+  // "fai inventare agli esperti un modo nuovo di…", "avvia un simposio per creare…": gli esperti al lavoro su un compito (symlab.js)
+  const labTask = !opts.internal && typeof symLabCommand === 'function' && symLabCommand(text);
+  if (labTask) { youSaid.textContent = '“' + text + '”'; input.value = ''; symLabOpen(labTask); return; }
   // "avvia un simposio", "facciamo una tavola rotonda di esperti": si apre il simposio (symposium.js)
   if (!opts.internal && SYM_START_RX.test(dlgNorm(text)) && (/\b(?:avvia|apri|inizia|comincia|facciamo|fai|fate|organizza|crea|lancia|voglio|vorrei|modalit)/.test(dlgNorm(text)) || dlgNorm(text).split(' ').length <= 4)) {
     youSaid.textContent = '“' + text + '”'; input.value = ''; symOpen(); return;
