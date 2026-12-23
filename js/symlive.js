@@ -87,7 +87,7 @@ function symDirMeta() {
   return { title: sym.title || '', thesis: sym.thesis || '', question: sym.question || '', topic: sym.topic || '', ctxName: sym.ctx ? sym.ctxName || 'documento' : '',
     experts: sym.experts.map(e => ({ id: e.id, name: e.name, first: e.first, role: e.role, emoji: e.emoji, color: e.color, prov: e.prov ? symProvLbl(e.prov) : '' })),
     state: sym.on ? (sym.paused ? 'pausa' : 'diretta') : sym.ending ? 'chiusura' : sym.log.length ? 'concluso' : 'attesa',
-    status: st.slice(0, 300), turn: sym.turn, max: sym.setup.max || 0, speaking: sym.speakingId ?? -1, t0: sym.t0 || 0, t1: sym.t1 || 0,
+    status: st.slice(0, 300), turn: sym.turn, max: sym.max >= 999 ? 0 : sym.max, speaking: sym.speakingId ?? -1, t0: sym.t0 ? sym.t0 + sym.gap : 0, t1: sym.t1 || 0,
     summary: sym.summary || '', clima: sym.clima || '', report: String(sym.report || '').slice(0, 20000) };
 }
 function symDirSync() {

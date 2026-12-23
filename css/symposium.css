@@ -236,7 +236,7 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
   .sym-table.round .sym-face{width:46px;height:46px}
   .sym-top .sym-btn{padding:0 9px}
   /* telefono: comandi solo con l'icona (il nome resta per i lettori di schermo), così stanno su una riga */
-  .sym-top .sym-btn span{display:none}
+  .sym-top .sym-btn span:not(.keep){display:none}
   .sym-top .sym-btn{min-width:38px;font-size:15px}
   .sym-tabs{gap:5px;padding:4px 8px 6px}
   .sym-tabs button{font-size:13px;padding:6px 11px;white-space:nowrap}
