@@ -57,7 +57,7 @@ function symRepComplex() {
   add(pub >= 2 ? 1 : 0, 'interventi del pubblico');
   return { hard: score >= 4, score, why };
 }
-function symRepModel() {
+function symRepModel(given = null) {   // given: quanto è complesso il lavoro, se lo sa già chi chiama (js/symlab.js)
   const want = String(sym.setup.repModel || 'auto').trim();
   if (want === 'same' || !want) return { model: '', label: symMainModel() };
   if (want !== 'auto') return { model: want, label: want };
@@ -69,7 +69,7 @@ function symRepModel() {
   // a parità di regola, la versione più recente (gpt-6.3-astra prima di gpt-6.2-astra)
   const newest = (a, b) => b.id.localeCompare(a.id, 'en', { numeric: true });
   const find = (res, fb) => { if (!list?.length) return fb || ''; for (const re of res) { const m = list.filter(x => re.test(x.id)).sort(newest)[0]; if (m) return m.id; } return ''; };
-  const cx = symRepComplex();
+  const cx = given || symRepComplex();
   if (R.light) {   // Sonnet o Opus secondo la complessità
     const pick = (cx.hard ? find(R.prefer, R.fallback) : find(R.light, R.lightFallback)) || find(R.prefer, R.fallback);
     const why = cx.hard ? `discussione complessa: ${cx.why.join(', ')}` : 'discussione semplice';
@@ -753,6 +753,7 @@ async function symRepDownload(blob, name, gesture) {
 }
 // pulsante «⬇️ PDF»: prepara (se serve) e scarica
 async function symRepClick() {
+  if (sym.lab) return symLabPdfClick();
   if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un rapporto.'); return; }
   if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // PDF senza sintesi completa: si riprova a scriverla
   const fresh = symRep.blob && symRep.key === symRepKey();
@@ -869,13 +870,14 @@ function symRecapHtml(c = symRecapCtx()) {
 }
 function symRecapRender() {
   const box = symEl('symRecap'); if (!box) return;
-  const list = symRecap.mode === 'list', c = list ? null : symRecapCtx();
-  symEl('symRecapBody').innerHTML = list ? symArchHtml() : symRecapHtml(c);
+  const list = symRecap.mode === 'list', lab = list ? null : symLabData(), c = list || lab ? null : symRecapCtx();   // lab: un'opera di «Creare insieme» (js/symlab.js)
+  if (lab) symLabShow(lab); else symEl('symRecapBody').innerHTML = list ? symArchHtml() : symRecapHtml(c);
   const sp = symEl('symRecapSpeak'), pdf = symEl('symRecapPdf');
   sp.hidden = pdf.hidden = list;
   symEl('symRecapBack').hidden = symRecap.mode !== 'item';
   symEl('symRecapArch').hidden = symRecap.mode !== 'live' || !symArch.list.length;
   sp.innerHTML = symRecap.speaking ? '⏹ <span>Ferma la lettura</span>' : '🔊 <span>Leggi ad alta voce</span>';
+  if (lab) { sp.disabled = false; pdf.disabled = lab.arch && !lab.hasPdf; pdf.innerHTML = lab.arch ? '📄 <span>Apri il PDF</span>' : '⬇️ <span>Scarica PDF</span>'; }
   if (c) {
     sp.disabled = pdf.disabled = c.busy;
     pdf.innerHTML = c.arch ? '📄 <span>Apri il PDF</span>' : '⬇️ <span>Scarica PDF</span>';
@@ -885,10 +887,10 @@ function symRecapRender() {
 function symRecapShow(speak = false) {
   const box = symEl('symRecap'); if (!box) return;
   symRecapStop(); symRecap.mode = 'live'; symRecap.item = null;
-  if (sym.t0 && symRep.blob) Promise.resolve(symArch.saving).then(() => symArchSeen(sym.t0)).then(symArchButton);
+  if (sym.t0 && (symRep.blob || sym.lab?.finale)) Promise.resolve(symArch.saving).then(() => symArchSeen(sym.t0)).then(symArchButton);
   box.hidden = false; symRecapRender(); symEl('symRecapBody').scrollTop = 0;
   symRepButtons();
-  if (speak && sym.setup.voice !== false && !document.hidden) symRecapSpeak();
+  if (speak && (sym.lab ? sym.setup.labVoice : sym.setup.voice) !== false && !document.hidden) symRecapSpeak();
 }
 function symRecapHide() { symRecapStop(); const box = symEl('symRecap'); if (box) box.hidden = true; symRepButtons(); }
 async function symRecapSpeak() {
@@ -896,7 +898,8 @@ async function symRecapSpeak() {
   symRecap.speaking = true;
   if (sym.on && !sym.paused) { sym.paused = true; symRecap.paused = true; symButtons(); try { symHushAll(); } catch {} symStatus('⏸ In pausa mentre ascolti il riassunto'); }
   symRecapRender();
-  try { await speakSegments([{ emo: 'sereno', i: .6, text: symRecapSpeech() }], { raw: true, bubble: false }); } catch {}
+  const lab = symLabData();
+  try { await speakSegments([{ emo: 'sereno', i: .6, text: lab ? symLabSpeech(lab) : symRecapSpeech() }], { raw: true, bubble: false }); } catch {}
   if (!symRecap.speaking) return;
   symRecap.speaking = false; symRecapResume(); symRecapRender();
 }
@@ -956,6 +959,7 @@ function symRecapReturn() {
 }
 // pulsante «📋 Resoconto»: dopo un simposio fermato a metà la sintesi si prepara ora
 async function symRecapClick() {
+  if (sym.lab) { if (sym.lab.finale) symRecapShow(false); return; }
   if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un riassunto.'); return; }
   symRecapShow(false);
   if ((!symRep.j || symRep.j.lite) && !symRep.busy) symRep.blob = null;   // senza sintesi completa: si riprova a scriverla
@@ -1059,8 +1063,8 @@ function symArchLocalHtml() {
   return `<h3>📚 Simposi salvati <small>${symArch.list.length} · restano in quest'app anche dopo averla chiusa (gli ultimi ${SYM_ARCH_MAX})</small></h3>` +
     symArch.list.map(a => `<div class="sym-arch-row${a.seen ? '' : ' new'}" data-id="${a.id}">
       <button type="button" class="sym-arch-main" data-act="open"><b>${a.seen ? '' : '<i class="sym-arch-new">nuovo</i> '}${a.partial ? '<i class="sym-arch-new part">intermedio</i> ' : ''}${a.gh ? '<i class="sym-arch-cloud" title="Salvato anche su GitHub">☁️</i> ' : ''}${E(a.title)}</b>
-        <small>${E(symArchDate(a.t))} · ${a.turn} interventi${a.st?.mins ? ` · ${a.st.mins} min` : ''}${a.j?.valore_aggiunto?.voto ? ` · valore aggiunto ${E(symRecapVote(a.j.valore_aggiunto.voto))}/10` : ''}</small>
-        ${a.j?.esito || a.j?.sintesi ? `<span>${E(symRecapTxt(a.j.esito || a.j.sintesi).slice(0, 160))}${symRecapTxt(a.j.esito || a.j.sintesi).length > 160 ? '…' : ''}</span>` : ''}</button>
+        <small>${E(symArchDate(a.t))} · ${a.kind === 'opera' ? `🎁 creato insieme · ${a.turn} contributi` : `${a.turn} interventi`}${a.st?.mins ? ` · ${a.st.mins} min` : ''}${a.j?.valore_aggiunto?.voto ? ` · valore aggiunto ${E(symRecapVote(a.j.valore_aggiunto.voto))}/10` : ''}</small>
+        ${a.j?.esito || a.j?.sintesi ? `<span>${E(symRecapTxt(a.j.esito || a.j.sintesi).slice(0, 160))}${symRecapTxt(a.j.esito || a.j.sintesi).length > 160 ? '…' : ''}</span>` : a.kind === 'opera' && a.summary ? `<span>${E(symLabShort(a.summary, 160))}</span>` : ''}</button>
       <div class="sym-arch-act"><button type="button" class="sym-btn" data-act="pdf" ${a.hasPdf ? '' : 'disabled'} title="Apri il PDF" aria-label="Apri il PDF">📄</button><button type="button" class="sym-btn" data-act="del" title="Elimina" aria-label="Elimina">🗑</button></div>
     </div>`).join('');
 }
@@ -1247,7 +1251,7 @@ async function symGhSend(x, quiet) {
         await symSleep(20000 * (k + 1));   // rete del telefono, server occupato
       }
     }
-  } finally { symGh.busy = false; if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender(); }
+  } finally { symGh.busy = false; if ((symRecap.mode === 'list' || symLabData()) && !symEl('symRecap')?.hidden) symRecapRender(); }
 }
 // salvato: nell'archivio locale compare ☁️ e non è più «da salvare» (a meno che intanto il rapporto sia cambiato)
 async function symGhDone(x) {
@@ -1310,6 +1314,12 @@ function symGhHint() {
 
 function symRepButtons(busy = !!symRep.busy) {
   const b = symEl('symPdf'); if (!b) return;
+  if (sym.lab) {   // «Creare insieme»: a lavoro finito il risultato e il suo PDF
+    const ok = !!sym.lab.finale, rb = symEl('symRecapBtn');
+    b.hidden = !ok; b.disabled = false; b.innerHTML = '⬇️ <span>Scarica PDF</span>'; b.classList.toggle('ready', ok);
+    rb.hidden = !ok; rb.innerHTML = '🎁 <span class="keep">Risultato</span>'; symArchButton();
+    return;
+  }
   b.hidden = sym.turn < 2;
   b.disabled = busy;
   b.innerHTML = busy ? '⏳ <span>Preparo…</span>' : sym.on ? '⬇️ <span>PDF finora</span>' : '⬇️ <span>Scarica PDF</span>';

@@ -76,6 +76,9 @@ const symDirSend = (o) => { try { symDir.ws.send(JSON.stringify(o)); return true
 
 /* ---------- cosa si manda: lo stesso verbale che vedi ---------- */
 function symDirEntry(l) {
+  // «Creare insieme» (js/symlab.js): il passo al posto del numero dell'intervento
+  if (l.kind === 'lab') return { uid: l.uid, kind: 'exp', id: l.id, turn: l.turn, label: `${SYM_LAB_STEPS[l.step][0]} ${SYM_LAB_STEPS[l.step][1]}${l.extra ? ' ' + l.extra : ''}`, sents: l.title ? [l.title] : [], md: String(l.text || '').slice(0, 12000) };
+  if (l.who) return { uid: l.uid, kind: 'mod', who: l.who, text: String(l.text || ''), turn: 0 };
   if (l.kind !== 'exp') return { uid: l.uid, kind: l.kind, text: String(l.text || ''), turn: l.turn ?? 0 };
   const p = symNum(l.meta?.posizione), by = l.cut ? symById(l.cutBy) : null, vic = l.phase === 'taglio' ? symById(l.spec?.victim) : null;
   return { uid: l.uid, kind: 'exp', id: l.id, turn: l.turn, sents: (l.say || l.sents || []).map(s => String(s.text || '') + (s.frag ? '…' : '')),
@@ -87,8 +90,8 @@ function symDirMeta() {
   return { title: sym.title || '', thesis: sym.thesis || '', question: sym.question || '', topic: sym.topic || '', ctxName: sym.ctx ? sym.ctxName || 'documento' : '',
     experts: sym.experts.map(e => ({ id: e.id, name: e.name, first: e.first, role: e.role, emoji: e.emoji, color: e.color, prov: e.prov ? symProvLbl(e.prov) : '' })),
     state: sym.on ? (sym.paused ? 'pausa' : 'diretta') : sym.ending ? 'chiusura' : sym.log.length ? 'concluso' : 'attesa',
-    status: st.slice(0, 300), turn: sym.turn, max: sym.max >= 999 ? 0 : sym.max, speaking: sym.speakingId ?? -1, t0: sym.t0 ? sym.t0 + sym.gap : 0, t1: sym.t1 || 0,
-    summary: sym.summary || '', clima: sym.clima || '', report: String(sym.report || '').slice(0, 20000) };
+    status: st.slice(0, 300), lab: !!sym.lab, turn: sym.lab ? sym.lab.n : sym.turn, max: sym.lab || sym.max >= 999 ? 0 : sym.max, speaking: sym.speakingId ?? -1, t0: sym.t0 ? sym.t0 + sym.gap : 0, t1: sym.t1 || 0,
+    summary: sym.summary || '', clima: sym.clima || '', report: String((sym.lab ? symLabReport() : sym.report) || '').slice(0, 20000) };
 }
 function symDirSync() {
   symDir.timer = 0;
