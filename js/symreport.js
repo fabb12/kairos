@@ -735,7 +735,7 @@ async function symRepMake(g, report = null) {
       const blob = symRepBuild(j);
       symRep.blob = blob; symRep.name = symRepName(); symRep.key = symRepKey(); symRep.partial = sym.on; symRep.turnAt = sym.turn;
       symArch.saving = symArchSave();   // nell'archivio dell'app: si rivede anche dopo averla chiusa
-      if (!sym.on && sym.setup.gh !== false) symArch.saving.then(() => symGhSave(true));   // e su GitHub, per gli altri dispositivi
+      if (!sym.on && sym.setup.gh !== false) symRep.saved = symArch.saving.then(() => symGhSave(true));   // e su GitHub, per gli altri dispositivi
       dbg('simposio', 'rapporto PDF pronto', { nome: symRep.name, kB: Math.round(blob.size / 1024), sintesi: !!j });
       return blob;
     } catch (err) { warn('simposio', 'rapporto PDF non riuscito', err?.message || String(err)); symRep.err = err?.message || String(err); return null; }
@@ -1013,7 +1013,13 @@ async function symArchSave(extra = {}) {
     // un riassunto intermedio già visto non vale per il rapporto finale: quello torna «nuovo» finché non lo vedi
     seen: symRep.partial || (() => { const o = symArch.list.find(a => a.id === sym.t0); return !!o?.seen && o.turn === sym.turn && !(o.partial && !symRep.partial); })(),
     uri: (() => { const o = symArch.list.find(a => a.id === sym.t0); return o && o.name === symRep.name ? o.uri || '' : ''; })(),
-    gh: symArch.list.find(a => a.id === sym.t0)?.gh || '', ...extra
+    gh: symArch.list.find(a => a.id === sym.t0)?.gh || '',
+    // da salvare su GitHub finché il caricamento non è riuscito (vedi symGhFlush)
+    ghTodo: (() => {
+      if (symRep.partial || sym.setup.gh === false) return null;
+      const o = symArch.list.find(a => a.id === sym.t0);
+      return o?.gh && o.ghKey === symRep.key && !o.ghTodo ? null : { key: symRep.key, base: symGhBase(), md: symGhMd(), msg: symGhMsg() };
+    })(), ghKey: symRep.key, ...extra
   };
   try {
     await symArchTx('readwrite', s => s.put(item));
@@ -1214,27 +1220,55 @@ function symGhMd(j = symRep.j) {
   return L.join('\n');
 }
 // salva PDF e resoconto del simposio in corso di lettura (dopo la fine, o a mano dall'archivio)
-async function symGhSave(quiet = false, tries = 0) {
-  if (!symGhOn() || !symRep.blob) return null;
-  const g = sym.gen, again = (ms) => { if (quiet && tries < 3) setTimeout(() => { if (g === sym.gen) symGhSave(true, tries + 1); }, ms); };
-  if (symGh.busy) { again(8000); return null; }
-  symGh.busy = true; symGh.err = '';
-  const base = symGhBase(), id = sym.t0;
+// un salvataggio alla volta; quello automatico (quiet) riprova da solo. Se non riesce, il rapporto resta segnato «da salvare»
+// nell'archivio e parte alla prossima occasione (symGhFlush): riapertura dell'app, ritorno della rete
+function symGhSave(quiet = false) {
+  if (!symGhOn() || !symRep.blob) return Promise.resolve(null);
+  const base = symGhBase(), snap = { id: sym.t0, base, key: symRep.key, blob: symRep.blob, md: symGhMd(), msg: symGhMsg() };
+  return symGh.job = Promise.resolve(symGh.job).then(() => symGhSend(snap, quiet));
+}
+const symGhMsg = () => `Simposio: ${sym.title || 'senza titolo'} (${sym.turn} interventi${symRep.partial ? ', intermedio' : ''})`;
+async function symGhSend(x, quiet) {
+  symGh.busy = true;
   try {
-    const files = [{ name: base + '.pdf', b64: await symGhB64(symRep.blob) }, { name: base + '.md', b64: symGhUtf8(symGhMd()) }];
-    const r = await symGhPut(files, `Simposio: ${sym.title || 'senza titolo'} (${sym.turn} interventi${symRep.partial ? ', intermedio' : ''})`);
-    symGh.list = null;
-    symArchSave({ gh: base });   // nell'archivio locale: ☁️
-    dbg('simposio', 'salvato su GitHub', { file: base, dove: symGhWhere() });
-    if (!quiet || !document.hidden) toast(`☁️ Salvato su GitHub (${symGhWhere()}): lo vedi da qualsiasi dispositivo`);
-    return r;
-  } catch (e) {
-    symGh.err = e?.message || String(e);
-    warn('simposio', 'salvataggio su GitHub non riuscito', symGh.err);
-    // salvataggio automatico: si riprova da solo (rete del telefono, server occupato)
-    if (quiet && tries < 3) again(20000 * (tries + 1)); else toast(`☁️ Non sono riuscito a salvare su GitHub: ${symGh.err}`);
-    return null;
-  } finally { symGh.busy = false; if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender(); void id; }
+    for (let k = 0; ; k++) {
+      symGh.err = '';
+      try {
+        const r = await symGhPut([{ name: x.base + '.pdf', b64: await symGhB64(x.blob) }, { name: x.base + '.md', b64: symGhUtf8(x.md) }], x.msg);
+        symGh.list = null;
+        await symGhDone(x);
+        dbg('simposio', 'salvato su GitHub', { file: x.base, dove: symGhWhere() });
+        if (!quiet || !document.hidden) toast(`☁️ Salvato su GitHub (${symGhWhere()}): lo vedi da qualsiasi dispositivo`);
+        return r;
+      } catch (e) {
+        symGh.err = e?.message || String(e);
+        warn('simposio', 'salvataggio su GitHub non riuscito', symGh.err);
+        if (!quiet || k >= 3) { toast(`☁️ Non sono riuscito a salvare su GitHub: ${symGh.err}.${quiet ? ' Riprovo quando riapri l\'app.' : ''}`); return null; }
+        await symSleep(20000 * (k + 1));   // rete del telefono, server occupato
+      }
+    }
+  } finally { symGh.busy = false; if (symRecap.mode === 'list' && !symEl('symRecap')?.hidden) symRecapRender(); }
+}
+// salvato: nell'archivio locale compare ☁️ e non è più «da salvare» (a meno che intanto il rapporto sia cambiato)
+async function symGhDone(x) {
+  try {
+    await symArch.saving;
+    await symArchTx('readwrite', s => { const r = s.get(x.id); r.onsuccess = () => { const a = r.result; if (a) s.put({ ...a, gh: x.base, ghTodo: a.ghTodo && a.ghTodo.key !== x.key ? a.ghTodo : null }); }; });
+    await symArchLoad();
+  } catch {}
+}
+// i rapporti rimasti da salvare (app chiusa dal sistema, rete assente): si caricano adesso
+async function symGhFlush() {
+  if (symGh.busy || symGh.flushing || !symGhOn() || sym.setup.gh === false || navigator.onLine === false) return;
+  symGh.flushing = true;
+  try {
+    if (!symArch.list.length) await symArchLoad();
+    for (const a of symArch.list.filter(a => a.ghTodo)) {
+      const full = await symArchGet(a.id); if (!full?.pdf || !full.ghTodo) continue;
+      const job = symGh.job = Promise.resolve(symGh.job).then(() => symGhSend({ id: a.id, blob: full.pdf, ...full.ghTodo }, true));
+      if (!await job) break;
+    }
+  } finally { symGh.flushing = false; }
 }
 async function symGhLoad(force = false) {
   if (!symGhOn() || symGh.loading || (symGh.list && !force)) return;
@@ -1329,10 +1363,13 @@ function symRepInit() {
     gh.addEventListener('change', () => { sym.setup.gh = gh.checked; symSave(); symGhHint(); });
     symGhHint(); setTimeout(symGhHint, 4000);   // il server delle chiavi risponde dopo l'avvio
   }
+  setTimeout(symGhFlush, 9000);   // quando il server delle chiavi ha risposto
+  addEventListener('online', () => setTimeout(symGhFlush, 3000));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) setTimeout(symGhFlush, 3000); });
   for (const id of ['sGhRepo', 'sGhToken']) symEl(id)?.addEventListener('input', () => { symGh.list = null; symGhHint(); });
   symEl('btnShowGhToken')?.addEventListener('click', () => { const t = symEl('sGhToken'), sh = t.type === 'password'; t.type = sh ? 'text' : 'password'; symEl('btnShowGhToken').textContent = sh ? 'Nascondi' : 'Mostra'; });
   symEl('symGo')?.addEventListener('click', () => {
-    symRep.blob = null; symRep.j = null; symRep.model = ''; symRep.partial = false; symRep.turnAt = 0; symRep.err = ''; symRep.retried = 0; symRep.dl = ''; symRecap.pending = false; symRecapHide();
+    symRep.blob = null; symRep.j = null; symRep.model = ''; symRep.partial = false; symRep.saved = null; symRep.turnAt = 0; symRep.err = ''; symRep.retried = 0; symRep.dl = ''; symRecap.pending = false; symRecapHide();
     // per avvisarti quando il simposio finisce mentre l'app è in secondo piano (nel browser; l'app Android ha la sua notifica)
     try { if (!window.KAIROS_APP && window.Notification && Notification.permission === 'default') Notification.requestPermission().catch(() => {}); } catch {}
   });
