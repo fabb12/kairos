@@ -188,7 +188,7 @@ camThumb.addEventListener('pointerdown', (e) => e.stopPropagation());
 
 /* ---------- osservazione a intervalli (time-lapse) ----------
    "osserva ogni 5 minuti", "fai una foto ogni ora": con il telefono fermo in un punto, Kairos scatta da solo una foto
-   a intervalli regolari (1, 2, 5 minuti, 1, 3 o 5 ore: Impostazioni → Osservazione), la confronta con la precedente
+   a intervalli regolari (1, 2, 5 minuti, 1, 3 o 5 ore: Impostazioni → Vista), la confronta con la precedente
    e misura quanto e dove è cambiata l'immagine (griglia 40×30 in scala di grigi, con la luminosità generale compensata).
    Le foto restano solo nel browser (IndexedDB). Alla domanda "cosa è successo?" il modello riceve le foto più
    significative (la prima, l'ultima, quelle prima e dopo i cambiamenti più grandi) con l'ora dello scatto e la
@@ -303,7 +303,7 @@ async function tlShot() {
   } catch (err) {
     tl.err = err.message || String(err);
     warn('osserva', 'foto non riuscita', tl.err);
-    if (/NotAllowed|Security|permission/i.test((err.name || '') + tl.err)) { tlStop(); tl.err = 'serve il permesso della fotocamera'; toast('📷 Osservazione fermata: serve il permesso della fotocamera.'); }
+    if (/NotAllowed|Security|permission/i.test((err.name || '') + tl.err)) { tlStop(); tl.err = 'serve il permesso della fotocamera'; toast('Osservazione fermata: serve il permesso della fotocamera.'); }
   } finally {
     tl.busy = false;
     // il prossimo scatto resta agganciato al ritmo scelto (se è saltato, riparte da adesso)
@@ -333,7 +333,7 @@ function tlClear() { tl.shots = []; tlDb.clear(); tlRender(); }
 function tlMoved() {
   if (!tl.on) return;
   tl.movedT = Date.now();
-  if (Date.now() - tl.movedToast > 30000) { tl.movedToast = Date.now(); toast('📷 Sto osservando: tieni il telefono fermo, se no le foto non si possono confrontare.'); }
+  if (Date.now() - tl.movedToast > 30000) { tl.movedToast = Date.now(); toast('Tieni fermo il telefono, se no le foto non si confrontano.'); }
 }
 // riprende un'osservazione in corso dopo un ricaricamento della pagina
 (async () => {
@@ -358,19 +358,19 @@ function tlBadge() {
   const b = $('tlBadge'); if (!b) return;
   b.hidden = !tl.on;
   if (!tl.on) return;
-  b.querySelector('span').textContent = `${tl.shots.length} foto · ` + (tl.busy ? 'scatto…' : 'prossima ' + fmtLeft(tl.next - Date.now()));
+  b.querySelector('span').innerHTML = `${tl.shots.length} foto · ` + (tl.busy ? 'scatto…' : 'prossima ' + cifre(fmtLeft(tl.next - Date.now())));
   b.classList.toggle('snap', performance.now() - tl.flash < 1200);
 }
 function tlRender() {
   tlBadge();
   const btn = $('btnTlStart'); if (!btn) return;
-  btn.textContent = tl.on ? '■ Ferma l\'osservazione' : '● Avvia l\'osservazione';
+  btn.textContent = tl.on ? 'Ferma' : 'Avvia';
   $('btnTlAsk').disabled = tl.shots.length < 2; $('btnTlClear').disabled = !tl.shots.length || tl.on;
   const out = $('tlOut');
   const first = tl.shots[0], last = tl.shots[tl.shots.length - 1];
   out.className = 'hint' + (tl.err ? ' bad' : tl.on ? ' ok' : '');
-  out.textContent = (tl.on ? `In corso: una foto ${tlLabel(tl.every)}, ${tl.shots.length} finora.` : tl.shots.length ? `Ferma. ${tl.shots.length} foto salvate.` : 'Nessuna osservazione.')
-    + (first ? ` Dalle ${dayHm(first.t)}` + (last !== first ? ` alle ${dayHm(last.t)}.` : '.') : '') + (tl.err ? ' Ultimo errore: ' + tl.err + '.' : '');
+  out.textContent = (tl.on ? `In corso, ${tl.shots.length} foto.` : tl.shots.length ? `${tl.shots.length} foto.` : '')
+    + (first ? ` Dalle ${dayHm(first.t)}` + (last !== first ? ` alle ${dayHm(last.t)}.` : '.') : '') + (tl.err ? ' Problema: ' + tl.err + '.' : '');
   const strip = $('tlStrip');
   strip.innerHTML = tl.shots.slice(-12).map(sh => `<figure data-t="${sh.t}"><img src="${sh.url}" alt=""><figcaption>${hhmm(sh.t)}${sh.diff > .015 ? ' · ' + Math.round(sh.diff * 100) + '%' : ''}</figcaption></figure>`).join('');
 }
@@ -379,8 +379,8 @@ $('tlStrip')?.addEventListener('click', (e) => {
   const sh = tl.shots.find(x => String(x.t) === fg.dataset.t); if (!sh) return;
   closeDrawers(); showImage({ url: sh.url, q: 'Foto delle ' + hhmm(sh.t), credit: 'Osservazione · ' + dayHm(sh.t) + (tlDescribe(sh) ? ' · ' + tlDescribe(sh) : '') });
 });
-$('btnTlStart')?.addEventListener('click', () => { if (tl.on) { tlStop(); toast('Osservazione fermata.'); } else { tlStart(); toast(`📷 Osservo: una foto ${tlLabel()}. Lascia il telefono fermo.`); } });
-$('btnTlClear')?.addEventListener('click', () => { tlClear(); toast('Foto dell\'osservazione cancellate.'); });
+$('btnTlStart')?.addEventListener('click', () => { if (tl.on) { tlStop(); toast('Osservazione fermata.'); } else { tlStart(); toast(`Una foto ${tlLabel()}: lascia fermo il telefono.`); } });
+$('btnTlClear')?.addEventListener('click', () => { tlClear(); toast('Foto cancellate.'); });
 $('btnTlAsk')?.addEventListener('click', () => { closeDrawers(); send('Cosa è successo durante l\'osservazione?'); });
 $('tlBadge')?.addEventListener('pointerdown', (e) => e.stopPropagation());
 $('tlBadge')?.addEventListener('pointerup', (e) => { e.stopPropagation(); openDrawer('settings', 'vista'); setTimeout(() => $('tlSection')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 300); });

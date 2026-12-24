@@ -325,11 +325,11 @@ function playStream(job, gen, loud) {
 async function updateElInfo(remote) {
   const out = $('elOut'); if (!out) return;
   let txt = `Oggi: ${usedToday()} caratteri` + (S.elCap ? ` su ${S.elCap}` : '') +
-    ` (≈ ${Math.round(usedToday() * (/v2_5/.test(S.elModel) ? .5 : 1))} crediti).`;
+    `, circa ${Math.round(usedToday() * (/v2_5/.test(S.elModel) ? .5 : 1))} crediti.`;
   if (remote && hasKey('elevenlabs')) {
     try {
       const r = await apiFetch('https://api.elevenlabs.io/v1/user/subscription', { headers: { 'xi-api-key': S.elKey } });
-      if (r.ok) { const d = await r.json(); if (d.character_limit) txt += ` Crediti rimasti nel piano: ${Math.max(0, d.character_limit - d.character_count).toLocaleString('it-IT')}.`; }
+      if (r.ok) { const d = await r.json(); if (d.character_limit) txt += ` Ne restano ${Math.max(0, d.character_limit - d.character_count).toLocaleString('it-IT')}.`; }
     } catch {}
   }
   out.className = 'hint'; out.textContent = txt;
@@ -493,13 +493,13 @@ function cartesiaJob(text, emo, i, gen, loud, vo) {   // vo: voce diversa da que
 function updateCaInfo() {
   const out = $('caOut'); if (!out) return;
   out.className = 'hint';
-  out.textContent = `Oggi: ${usedToday('cartesia')} caratteri` + (S.caCap ? ` su ${S.caCap}` : '') + ' (1 credito per carattere). Oltre il limite, o se Cartesia non risponde, Kairos usa la voce del dispositivo.';
+  out.textContent = `Oggi: ${usedToday('cartesia')} caratteri` + (S.caCap ? ` su ${S.caCap}` : '') + '.';
 }
 let caVoices = store.get('kairos.caVoices', []);
 function fillCaPick() {
   const all = [...caVoices];
   if (S.caVoice && !all.some(v => v[0] === S.caVoice)) all.unshift([S.caVoice, 'Voce scelta (' + S.caVoice.slice(0, 8) + '…)']);
-  $('sCaPick').innerHTML = (all.length ? '' : '<option value="">— premi "Carica le voci italiane" —</option>') +
+  $('sCaPick').innerHTML = (all.length ? '' : '<option value="">Tocca «Carica le voci italiane»</option>') +
     all.map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join('') + (all.length ? '<option value="">Altra (scrivi l\'ID)</option>' : '');
   $('sCaPick').value = all.some(v => v[0] === S.caVoice) ? S.caVoice : '';
 }
@@ -683,9 +683,8 @@ function updateGmInfo() {
   const out = $('gmOut'); if (!out) return;
   out.className = 'hint';
   const model = S.gmModel !== 'auto' ? S.gmModel : gm.pick || gmBest(gm.models?.list) || GM_FALLBACK;
-  out.textContent = `Oggi: ${usedToday('gemini')} caratteri` + (S.gmCap ? ` su ${S.gmCap}` : '') + ` · modello ${model}.` +
-    (Date.now() < gm.coolUntil ? ` Quota gratuita esaurita: voce del dispositivo per altri ${Math.ceil((gm.coolUntil - Date.now()) / 60000)} min.` : '') +
-    ' Se la quota finisce o Gemini non risponde, Kairos usa la voce del dispositivo e poi riprova da solo.';
+  out.textContent = `Oggi: ${usedToday('gemini')} caratteri` + (S.gmCap ? ` su ${S.gmCap}` : '') + `, modello ${model}.` +
+    (Date.now() < gm.coolUntil ? ` Quota gratuita esaurita: voce del dispositivo per altri ${Math.ceil((gm.coolUntil - Date.now()) / 60000)} min.` : '');
 }
 function fillGmPick() {
   const sel = $('sGmVoice'); if (!sel) return;

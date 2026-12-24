@@ -145,7 +145,7 @@ function lipFromAlign(al, t0) {
    - voci cloud: l'orologio dell'audio è avanti rispetto alle casse (latenza di uscita, molta di più con il
      Bluetooth): usiamo il momento che sta davvero uscendo dal dispositivo (getOutputTimestamp)
    - voce del dispositivo: l'inizio e le parole vengono segnalati prima che l'audio esca: le labbra aspettano
-   - in più una regolazione manuale (Impostazioni → Voce → Sincronia labbra) */
+   - in più una regolazione manuale (Impostazioni → Voce → Labbra a tempo con la voce) */
 const lipUser = () => clamp(+S.lipDelay || 0, -400, 600) / 1000;
 // tempo (nell'orologio dell'audio) del suono che esce adesso dalle casse
 function audibleTime() {
@@ -207,7 +207,7 @@ async function lipCalibrate(out) {
   };
   const listen = (ms, learn) => new Promise(res => { const t0 = performance.now(); poll = setInterval(() => { sample(learn); if (performance.now() - t0 > ms) { clearInterval(poll); res(); } }, 8); });
   try {
-    say('Silenzio un attimo: ascolto il rumore di fondo…');
+    say('Silenzio un attimo…');
     await listen(500, true);
     thr = Math.max(.03, floor * 3);
     // 1. clic attraverso l'audio dell'app (lo stesso percorso di Cartesia ed ElevenLabs)
@@ -228,12 +228,12 @@ async function lipCalibrate(out) {
     if (mid[mid.length - 1] - mid[0] > .08) throw new Error('misura instabile (troppo rumore intorno): riprova in un posto più silenzioso');
     const loop = d[Math.floor(d.length / 2)], real = Math.max(0, loop - inLat);
     const lipMs = Math.round(clamp((real - assumed) * 1000, -300, 500) / 10) * 10;
-    dbg('sincronia', 'clic', { misurati_ms: d.map(x => Math.round(x * 1000)), microfono_ms: Math.round(inLat * 1000), dichiarato_ms: Math.round(assumed * 1000) });
+    dbg('sincronia', 'clic', { misurati_ms: d.map(x => Math.round(x * 1000)), microfono_ms: Math.round(inLat * 1000), dichiarato_ms: Math.round(assumed * 1000), vero_ms: Math.round(real * 1000) });
     S.lipDelay = lipMs; save(); fillForm();
-    let msg = `Casse/cuffie: ritardo vero ${Math.round(real * 1000)} ms, il telefono ne dichiarava ${Math.round(assumed * 1000)} → labbra ${lipMs > 0 ? '+' : ''}${lipMs} ms.`;
+    let msg = `Labbra regolate di ${lipMs > 0 ? '+' : ''}${lipMs} ms.`;
     // 2. voce del dispositivo: tra "inizio" segnalato e voce che si sente passa del tempo
     if (synth) {
-      say(msg + '\nOra provo la voce del dispositivo…');
+      say('Ora provo la voce del dispositivo…');
       const leads = [];
       for (let k = 0; k < 2; k++) {
         onsets.length = 0; lastOn = -1;
@@ -249,10 +249,10 @@ async function lipCalibrate(out) {
       if (leads.length) {
         const lead = Math.round(clamp(leads.sort((a, b) => a - b)[0], 0, 1500));
         S.ttsLeadMs = Math.max(0, lead - lipMs); save();
-        msg += `\nVoce del dispositivo: si sente ${lead} ms dopo l'inizio segnalato → compensato.`;
-      } else msg += '\nVoce del dispositivo: non sono riuscito a misurarla (resta la regolazione predefinita).';
+        dbg('sincronia', 'voce del dispositivo', { ritardo_ms: lead });
+      } else msg += ' La voce del dispositivo non sono riuscito a misurarla.';
     }
-    say(msg + '\nFatto! Se cambi cuffie o casse, rifai la calibrazione.');
+    say(msg + ' Da rifare se cambi cuffie o casse.');
     return msg;
   } finally {
     clearInterval(poll);

@@ -4,7 +4,7 @@
 
 /* ---------- nome dell'utente ----------
    Al primo avvio Kairos chiede come ti chiami e continua a chiederlo finché non lo sa; poi lo salva per sempre
-   (localStorage, Impostazioni → Personalità → Il tuo nome). Lo aggiorna anche se più avanti dici "mi chiamo…". */
+   (localStorage, Impostazioni → Carattere → Come ti chiami tu). Lo aggiorna anche se più avanti dici "mi chiamo…". */
 const nameUnknown = () => !(S.userName || '').trim();
 const NAME_STOP = new Set(['ciao', 'salve', 'ehi', 'hey', 'buongiorno', 'buonasera', 'si', 'sì', 'no', 'ok', 'okay', 'allora', 'beh', 'be', 'ehm', 'io', 'sono', 'mi', 'chiamo', 'il', 'mio', 'nome', 'è', 'e', 'pure', 'chiamami', 'puoi', 'chiamarmi', 'piacere', 'grazie', 'eh', 'ah', 'oh', 'boh']);
 const NAME_BAD = /^(stanco|stanca|qui|qua|io|tu|felice|triste|bene|male|pronto|pronta|un|una|il|lo|la|le|gli|i|a|al|in|di|da|per|con|su|tuo|tua|mio|mia|come|cosa|chi|che|non|anche|ancora|molto|così|cos|ore|ora|oggi|domani|ieri|dove|quando|perché|perche|quanto|quanti|quale|quali|ho|hai|ha|fai|fa|sei|siamo|dimmi|dai|va|vai|grazie|niente|nulla|tutto|boh|basta|aiuto|scusa|aspetta|stop|silenzio|zitto|ascolta|guarda)$/i;
@@ -258,7 +258,7 @@ async function send(text, opts = {}) {
   if (wantTl) {
     const c = tlContext(); tlNote = c.note;
     const u = chatHistory[chatHistory.length - 1]; if (u?.role === 'user') u.content += c.note;
-    if (c.images.length) { tlPics = c.images; showThumb(c.images[c.images.length - 1].url); toast(`📷 Confronto ${c.images.length} foto dell'osservazione…`); setMood('concentrato', { temp: 1e9, i: .8 }); }
+    if (c.images.length) { tlPics = c.images; showThumb(c.images[c.images.length - 1].url); toast(`Confronto ${c.images.length} foto…`); setMood('concentrato', { temp: 1e9, i: .8 }); }
     dbg('osserva', 'analisi', { foto: tl.shots.length, allegate: c.images.length });
   }
   // "che canzone è?": prima ascolta la musica e la riconosce, poi il modello la commenta nel suo carattere
@@ -271,15 +271,15 @@ async function send(text, opts = {}) {
     if (spSong?.playing) {
       const u = chatHistory[chatHistory.length - 1];
       if (u?.role === 'user') u.content += `\n(Su Spotify, sul dispositivo «${spSong.device}», sta suonando «${spSong.title}» di ${spSong.artist}${spSong.album && spSong.album !== spSong.title ? `, dall'album «${spSong.album}»` : ''}. Dillo all'utente e commentalo brevemente nel tuo carattere.)`;
-      toast(`♪ ${spSong.title} — ${spSong.artist}`); dbg('spotify', 'in riproduzione', spSong);
+      toast(`«${spSong.title}» di ${spSong.artist}`); dbg('spotify', 'in riproduzione', spSong);
     } else spSong = null;
   }
   if (wantMusic && !spSong) {
     const secs = clamp(+S.musicSecs || 8, 4, 15);
     try {
-      if (!hasKey('audd')) throw musicErr('Per riconoscere la musica mi serve la chiave di AudD: inseriscila in Impostazioni → Voce.');
+      if (!hasKey('audd')) throw musicErr('Per riconoscere la musica mi serve la chiave di AudD: si scrive in Impostazioni, Musica.');
       thinkingEl.hidden = true; setMood('curioso', { temp: 1e9, i: .9 }); setPhase('listening');
-      youSaid.textContent = '♪ Ascolto la musica…'; toast(`♪ Ascolto la musica per ${secs} secondi…`);
+      youSaid.textContent = ''; toast(`Ascolto la musica, ${secs} secondi…`);
       const rec = await recordMusic(secs);
       if (!alive()) return;
       setMood('pensieroso', { temp: 1e9 }); setPhase('thinking'); thinkingEl.hidden = false; youSaid.textContent = '“' + text + '”';
@@ -290,7 +290,7 @@ async function send(text, opts = {}) {
       if (u?.role === 'user') u.content += song
         ? `\n(Hai appena ascoltato la musica intorno a te. Il riconoscimento musicale dice: «${song.title}» di ${song.artist}` + (song.album && song.album !== song.title ? `, dall'album «${song.album}»` : '') + (song.year ? `, uscito nel ${song.year}` : '') + '. Dillo all\'utente con titolo e artista e commentalo brevemente nel tuo carattere.)'
         : '\n(Hai appena ascoltato la musica intorno a te per qualche secondo, ma il riconoscimento musicale non ha trovato nessuna canzone: forse la musica era troppo bassa, c\'era troppo rumore o non è un brano conosciuto. Dillo all\'utente nel tuo carattere e suggerisci di avvicinare il telefono alla musica.)';
-      if (song) toast(`♪ ${song.title} — ${song.artist}`);
+      if (song) toast(`«${song.title}» di ${song.artist}`);
     } catch (err) {
       if (!alive()) return;
       camErr = err; warn('musica', 'riconoscimento non riuscito', err.message);
@@ -313,7 +313,7 @@ async function send(text, opts = {}) {
   let agentMsg = null, searched = opts.searchRes || null;
   const askSearch = imgFresh || (!opts.internal && !wantMusic && !wantCam && !wantTl && !wantOpen && !wantImg ? (detectSearch(text) || detectFresh(text)) : null);
   if (!searched && askSearch) {
-    thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('🔎 Cerco online: ' + askSearch);
+    thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 }); toast('Cerco: ' + askSearch);
     searched = await research(askSearch);   // non lancia mai errori e ha un tempo massimo
     if (!alive()) return;
     if (searched.failed) toast('La ricerca online non è riuscita.');
@@ -338,7 +338,7 @@ async function send(text, opts = {}) {
   let geoDone = false;
   if (opts.geo || wantGeo) {
     const g = opts.geo || wantGeo;
-    toast(g.type === 'posizione' ? '📍 Leggo la posizione…' : g.type === 'percorso' ? `🧭 Calcolo il percorso per ${g.dest}…` : '🚦 Controllo il traffico…');
+    toast(g.type === 'posizione' ? 'Leggo la posizione…' : g.type === 'percorso' ? `Calcolo il percorso per ${g.dest}…` : 'Controllo il traffico…');
     const note = (await withTimeout(geoCtx(g), 20000)) || '(La posizione o il percorso non sono arrivati in tempo: dillo all\'utente.)';
     if (!alive()) return;
     const u = chatHistory[chatHistory.length - 1]; if (u?.role === 'user') u.content += '\n' + note;
@@ -489,7 +489,7 @@ async function send(text, opts = {}) {
   if (spMusic && !opts.internal) spReqs.push({ cmd: 'metti', arg: openReq.music, fallback: openReq });
   else if (openReq && !opts.internal) launchApp(openReq);
   for (const c of spReqs) {
-    if (!spLinked()) { if (c.cmd === 'metti' && c.arg) launchApp({ music: c.arg, svc: 'spotify' }); else toast('Per comandare Spotify collegalo in Impostazioni → Assistente.'); break; }
+    if (!spLinked()) { if (c.cmd === 'metti' && c.arg) launchApp({ music: c.arg, svc: 'spotify' }); else toast('Per comandare Spotify collegalo in Impostazioni, Musica.'); break; }
     try { const msg = await spCmd(c); toast(msg); dbg('spotify', c.cmd, msg); }
     catch (e) {
       warn('spotify', 'comando non riuscito', e.message);
@@ -522,7 +522,7 @@ async function send(text, opts = {}) {
   // agente: il modello vuole cercare online ([cerca:…]): cerchiamo e gli mandiamo i risultati in un turno automatico
   if (wantSearch && step < AGENT_MAX) {
     busy = true; setPhase('thinking'); thinkingEl.hidden = false; setMood('concentrato', { temp: 1e9, i: .8 });
-    toast('🔎 Cerco online: ' + wantSearch);
+    toast('Cerco: ' + wantSearch);
     dbg('agente', `passo ${step + 1}: il modello vuole cercare`, wantSearch);
     let r;
     try { r = await research(wantSearch); } finally { busy = false; }

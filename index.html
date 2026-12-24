@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
-<meta name="theme-color" content="#0a0620">
+<meta name="theme-color" content="#141312">
 <meta name="description" content="Kairos, il robot con emozioni che sa cogliere il momento giusto">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -11,9 +11,7 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="preload" href="fonts/schibsted-grotesk.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="css/base.css">
 <link rel="stylesheet" href="css/layout.css">
 <link rel="stylesheet" href="css/face.css">
@@ -22,24 +20,36 @@
 <link rel="stylesheet" href="css/symposium.css">
 </head>
 <body>
+<!-- icone a linea dell'app, tutte dello stesso tratto: nel codice si usano con ic('nome') (js/core.js) -->
+<svg class="sprite" width="0" height="0" aria-hidden="true" focusable="false">
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 8h16M4 16h11"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></symbol>
+  <symbol id="i-full" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 20h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></symbol>
+  <symbol id="i-send" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 6v12M15 6v12"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M6 6v12l8.5-6zM18 6v12"/></symbol>
+  <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6.5" y="6.5" width="11" height="11" rx="1.5"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><g fill="currentColor" stroke="none"><circle cx="5.5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18.5" cy="12" r="1.5"/></g></symbol>
+  <symbol id="i-lines" viewBox="0 0 24 24"><path d="M5 7h14M5 12h14M5 17h9"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="13" y="4.5" width="6.5" height="6.5" rx="1.5"/><rect x="4.5" y="13" width="6.5" height="6.5" rx="1.5"/><rect x="13" y="13" width="6.5" height="6.5" rx="1.5"/></symbol>
+  <symbol id="i-circle" viewBox="0 0 24 24"><circle cx="12" cy="12" r="7.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l.8 12.5h8.4L17 7"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v4h-4"/></symbol>
+  <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 19.5S4.5 15 4.5 9.6A4 4 0 0 1 12 7.6a4 4 0 0 1 7.5 2c0 5.4-7.5 9.9-7.5 9.9z"/></symbol>
+</svg>
 <div id="ambient"></div>
-<canvas id="stars"></canvas>
 
 <header class="top">
-  <button class="icon-btn" id="btnHistory" aria-label="Cronologia">
-    <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
-  </button>
+  <button class="icon-btn" id="btnHistory" aria-label="Cronologia"><svg class="ic" aria-hidden="true"><use href="#i-menu"/></svg></button>
   <div class="title"><span id="botName">Kairos</span><small id="moodLabel">neutro</small></div>
   <div class="top-right">
-  <button class="icon-btn" id="btnInstall" aria-label="Installa l'app" hidden>
-    <svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
-  </button>
-  <button class="icon-btn" id="btnFull" aria-label="Schermo intero">
-    <svg viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg>
-  </button>
-  <button class="icon-btn" id="btnSettings" aria-label="Impostazioni">
-    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg>
-  </button>
+    <button class="icon-btn" id="btnInstall" aria-label="Installa l'app" hidden><svg class="ic" aria-hidden="true"><use href="#i-down"/></svg></button>
+    <button class="icon-btn" id="btnFull" aria-label="Schermo intero"><svg class="ic" aria-hidden="true"><use href="#i-full"/></svg></button>
+    <button class="icon-btn" id="btnSettings" aria-label="Impostazioni"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
   </div>
 </header>
 
@@ -131,66 +141,57 @@
 </main>
 
 <form class="composer" id="composer" autocomplete="off">
-  <button type="button" class="mic" id="btnMic" aria-label="Parla">
-    <svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>
-    <span class="ring"></span>
-  </button>
-  <input id="input" type="text" placeholder="Scrivi o tocca il microfono…" enterkeyhint="send">
-  <button type="submit" class="send" id="btnSend" aria-label="Invia">
-    <svg viewBox="0 0 24 24"><path d="M4 12h14M13 6l6 6-6 6"/></svg>
-  </button>
+  <input id="input" type="text" placeholder="Scrivi a Kairos" enterkeyhint="send">
+  <button type="button" class="mic" id="btnMic" aria-label="Parla"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg><span class="ring"></span></button>
+  <button type="submit" class="send" id="btnSend" aria-label="Invia"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></button>
 </form>
 
 <!-- scelta all'avvio: parlare con Kairos o il simposio -->
 <div class="start-pick" id="startPick" hidden role="dialog" aria-modal="true" aria-labelledby="startPickT">
   <div class="sp-card">
-    <h2 id="startPickT">Cosa vuoi fare?</h2>
-    <p class="sp-sub" id="startPickSub"></p>
+    <h2 id="startPickT">Che cosa facciamo?</h2>
     <div class="sp-grid" id="startGrid">
-      <button type="button" data-start="voce"><span class="sp-ic">🎙️</span><b>Parla con Kairos</b><small>A voce ti ascolta e ti risponde; doppio tocco sullo schermo per scrivere in chat.</small></button>
-      <button type="button" data-start="simposio"><span class="sp-ic">🏛️</span><b>Simposio di esperti</b><small>Più esperti discutono un tema, o creano insieme qualcosa di nuovo; alla fine il risultato e il PDF.</small></button>
+      <button type="button" data-start="voce"><b>Parla con Kairos</b><small>A voce o scrivendo</small></button>
+      <button type="button" data-start="simposio"><b>Simposio</b><small>Un tavolo di esperti discute, o crea qualcosa</small></button>
     </div>
     <div class="sp-foot">
-      <button type="button" class="sp-arch" id="startArch" hidden>📚 Simposi salvati</button>
-      <label class="check sp-ask"><input type="checkbox" id="startAskOff"> Non chiedermelo più (lo riattivi in Impostazioni → Comportamento)</label>
+      <button type="button" class="sp-arch" id="startArch" hidden>Simposi salvati</button>
+      <label class="sp-ask"><input type="checkbox" id="startAskOff"> Non chiederlo più</label>
     </div>
   </div>
 </div>
 
-<!-- HISTORY -->
+<!-- cronologia -->
 <aside class="drawer left" id="history" aria-hidden="true">
   <div class="drawer-head">
     <h2>Conversazione</h2>
-    <button class="icon-btn" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="icon-btn" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <div class="log" id="log"></div>
   <button class="ghost danger" id="btnClear">Cancella la memoria</button>
 </aside>
 
-<!-- SETTINGS -->
+<!-- impostazioni -->
 <aside class="drawer right" id="settings" aria-hidden="true">
   <div class="drawer-head">
     <h2>Impostazioni</h2>
-    <button class="icon-btn" data-close aria-label="Chiudi"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="icon-btn" data-close aria-label="Chiudi"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
   </div>
   <nav class="tabs" role="tablist" aria-label="Sezioni delle impostazioni">
-    <button type="button" role="tab" data-tab="ai" aria-selected="true"><span aria-hidden="true">🧠</span>Cervello</button>
-    <button type="button" role="tab" data-tab="persona" aria-selected="false"><span aria-hidden="true">🙂</span>Carattere</button>
-    <button type="button" role="tab" data-tab="voce" aria-selected="false"><span aria-hidden="true">🔊</span>Voce</button>
-    <button type="button" role="tab" data-tab="vista" aria-selected="false"><span aria-hidden="true">📷</span>Vista</button>
-    <button type="button" role="tab" data-tab="musica" aria-selected="false"><span aria-hidden="true">🎵</span>Musica</button>
-    <button type="button" role="tab" data-tab="assist" aria-selected="false"><span aria-hidden="true">📅</span>Assistente</button>
-    <button type="button" role="tab" data-tab="sistema" aria-selected="false"><span aria-hidden="true">⚙️</span>Sistema</button>
+    <button type="button" role="tab" data-tab="ai" aria-selected="true">Cervello</button>
+    <button type="button" role="tab" data-tab="persona" aria-selected="false">Carattere</button>
+    <button type="button" role="tab" data-tab="voce" aria-selected="false">Voce</button>
+    <button type="button" role="tab" data-tab="vista" aria-selected="false">Vista</button>
+    <button type="button" role="tab" data-tab="musica" aria-selected="false">Musica</button>
+    <button type="button" role="tab" data-tab="assist" aria-selected="false">Assistente</button>
+    <button type="button" role="tab" data-tab="sistema" aria-selected="false">Sistema</button>
   </nav>
   <div class="settings-body">
 
     <!-- ===== CERVELLO ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="ai">
       <section>
-        <h3>Modello</h3>
-        <label>Fornitore
-          <select id="sPreset"></select>
-        </label>
+        <label>Fornitore <select id="sPreset"></select></label>
         <label>Chiave API
           <span class="row"><input id="sKey" type="password" placeholder="sk-…" autocomplete="off" spellcheck="false"><button type="button" class="ghost small" id="btnShowKey">Mostra</button></span>
         </label>
@@ -198,26 +199,25 @@
         <label>Modello
           <span class="row"><select id="sModelPick"></select><button type="button" class="ghost small" id="btnModels">Aggiorna</button></span>
         </label>
-        <input id="sModelFilter" type="search" placeholder="Cerca tra i modelli…" hidden>
+        <input id="sModelFilter" type="search" placeholder="Cerca un modello" hidden>
         <p class="hint" id="modelOut"></p>
         <button type="button" class="primary" id="btnTest">Prova connessione</button>
         <p class="hint" id="testOut">La chiave resta solo in questo browser.</p>
       </section>
-      <section id="provModelsBox">
-        <h3>Modello per fornitore</h3>
-        <p class="hint">Il modello della chat con Kairos per ogni fornitore (consigliato Haiku: risponde prima). Il simposio usa un modello suo, più capace (Sonnet per Claude, GPT-6.2 Sol per OpenAI): si cambia nella schermata del simposio, in «Modelli».</p>
-        <div id="provModels"></div>
-      </section>
       <section>
-        <h3>Comportamento</h3>
         <label>Creatività <span class="val" id="vTemp"></span><input id="sTemp" type="range" min="0" max="1.5" step="0.05"></label>
-        <label class="check"><input id="sWebSearch" type="checkbox"> Ricerca web quando non sa qualcosa (Claude e Gemini)</label>
-        <details id="advBox">
-          <summary>Avanzate</summary>
-          <label>ID modello (scritto a mano) <input id="sModel" type="text" spellcheck="false" autocapitalize="off"></label>
+        <label class="check"><input id="sWebSearch" type="checkbox"> Cerca sul web quando non sa qualcosa</label>
+      </section>
+      <section id="provModelsBox">
+        <details><summary>Un modello per ogni fornitore</summary>
+          <div id="provModels"></div>
+          <p class="hint">Vale per la chat. Il simposio ha i suoi modelli, nelle sue opzioni.</p>
+        </details>
+        <details id="advBox"><summary>Avanzate</summary>
+          <label>ID del modello <input id="sModel" type="text" spellcheck="false" autocapitalize="off"></label>
           <label>Tipo di API
             <select id="sKind">
-              <option value="openai">Compatibile OpenAI (chat/completions)</option>
+              <option value="openai">Compatibile OpenAI</option>
               <option value="anthropic">Anthropic (Claude)</option>
               <option value="gemini">Google Gemini</option>
             </select>
@@ -230,128 +230,114 @@
     <!-- ===== CARATTERE ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="persona" hidden>
       <section>
-        <h3>Identità</h3>
-        <label>Nome del robot <input id="sName" type="text" maxlength="24" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
-        <label>Il tuo nome <input id="sUserName" type="text" maxlength="30" placeholder="Te lo chiede al primo avvio" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
+        <div class="two">
+          <label>Come si chiama <input id="sName" type="text" maxlength="24" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
+          <label>Come ti chiami tu <input id="sUserName" type="text" maxlength="30" autocomplete="off" data-lpignore="true" spellcheck="false"></label>
+        </div>
       </section>
       <section>
         <h3>Carattere</h3>
         <div class="persona-grid" id="personaGrid" role="group" aria-label="Carattere"></div>
-        <label id="personaLabel">Istruzioni aggiuntive (facoltative) <textarea id="sPersona" rows="3"></textarea></label>
+        <label id="personaLabel">Istruzioni aggiuntive <textarea id="sPersona" rows="2"></textarea></label>
       </section>
       <section>
-        <h3>Mani e gesti</h3>
-        <label>Quanto gesticola
-          <select id="sGestures">
-            <option value="misurate">Misurate · solo per dare enfasi (consigliato)</option>
-            <option value="italiana">All'italiana · gesticola più spesso</option>
-            <option value="spente">Spente · solo a comando</option>
-          </select>
-        </label>
-        <p class="hint">Le mani di solito restano nascoste: escono, in prospettiva, solo per rafforzare un'espressione. Prova a dire: "applaudi", "saluta", "pollice su", "pollice giù", "fai ok", "fai la V di vittoria", "indicami", "conta fino a tre", "mani in alto", "fai il gesto italiano".</p>
-      </section>
-      <section>
-        <h3>Dialogo e riunione tra Kairos</h3>
-        <p class="hint">Metti due o più dispositivi con Kairos vicini (a un metro o due) con il volume alto, e tocca questo pulsante <b>su tutti</b>,
-          in qualunque ordine, entro un minuto: si cercano con un fischio e si agganciano (con tre o più è una riunione: ognuno ha un colore e un suo modo di discutere).
-          Poi uno di loro ti chiede di cosa parlare: di' un tema oppure "scegliete voi". Discutono come persone vere, anche litigando e parlandosi sopra.
-          Per fermarli di' "basta" o tocca il fumetto in alto; quello che scrivi nella casella diventa un suggerimento per loro.</p>
-        <label class="check"><input id="sLink" type="checkbox"> Collegali anche in rete (più preciso: si passano le parole esatte e i turni via internet; la voce si sente come prima)</label>
-        <label>Codice stanza (facoltativo)
-          <input type="text" id="sLinkRoom" placeholder="vuoto = Kairos sulla stessa rete Wi-Fi" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40">
-        </label>
-        <p class="hint">Scrivi lo <b>stesso</b> codice (lettere, numeri e trattini, es. <i>casa-rossi</i>) su tutti i Kairos se sono su reti diverse
-          (uno in Wi-Fi e uno con i dati) o lontani. Serve il server delle chiavi con il canale attivo (vedi worker/README.md).</p>
-        <button type="button" class="ghost" id="btnDialog">🤖💬🤖 Avvia un dialogo o una riunione tra Kairos</button>
-      </section>
-      <section>
-        <h3>Simposio di esperti (su questo dispositivo)</h3>
-        <p class="hint">Una riunione da 2 a 10 esperti, <b>senza altri dispositivi</b>: scegli tu le discipline (psicologa, antropologo, filosofo…
-          o una qualunque scritta a mano), il tema e l'obiettivo. Discutono a voce attorno a un tavolo, ognuno con il suo volto, la sua voce e il suo temperamento;
-          nell'<b>Osservatorio</b> vedi consenso, polarizzazione, alleanze, cambi d'idea e i comportamenti emergenti. Con <b>«Creare insieme»</b> invece inventano: dai una richiesta qualunque e ti consegnano il risultato, nato dalle idee di tutti. Puoi anche dire "avvia un simposio" o "fai inventare agli esperti un modo nuovo di…" (e la fine della frase la metti tu).</p>
-        <button type="button" class="ghost" id="btnSymposium">🏛️ Apri il simposio di esperti</button>
-        <button type="button" class="ghost" id="btnSymArchive" title="Resoconti e PDF dei simposi passati">📚 Simposi salvati</button>
-        <p class="hint">Ogni simposio concluso si salva da solo qui, con il resoconto e il rapporto PDF. Durante il simposio «📋 Riassunto» e «⬇️ PDF finora»
-          riassumono quello che si è detto fino a quel momento, senza fermare la discussione.</p>
-        <h4>☁️ Archivio su GitHub</h4>
-        <p class="hint">Ogni simposio concluso si salva anche su GitHub (rapporto PDF e resoconto in Markdown), nel ramo <code>simposi</code> del repository,
-          così lo apri da qualsiasi dispositivo in «📚 Simposi salvati» o su github.com. Basta che il server delle chiavi abbia <code>GITHUB_TOKEN</code>;
-          altrimenti scrivi qui un tuo token (GitHub → Settings → Developer settings → Fine-grained tokens, solo questo repository, permesso «Contents: Read and write»).
-          <b>Attenzione:</b> se il repository è pubblico, i simposi li può leggere chiunque: meglio un repository privato.</p>
-        <label>Repository <input id="sGhRepo" type="text" placeholder="proprietario/nome (vuoto = quello dell'app)" autocomplete="off" spellcheck="false"></label>
-        <label>Token GitHub
-          <span class="row"><input id="sGhToken" type="password" placeholder="github_pat_… (facoltativo con il server delle chiavi)" autocomplete="off"><button type="button" class="ghost small" id="btnShowGhToken">Mostra</button></span></label>
-        <p class="hint" id="sGhHint"></p>
-      </section>
-      <section>
-        <h3>Risposte e memoria</h3>
-        <label>Lunghezza delle risposte
+        <h3>Risposte</h3>
+        <label>Lunghezza
           <select id="sReplyLen">
-            <option value="breve">Brevi · 1-2 frasi (risparmia di più)</option>
-            <option value="normale">Normali · 2-3 frasi</option>
-            <option value="lunga">Lunghe · fino a un paragrafo</option>
+            <option value="breve">Brevi</option>
+            <option value="normale">Normali</option>
+            <option value="lunga">Lunghe</option>
           </select>
         </label>
-        <label>Messaggi ricordati per risposta <span class="val" id="vHist"></span><input id="sHistLen" type="range" min="2" max="30" step="2"></label>
+        <label>Messaggi che tiene a mente <span class="val" id="vHist"></span><input id="sHistLen" type="range" min="2" max="30" step="2"></label>
         <label class="check"><input id="sMemory" type="checkbox"> Ricorda la conversazione tra una visita e l'altra</label>
       </section>
       <section>
         <h3>Comportamento</h3>
-        <label class="check"><input id="sStartAsk" type="checkbox"> All'avvio chiedimi se parlare con Kairos o aprire il simposio di esperti</label>
-        <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero (doppio tocco per i comandi)</label>
+        <label class="check"><input id="sStartAsk" type="checkbox"> All'avvio chiedi che cosa fare</label>
+        <label class="check"><input id="sStartFs" type="checkbox"> Avvia a schermo intero</label>
         <label class="check"><input id="sMotion" type="checkbox"> Reagisce ai movimenti del telefono</label>
         <p class="hint" id="motionOut"></p>
-        <label class="check"><input id="sNudge" type="checkbox"> Richiama la mia attenzione se non lo uso</label>
+        <label class="check"><input id="sNudge" type="checkbox"> Cerca la mia attenzione se non lo uso</label>
         <div id="nudgeBox">
-          <label>Ogni quanto, più o meno
+          <label>Ogni quanto
             <select id="sNudgeMin">
-              <option value="3">Circa ogni 3 minuti</option>
-              <option value="5">Circa ogni 5 minuti</option>
-              <option value="10">Circa ogni 10 minuti</option>
-              <option value="20">Circa ogni 20 minuti</option>
-              <option value="30">Circa ogni 30 minuti</option>
-              <option value="60">Circa ogni ora</option>
+              <option value="3">3 minuti</option>
+              <option value="5">5 minuti</option>
+              <option value="10">10 minuti</option>
+              <option value="20">20 minuti</option>
+              <option value="30">30 minuti</option>
+              <option value="60">Un'ora</option>
             </select>
           </label>
         </div>
+        <label>Quanto gesticola
+          <select id="sGestures">
+            <option value="misurate">Poco</option>
+            <option value="italiana">All'italiana</option>
+            <option value="spente">Solo a comando</option>
+          </select>
+        </label>
+        <p class="hint">Prova a dirgli «saluta», «applaudi», «conta fino a tre».</p>
+      </section>
+      <section>
+        <h3>Simposio</h3>
+        <span class="row"><button type="button" class="ghost" id="btnSymposium">Apri il simposio</button><button type="button" class="ghost" id="btnSymArchive">Simposi salvati</button></span>
+        <details><summary>Archivio su GitHub</summary>
+          <p class="hint">Ogni simposio finisce nel ramo <code>simposi</code> del repository, così lo apri da ogni dispositivo. Se il repository è pubblico, lo può leggere chiunque.</p>
+          <label>Repository <input id="sGhRepo" type="text" placeholder="proprietario/nome" autocomplete="off" spellcheck="false"></label>
+          <label>Token
+            <span class="row"><input id="sGhToken" type="password" placeholder="github_pat_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowGhToken">Mostra</button></span></label>
+          <p class="hint"><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crea il token</a>, solo per questo repository, con il permesso «Contents: Read and write». In alternativa, <code>GITHUB_TOKEN</code> sul server delle chiavi.</p>
+          <p class="hint" id="sGhHint"></p>
+        </details>
+      </section>
+      <section>
+        <h3>Dialogo tra Kairos</h3>
+        <button type="button" class="ghost" id="btnDialog">Avvia un dialogo</button>
+        <details><summary>Come funziona</summary>
+          <p class="hint">Metti vicini due o più dispositivi con Kairos, volume alto, e tocca «Avvia un dialogo» su tutti entro un minuto: si trovano con un fischio.
+            Poi uno di loro ti chiede di che cosa parlare. Per fermarli di' «basta»; quello che scrivi nella casella diventa un suggerimento per loro.</p>
+          <label class="check"><input id="sLink" type="checkbox"> Collegali anche in rete, è più preciso</label>
+          <label>Codice stanza <input type="text" id="sLinkRoom" placeholder="es. casa-rossi" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="40"></label>
+          <p class="hint">Serve solo se sono su reti diverse: lo stesso codice su tutti. In rete ci vuole il server delle chiavi con il canale attivo.</p>
+        </details>
       </section>
     </div>
 
     <!-- ===== VOCE ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="voce" hidden>
       <section>
-        <h3>Conversazione</h3>
         <label class="check"><input id="sTts" type="checkbox"> Parla ad alta voce</label>
-        <label class="check"><input id="sHands" type="checkbox"> Mani libere (riascolta dopo ogni risposta)</label>
+        <label class="check"><input id="sHands" type="checkbox"> Mani libere: riascolta dopo ogni risposta</label>
         <label class="check"><input id="sBargeIn" type="checkbox"> Puoi interromperlo parlandogli sopra</label>
         <div id="bargeBox">
-          <label>Sensibilità all'interruzione
+          <label>Sensibilità
             <select id="sBargeSens">
-              <option value="bassa">Bassa · ambienti rumorosi</option>
+              <option value="bassa">Bassa, per ambienti rumorosi</option>
               <option value="media">Media</option>
-              <option value="alta">Alta · ambienti silenziosi</option>
+              <option value="alta">Alta, per ambienti silenziosi</option>
             </select>
           </label>
         </div>
-        <p class="hint" id="bargeOut">Se si interrompe da solo per eco o rumore, abbassa la sensibilità.</p>
-        <label>Se non sente nulla mentre ascolta
+        <p class="hint" id="bargeOut">Se si interrompe da solo, abbassa la sensibilità.</p>
+        <label>Se non sente nulla
           <select id="sMicQuiet">
             <option value="0">Resta in silenzio</option>
-            <option value="30">Dopo 30 secondi dice "non sento, prova a ripetere"</option>
-            <option value="60">Dopo 1 minuto dice "non sento, prova a ripetere"</option>
-            <option value="120">Dopo 2 minuti dice "non sento, prova a ripetere"</option>
+            <option value="30">Lo dice dopo 30 secondi</option>
+            <option value="60">Lo dice dopo un minuto</option>
+            <option value="120">Lo dice dopo due minuti</option>
           </select>
         </label>
-        <p class="hint">Lo ripete al massimo 3 volte, sempre più di rado. Se il microfono non riceve audio lo dice e lo riavvia.</p>
       </section>
       <section>
-        <h3>Motore vocale</h3>
+        <h3>Voce</h3>
         <label>Motore
           <select id="sEngine">
-            <option value="browser">Voce del dispositivo (gratis)</option>
-            <option value="cartesia">Cartesia Sonic (realistica ed economica)</option>
-            <option value="eleven">ElevenLabs (realistica)</option>
-            <option value="gemini">Google Gemini (realistica, piano gratuito)</option>
+            <option value="browser">Voce del dispositivo, gratis</option>
+            <option value="cartesia">Cartesia Sonic, realistica</option>
+            <option value="eleven">ElevenLabs, realistica</option>
+            <option value="gemini">Google Gemini, realistica e gratis</option>
           </select>
         </label>
         <label>Lingua <input id="sLang" type="text" placeholder="it-IT"></label>
@@ -360,21 +346,19 @@
           <label>Chiave API ElevenLabs
             <span class="row"><input id="sElKey" type="password" placeholder="sk_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowElKey">Mostra</button></span>
           </label>
-          <label>Voce
-            <select id="sElPick"></select>
-          </label>
+          <label>Voce <select id="sElPick"></select></label>
           <label>ID voce <input id="sElVoice" type="text" placeholder="voice_id"></label>
           <button type="button" class="ghost" id="btnElVoices">Carica le mie voci</button>
           <label>Modello
             <select id="sElModel">
-              <option value="eleven_flash_v2_5">Flash v2.5 · economico (½ credito/car.)</option>
-              <option value="eleven_multilingual_v2">Multilingual v2 · qualità top (1 credito/car.)</option>
-              <option value="eleven_v3">Eleven v3 · la più espressiva (1 credito/car.)</option>
+              <option value="eleven_flash_v2_5">Flash v2.5, economico</option>
+              <option value="eleven_multilingual_v2">Multilingual v2, qualità alta</option>
+              <option value="eleven_v3">Eleven v3, il più espressivo</option>
             </select>
           </label>
-          <label class="check"><input id="sElExpr" type="checkbox"> Voce più espressiva nelle emozioni forti</label>
+          <label class="check"><input id="sElExpr" type="checkbox"> Più espressiva nelle emozioni forti</label>
           <label class="check"><input id="sElCache" type="checkbox"> Riusa gli audio già generati</label>
-          <label>Limite caratteri al giorno (0 = nessuno) <input id="sElCap" type="number" min="0" step="100" inputmode="numeric"></label>
+          <label>Caratteri al giorno, al massimo (0 = nessun limite) <input id="sElCap" type="number" min="0" step="100" inputmode="numeric"></label>
           <button type="button" class="primary" id="btnElTest">Prova la voce</button>
           <p class="hint" id="elOut"></p>
         </div>
@@ -383,22 +367,20 @@
           <label>Chiave API Cartesia
             <span class="row"><input id="sCaKey" type="password" placeholder="sk_car_…" autocomplete="off"><button type="button" class="ghost small" id="btnShowCaKey">Mostra</button></span>
           </label>
-          <p class="hint"><a href="https://play.cartesia.ai/keys" target="_blank" rel="noopener">Crea qui la chiave</a></p>
-          <label>Voce
-            <select id="sCaPick"></select>
-          </label>
+          <p class="hint"><a href="https://play.cartesia.ai/keys" target="_blank" rel="noopener">Crea la chiave</a></p>
+          <label>Voce <select id="sCaPick"></select></label>
           <label>ID voce <input id="sCaVoice" type="text" placeholder="voice id"></label>
           <button type="button" class="ghost" id="btnCaVoices">Carica le voci italiane</button>
           <label>Modello
             <select id="sCaModel">
-              <option value="sonic-3">Sonic-3 · più naturale, emozioni nella voce</option>
-              <option value="sonic-2">Sonic-2 · versione precedente</option>
+              <option value="sonic-3">Sonic-3, il più naturale</option>
+              <option value="sonic-2">Sonic-2</option>
             </select>
           </label>
           <label class="check"><input id="sCaExpr" type="checkbox"> La voce segue le emozioni del volto</label>
           <label class="check"><input id="sCaCache" type="checkbox"> Riusa gli audio già generati</label>
-          <label>Limite caratteri al giorno (0 = nessuno) <input id="sCaCap" type="number" min="0" step="100" inputmode="numeric"></label>
-          <button type="button" class="primary" id="btnCaTest">Prova e controlla la voce</button>
+          <label>Caratteri al giorno, al massimo (0 = nessun limite) <input id="sCaCap" type="number" min="0" step="100" inputmode="numeric"></label>
+          <button type="button" class="primary" id="btnCaTest">Prova la voce</button>
           <p class="hint" id="caOut"></p>
         </div>
 
@@ -406,45 +388,44 @@
           <label>Chiave API Gemini
             <span class="row"><input id="sGmKey" type="password" placeholder="AIza…" autocomplete="off"><button type="button" class="ghost small" id="btnShowGmKey">Mostra</button></span>
           </label>
-          <p class="hint"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Crea qui la chiave gratuita</a> (Google AI Studio). Se usi Gemini anche come "cervello", lascia vuoto: usa la stessa chiave.</p>
+          <p class="hint"><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Crea la chiave gratuita</a>. Se Gemini è anche il cervello, lascia vuoto.</p>
           <label>Voce <select id="sGmVoice"></select></label>
           <label>Modello <select id="sGmModel"></select></label>
-          <button type="button" class="ghost" id="btnGmModels">Aggiorna l'elenco dei modelli</button>
-          <label class="check"><input id="sGmCache" type="checkbox"> Riusa gli audio già generati (risparmia quota)</label>
-          <label>Limite caratteri al giorno (0 = nessuno) <input id="sGmCap" type="number" min="0" step="100" inputmode="numeric"></label>
-          <button type="button" class="primary" id="btnGmTest">Prova e controlla la voce</button>
+          <button type="button" class="ghost" id="btnGmModels">Aggiorna i modelli</button>
+          <label class="check"><input id="sGmCache" type="checkbox"> Riusa gli audio già generati</label>
+          <label>Caratteri al giorno, al massimo (0 = nessun limite) <input id="sGmCap" type="number" min="0" step="100" inputmode="numeric"></label>
+          <button type="button" class="primary" id="btnGmTest">Prova la voce</button>
           <p class="hint" id="gmOut"></p>
         </div>
 
         <div id="brBox">
-          <label>Voce del dispositivo <select id="sVoice"></select></label>
+          <label>Voce <select id="sVoice"></select></label>
           <label>Velocità <span class="val" id="vRate"></span><input id="sRate" type="range" min="0.6" max="1.6" step="0.05"></label>
           <label>Tono <span class="val" id="vPitch"></span><input id="sPitch" type="range" min="0.5" max="2" step="0.05"></label>
         </div>
       </section>
       <section>
-        <h3>Sincronia labbra</h3>
+        <h3>Labbra a tempo con la voce</h3>
         <label>Ritardo <span class="val" id="vLipDelay"></span><input id="sLipDelay" type="range" min="-300" max="500" step="10"></label>
-        <button type="button" class="ghost" id="btnLipCal">Calibra automaticamente</button>
-        <p class="hint" id="lipCalOut">Volume alto, in un posto tranquillo. Rifallo se cambi cuffie o casse.</p>
+        <button type="button" class="ghost" id="btnLipCal">Calibra da solo</button>
+        <p class="hint" id="lipCalOut">Volume alto, in un posto tranquillo.</p>
       </section>
     </div>
 
     <!-- ===== VISTA ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="vista" hidden>
       <section>
-        <h3>Fotocamera</h3>
-        <label>Per "cosa vedi?"
+        <label>Fotocamera per «che cosa vedi?»
           <select id="sCamMode">
-            <option value="auto">Automatica: posteriore, frontale solo per te</option>
-            <option value="environment">Sempre posteriore</option>
-            <option value="user">Sempre frontale</option>
+            <option value="auto">Automatica</option>
+            <option value="environment">Posteriore</option>
+            <option value="user">Frontale</option>
           </select>
         </label>
-        <p class="hint">Serve un modello che veda le immagini (es. GPT-4o mini, Claude, Gemini).</p>
+        <p class="hint">Serve un modello che sappia vedere le immagini.</p>
       </section>
       <section id="tlSection">
-        <h3>Osservazione a intervalli</h3>
+        <h3>Osservazione</h3>
         <label>Una foto
           <select id="sTlEvery">
             <option value="1">Ogni minuto</option>
@@ -455,32 +436,33 @@
             <option value="300">Ogni 5 ore</option>
           </select>
         </label>
-        <label>Fotocamera
-          <select id="sTlCam">
-            <option value="environment">Posteriore</option>
-            <option value="user">Frontale</option>
-          </select>
-        </label>
-        <label>Foto conservate al massimo
-          <select id="sTlMax">
-            <option value="24">24</option>
-            <option value="48">48</option>
-            <option value="96">96</option>
-            <option value="200">200</option>
-          </select>
-        </label>
-        <span class="row tl-row"><button type="button" class="ghost" id="btnTlStart">● Avvia l'osservazione</button><button type="button" class="ghost small" id="btnTlAsk">Cosa è successo?</button><button type="button" class="ghost small" id="btnTlClear">Cancella foto</button></span>
+        <div class="two">
+          <label>Fotocamera
+            <select id="sTlCam">
+              <option value="environment">Posteriore</option>
+              <option value="user">Frontale</option>
+            </select>
+          </label>
+          <label>Foto da tenere
+            <select id="sTlMax">
+              <option value="24">24</option>
+              <option value="48">48</option>
+              <option value="96">96</option>
+              <option value="200">200</option>
+            </select>
+          </label>
+        </div>
+        <span class="row tl-row"><button type="button" class="ghost" id="btnTlStart">Avvia</button><button type="button" class="ghost small" id="btnTlAsk">Che cosa è successo?</button><button type="button" class="ghost small" id="btnTlClear">Cancella le foto</button></span>
         <p class="hint" id="tlOut"></p>
         <div class="tl-strip" id="tlStrip"></div>
-        <p class="hint">Telefono fermo, Kairos aperto in primo piano e in carica. Le foto restano solo in questo browser.</p>
+        <p class="hint">Telefono fermo e in carica, Kairos aperto. Le foto restano in questo browser.</p>
       </section>
     </div>
 
     <!-- ===== MUSICA ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="musica" hidden>
       <section>
-        <h3>Riproduzione</h3>
-        <label>App per la musica a voce
+        <label>Metti la musica su
           <select id="sMusicApp">
             <option value="spotify">Spotify</option>
             <option value="youtube">YouTube</option>
@@ -491,111 +473,95 @@
         </label>
       </section>
       <section>
-        <h3>Riconoscimento brani</h3>
+        <h3>Che canzone è?</h3>
         <label>Chiave API AudD
           <span class="row"><input id="sAuddKey" type="password" placeholder="api_token" autocomplete="off"><button type="button" class="ghost small" id="btnShowAuddKey">Mostra</button></span>
         </label>
+        <p class="hint"><a href="https://dashboard.audd.io/" target="_blank" rel="noopener">Crea la chiave</a></p>
         <label>Secondi di ascolto <input id="sMusicSecs" type="number" min="4" max="15" step="1" inputmode="numeric"></label>
-        <p class="hint"><a href="https://dashboard.audd.io/" target="_blank" rel="noopener">Crea qui la chiave AudD</a></p>
       </section>
       <section>
-        <h3>Spotify (Premium)</h3>
-        <label>Client ID
-          <input id="sSpClientId" type="text" placeholder="32 caratteri, da developer.spotify.com" spellcheck="false" autocapitalize="off" autocomplete="off">
-        </label>
-        <span class="row"><button type="button" class="ghost" id="btnSp">Collega Spotify</button><button type="button" class="ghost small" id="btnSpOff">Scollega</button></span>
+        <h3>Spotify Premium</h3>
+        <label>Client ID <input id="sSpClientId" type="text" placeholder="32 caratteri" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+        <span class="row"><button type="button" class="ghost" id="btnSp">Collega</button><button type="button" class="ghost small" id="btnSpOff">Scollega</button></span>
+        <p class="hint" id="spHint">Crea un'app su <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a> e registra questo Redirect URI:</p>
         <p class="hint" id="spOut"></p>
-        <p class="hint">Crea un'app su <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">developer.spotify.com</a> con l'indirizzo qui sopra come Redirect URI.</p>
       </section>
     </div>
 
     <!-- ===== ASSISTENTE ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="assist" hidden>
       <section>
-        <h3>Sveglie e timer</h3>
-        <label>Dove suonano
+        <label>Sveglie e timer suonano
           <select id="sClockMode">
-            <option value="telefono">Nell'Orologio del telefono (Android)</option>
-            <option value="kairos">In Kairos (finché è aperto)</option>
+            <option value="telefono">Nell'Orologio di Android</option>
+            <option value="kairos">In Kairos, finché è aperto</option>
           </select>
         </label>
-        <p class="hint">Su iPhone e computer suonano sempre in Kairos.</p>
-        <span class="row"><button type="button" class="ghost small" id="btnClockList">Timer e sveglie attivi</button><button type="button" class="ghost small" id="btnClockTest">Prova la suoneria</button></span>
+        <span class="row"><button type="button" class="ghost small" id="btnClockList">Attivi adesso</button><button type="button" class="ghost small" id="btnClockTest">Prova la suoneria</button></span>
       </section>
       <section>
         <h3>Google Calendar</h3>
-        <label>Client ID OAuth (facoltativo)
-          <input id="sGClientId" type="text" placeholder="1234-abc.apps.googleusercontent.com" spellcheck="false" autocapitalize="off" autocomplete="off">
-        </label>
-        <button type="button" class="ghost" id="btnGcal">Collega Google Calendar</button>
+        <label>Client ID OAuth <input id="sGClientId" type="text" placeholder="1234-abc.apps.googleusercontent.com" spellcheck="false" autocapitalize="off" autocomplete="off"></label>
+        <button type="button" class="ghost" id="btnGcal">Collega</button>
         <p class="hint" id="gcalOut"></p>
-        <p class="hint">Crealo su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud Console</a> (Calendar API, client "Applicazione web").</p>
+        <p class="hint">Si crea su <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud</a>: Calendar API, client «Applicazione web».</p>
       </section>
       <section>
-        <h3>Percorsi e traffico</h3>
-        <label>Indirizzo di casa
-          <input id="sHomeAddr" type="text" placeholder="Via Roma 1, Milano" autocomplete="street-address">
-        </label>
-        <label>Indirizzo del lavoro
-          <input id="sWorkAddr" type="text" placeholder="Via Torino 10, Milano" autocomplete="off">
-        </label>
-        <label>Chiave TomTom (facoltativa, traffico in tempo reale)
-          <input id="sTtKey" type="password" placeholder="chiave gratuita da developer.tomtom.com" autocomplete="off">
-        </label>
-        <p class="hint"><a href="https://developer.tomtom.com/" target="_blank" rel="noopener">Crea qui la chiave TomTom</a></p>
+        <h3>Percorsi</h3>
+        <label>Casa <input id="sHomeAddr" type="text" placeholder="Via Roma 1, Milano" autocomplete="street-address"></label>
+        <label>Lavoro <input id="sWorkAddr" type="text" placeholder="Via Torino 10, Milano" autocomplete="off"></label>
+        <label>Chiave TomTom, per il traffico <input id="sTtKey" type="password" autocomplete="off"></label>
+        <p class="hint"><a href="https://developer.tomtom.com/" target="_blank" rel="noopener">Crea la chiave</a></p>
       </section>
       <section>
-        <h3>Rubrica</h3>
-        <span class="row tl-row"><button type="button" class="ghost small" id="btnContactsPick">Dalla rubrica</button><button type="button" class="ghost small" id="btnContactsVcf">File .vcf</button><button type="button" class="ghost small" id="btnContactsGoogle">Google Contatti</button><button type="button" class="ghost small" id="btnContactsClear">Cancella</button></span>
+        <h3>Contatti</h3>
+        <span class="row tl-row"><button type="button" class="ghost small" id="btnContactsPick">Dalla rubrica</button><button type="button" class="ghost small" id="btnContactsVcf">Da un file .vcf</button><button type="button" class="ghost small" id="btnContactsGoogle">Da Google</button><button type="button" class="ghost small" id="btnContactsClear">Cancella</button></span>
         <input id="contactsFile" type="file" accept=".vcf,text/vcard,text/x-vcard" hidden>
         <p class="hint" id="contactsOut"></p>
-        <p class="hint">I contatti restano solo in questo browser.</p>
+        <p class="hint">Restano solo in questo browser.</p>
       </section>
       <section>
-        <h3>File e documenti</h3>
+        <h3>File</h3>
         <span class="row tl-row"><button type="button" class="ghost small" id="btnFsPick">Scegli la cartella</button><button type="button" class="ghost small" id="btnFsForget">Dimentica la cartella</button></span>
         <p class="hint" id="fsOut"></p>
-        <p class="hint">Chiedi "scrivi un PDF con…", "salva un file Word con il riassunto", "crea un Markdown con la lista della spesa": Kairos scrive il file (Markdown, PDF, Word, HTML, testo, CSV, JSON o codice) e lo salva nella cartella che hai autorizzato. Dove il browser non permette di scegliere una cartella (iPhone, Android) il file viene scaricato.</p>
+        <p class="hint">Chiedigli «scrivi un PDF con…» o «salva un file Word con il riassunto».</p>
       </section>
     </div>
 
     <!-- ===== SISTEMA ===== -->
     <div class="tab-panel" role="tabpanel" data-panel="sistema" hidden>
       <section id="installBox">
-        <h3>Installa</h3>
-        <button type="button" class="primary" id="btnInstall2">Installa Kairos sul dispositivo</button>
+        <button type="button" class="primary" id="btnInstall2">Installa Kairos</button>
         <p class="hint" id="installOut"></p>
       </section>
       <section>
         <h3>Server delle chiavi</h3>
-        <label>Indirizzo (Cloudflare Worker)
-          <input id="sProxyUrl" type="url" placeholder="https://kairos-keys.tuonome.workers.dev" spellcheck="false" autocapitalize="off">
-        </label>
-        <label>Password (se impostata) <input id="sProxyPass" type="password" autocomplete="off"></label>
+        <label>Indirizzo <input id="sProxyUrl" type="url" placeholder="https://kairos-keys.tuonome.workers.dev" spellcheck="false" autocapitalize="off"></label>
+        <label>Password <input id="sProxyPass" type="password" autocomplete="off"></label>
         <p class="hint" id="proxyOut"></p>
       </section>
       <section>
-        <h3>Consumi</h3>
-        <pre class="usage" id="usageOut"></pre>
-        <span class="row"><button type="button" class="ghost small" id="btnUsage">Aggiorna</button><button type="button" class="ghost small" id="btnUsageReset">Azzera</button></span>
-      </section>
-      <section>
-        <h3>Diagnostica</h3>
-        <label class="check"><input id="sDebug" type="checkbox"> Registro nella console del browser</label>
-        <button type="button" class="ghost" id="btnCopyLog">Copia il registro</button>
-        <p class="hint" id="logOut"></p>
-      </section>
-      <section>
-        <h3>Prova le emozioni</h3>
-        <label>Intensità <span class="val" id="vInt">1.00</span><input id="sInt" type="range" min="0.2" max="1" step="0.05" value="1"></label>
-        <div class="emo-grid" id="emoGrid"></div>
+        <details><summary>Consumi</summary>
+          <pre class="usage" id="usageOut"></pre>
+          <span class="row"><button type="button" class="ghost small" id="btnUsage">Aggiorna</button><button type="button" class="ghost small" id="btnUsageReset">Azzera</button></span>
+        </details>
+        <details><summary>Prova le emozioni</summary>
+          <label>Intensità <span class="val" id="vInt">1,00</span><input id="sInt" type="range" min="0.2" max="1" step="0.05" value="1"></label>
+          <div class="emo-grid" id="emoGrid"></div>
+        </details>
+        <details><summary>Diagnostica</summary>
+          <label class="check"><input id="sDebug" type="checkbox"> Registro nella console del browser</label>
+          <button type="button" class="ghost" id="btnCopyLog">Copia il registro</button>
+          <p class="hint" id="logOut"></p>
+        </details>
       </section>
       <p class="hint" id="appVersion"></p>
     </div>
   </div>
 </aside>
 <div class="scrim" id="scrim"></div>
-<div class="fs-hint" id="fsHint">Tocca per parlare · doppio tocco per i comandi</div>
+<div class="fs-hint" id="fsHint">Tocca per parlare, due tocchi per i comandi</div>
 <!-- simposio: riunione di esperti su questo dispositivo (js/symposium.js) -->
 <div class="sym" id="sym" hidden role="dialog" aria-modal="true" aria-label="Simposio di esperti">
   <!-- il bagliore dei volti degli esperti: lo stesso del volto di Kairos (#glow) -->
@@ -603,218 +569,219 @@
     <feGaussianBlur id="symBlurA" stdDeviation="4" result="b1"/><feGaussianBlur id="symBlurB" in="SourceGraphic" stdDeviation="12" result="b2"/>
     <feMerge><feMergeNode in="b2"/><feMergeNode in="b1"/><feMergeNode in="SourceGraphic"/></feMerge></filter></svg>
   <header class="sym-top">
-    <b>🏛️ <span>Simposio</span></b>
+    <b id="symMeetTitle">Simposio</b>
     <div class="sym-line">
       <span class="sym-clock" id="symClock" hidden></span>
       <span class="sym-status" id="symStatus" role="status"></span>
     </div>
-    <button type="button" class="sym-btn" id="symPause" hidden aria-label="Pausa">⏸ <span>Pausa</span></button>
-    <button type="button" class="sym-btn" id="symSkip" hidden title="Salta il resto di questo intervento e passa al successivo" aria-label="Salta all'intervento successivo">⏭ <span>Salta</span></button>
-    <button type="button" class="sym-btn" id="symVoiceBtn" hidden title="Voce, velocità e volume, anche durante il simposio" aria-label="Impostazioni della voce" aria-expanded="false">🔊 <span>Voce</span></button>
-    <button type="button" class="sym-btn" id="symEnd" hidden title="Ancora qualche battuta, poi il simposio finisce" aria-label="Concludi">🏁 <span>Concludi</span></button>
-    <button type="button" class="sym-btn" id="symMore" hidden title="Aggiungi altri interventi, anche a simposio finito" aria-label="Continua la discussione" aria-expanded="false">▶ <span class="keep">Continua</span></button>
-    <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
-    <button type="button" class="sym-btn" id="symViewBtn" hidden title="Riunione a griglia o dettagli (anche con un doppio tocco)" aria-label="Dettagli">☰ <span>Dettagli</span></button>
-    <button type="button" class="sym-btn" id="symNew" hidden aria-label="Nuovo simposio">＋ <span>Nuovo</span></button>
-    <button type="button" class="sym-btn" id="symArchBtn" title="Simposi salvati: resoconti e PDF dei simposi passati" aria-label="Archivio dei simposi">📚 <span>Archivio</span></button>
-    <button type="button" class="sym-btn" id="symRecapBtn" hidden title="Riassunto di quello che si è detto (anche durante il simposio): il racconto di che cosa è successo, letto a voce, con punti nuovi e valore aggiunto" aria-label="Riassunto">📋 <span>Resoconto</span></button>
-    <button type="button" class="sym-btn sym-pdfbtn" id="symPdf" hidden title="Rapporto PDF: sintesi, punti nuovi e interessanti, valore aggiunto, statistiche dell'Osservatorio e verbale" aria-label="Scarica il rapporto PDF">⬇️ <span>Scarica PDF</span></button>
-    <button type="button" class="sym-btn" id="symExport" hidden title="Verbale in Markdown" aria-label="Esporta">📄 <span>Esporta</span></button>
-    <button type="button" class="sym-btn close" id="symClose" aria-label="Chiudi il simposio">✕</button>
-    <div class="sym-vpop" id="symVoicePop" role="dialog" aria-label="Voce del simposio" hidden>
-      <label class="check"><input type="checkbox" id="symLvVoice"> Falli parlare a voce</label>
-      <label class="sym-field">Velocità della voce <span class="val" id="symLvSpeedV"></span>
-        <input type="range" id="symLvSpeed" min="0.7" max="1.6" step="0.05"></label>
-      <label class="sym-field">Volume <span class="val" id="symLvVolV"></span>
-        <input type="range" id="symLvVol" min="0.1" max="1" step="0.05"></label>
-      <label class="check"><input type="checkbox" id="symLvReal"> Discussione realistica (interruzioni e commenti)</label>
-      <p class="hint">Vale dalla prossima frase. Con le voci cloud la velocità non cambia (la decide il servizio).</p>
+    <div class="sym-ctl">
+    <button type="button" class="sym-ib" id="symPause" hidden title="Pausa" aria-label="Pausa"><svg class="ic" aria-hidden="true"><use href="#i-pause"/></svg></button>
+    <button type="button" class="sym-ib" id="symSkip" hidden title="Salta questo intervento" aria-label="Salta all'intervento successivo"><svg class="ic" aria-hidden="true"><use href="#i-skip"/></svg></button>
+    <button type="button" class="sym-ib" id="symViewBtn" hidden title="Dettagli" aria-label="Dettagli"><svg class="ic" aria-hidden="true"><use href="#i-lines"/></svg></button>
     </div>
-    <div class="sym-vpop" id="symMorePop" role="dialog" aria-label="Quanti interventi aggiungere" hidden>
-      <b>Continua la discussione</b>
-      <p class="hint" id="symMoreHint"></p>
-      <div class="sym-popacts">
-        <button type="button" class="sym-btn" data-more="6">+6</button>
-        <button type="button" class="sym-btn" data-more="12">+12</button>
-        <button type="button" class="sym-btn" data-more="24">+24</button>
-        <button type="button" class="sym-btn" data-more="999">Senza limite</button>
-      </div>
+    <div class="sym-nav">
+    <button type="button" class="sym-ib" id="symMenuBtn" title="Altri comandi" aria-label="Altri comandi" aria-expanded="false" aria-controls="symMenu"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+    <button type="button" class="sym-ib" id="symClose" title="Chiudi" aria-label="Chiudi il simposio"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
     </div>
   </header>
+  <!-- tutti gli altri comandi; Resoconto, Continua e PDF a simposio finito passano nella barra in basso (symEndBar) -->
+  <div class="sym-vpop sym-menu" id="symMenu" role="group" aria-label="Altri comandi" hidden>
+    <button type="button" id="symRecapBtn" hidden>Resoconto</button>
+    <button type="button" id="symMore" hidden aria-expanded="false">Continua</button>
+    <button type="button" id="symPdf" hidden>PDF</button>
+    <button type="button" id="symVoiceBtn" hidden aria-expanded="false">Voce</button>
+    <button type="button" id="symEnd" hidden>Concludi</button>
+    <button type="button" id="symStop" hidden>Ferma</button>
+    <button type="button" id="symExport" hidden>Esporta il verbale</button>
+    <button type="button" id="symNew" hidden>Nuovo simposio</button>
+    <button type="button" id="symArchBtn">Simposi salvati</button>
+  </div>
+  <div class="sym-vpop" id="symVoicePop" role="dialog" aria-label="Voce del simposio" hidden>
+    <label class="check"><input type="checkbox" id="symLvVoice"> Parlano a voce</label>
+    <label class="sym-field">Velocità <span class="val" id="symLvSpeedV"></span><input type="range" id="symLvSpeed" min="0.7" max="1.6" step="0.05"></label>
+    <label class="sym-field">Volume <span class="val" id="symLvVolV"></span><input type="range" id="symLvVol" min="0.1" max="1" step="0.05"></label>
+    <label class="check"><input type="checkbox" id="symLvReal"> Si interrompono e si parlano sopra</label>
+  </div>
+  <div class="sym-vpop" id="symMorePop" role="dialog" aria-label="Quanti interventi aggiungere" hidden>
+    <p id="symMoreHint"></p>
+    <div class="sym-popacts">
+      <button type="button" class="sym-btn" data-more="6">+6</button>
+      <button type="button" class="sym-btn" data-more="12">+12</button>
+      <button type="button" class="sym-btn" data-more="24">+24</button>
+      <button type="button" class="sym-btn" data-more="999">Senza limite</button>
+    </div>
+  </div>
 
   <!-- «Creare insieme»: i passi del lavoro (js/symlab.js) -->
-  <div class="sym-labbar" id="symLabBar" role="group" aria-label="Passi del lavoro" hidden></div>
+  <div class="sym-labbar" id="symLabBar" role="img" hidden></div>
   <!-- chi sta facendo che cosa, adesso -->
   <section class="sym-labnow" id="symLabNow" aria-label="Che cosa stanno facendo" hidden></section>
 
   <section class="sym-setup" id="symSetup">
    <div class="sym-setin">
     <div class="sym-mode" id="symMode" role="radiogroup" aria-label="Che cosa devono fare gli esperti">
-      <button type="button" role="radio" data-mode="discuti" aria-checked="true"><b>💬 Discutere</b><small>Un dibattito a voce su un tema, con l'Osservatorio e il resoconto</small></button>
-      <button type="button" role="radio" data-mode="crea" aria-checked="false"><b>🛠️ Creare insieme</b><small>Chiedi qualunque cosa: inventano idee nuove, le fanno evolvere e ti consegnano il risultato</small></button>
+      <button type="button" role="radio" data-mode="discuti" aria-checked="true">Discutere</button>
+      <button type="button" role="radio" data-mode="crea" aria-checked="false">Creare insieme</button>
     </div>
-   <div class="sym-col sym-col-a">
-    <h3>Chi siede al tavolo? <small id="symCount">0/10</small></h3>
-    <div class="sym-roles" id="symRoles"></div>
-    <div class="sym-row">
-      <input type="text" id="symCustom" placeholder="Un altro esperto… (es. criminologa, chef stellato, astronauta)" maxlength="60" autocomplete="off">
-      <button type="button" class="sym-btn" id="symAdd">Aggiungi</button>
-      <button type="button" class="sym-btn" id="symRandom" title="Un tavolo a sorpresa">🎲</button>
+    <div class="sym-ask">
+      <label class="sym-field"><span id="symTopicLbl">Tema o domanda</span>
+        <span class="sym-dictwrap"><textarea id="symTopic" rows="3" maxlength="2000"></textarea><button type="button" class="sym-dict" id="symTopicMic" title="Detta" aria-label="Detta il tema o la domanda a voce" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-mic"/></svg></button></span>
+      </label>
+      <div class="sym-labex only-lab" id="symLabEx" role="group" aria-label="Inizi di frase: toccane uno e completa la richiesta"></div>
     </div>
-    <ul class="sym-seats" id="symSeats"></ul>
-    <div class="sym-provbox" id="symProv" hidden></div>
-   </div>
-   <div class="sym-col sym-col-b">
-    <details class="sym-ctx" id="symCtxBox">
-      <summary>📎 Documento di contesto · <span id="symCtxSum">nessuno</span></summary>
-      <p class="hint">Carica un file Markdown o di testo, oppure incolla un testo copiato: gli esperti lo leggono e discutono di quello, citandolo.
-        Poi scrivi qui sotto la domanda da fare al tavolo. Il documento va in ogni richiesta al modello: più è lungo, più costa.</p>
+    <div class="sym-people">
+      <h3>Al tavolo <small id="symCount">0/10</small></h3>
+      <div class="sym-roles" id="symRoles"></div>
       <div class="sym-row">
-        <button type="button" class="sym-btn" id="symCtxFile">📂 Carica .md / .txt</button>
-        <button type="button" class="sym-btn" id="symCtxPaste">📋 Incolla</button>
-        <button type="button" class="sym-btn" id="symCtxClear" title="Togli il documento" aria-label="Togli il documento">🗑</button>
-        <input type="file" id="symCtxInput" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
+        <input type="text" id="symCustom" placeholder="Un altro esperto" maxlength="60" autocomplete="off">
+        <button type="button" class="sym-btn" id="symAdd">Aggiungi</button>
+        <button type="button" class="sym-btn" id="symRandom" title="Un tavolo a sorpresa">A caso</button>
       </div>
-      <textarea id="symCtx" rows="6" placeholder="…oppure scrivi o incolla qui il testo (un articolo, un caso, un capitolo, delle note)"></textarea>
-    </details>
-    <label class="sym-field"><span id="symTopicLbl">Tema o domanda</span>
-      <span class="sym-dictwrap"><textarea id="symTopic" rows="3" maxlength="2000" placeholder="Es. Perché crediamo alle teorie del complotto? (vuoto = lo sceglie il moderatore)"></textarea><button type="button" class="sym-dict" id="symTopicMic" title="Detta il tema a voce" aria-label="Detta il tema o la domanda a voce" aria-pressed="false">🎙️</button></span>
-    </label>
-    <div class="only-lab">
-      <div class="sym-roles sym-labex" id="symLabEx" role="group" aria-label="Inizi di frase: toccane uno e completa la richiesta"></div>
-      <label class="sym-field">Impegno
-        <select id="symDepth">
-          <option value="rapida">Rapido: una generazione di idee, pochi minuti</option>
-          <option value="normale">Normale: 2 o 3 generazioni, poi lo provano e lo correggono</option>
-          <option value="profonda">Profondo: 3 o 4 generazioni, più prove e correzioni</option>
-        </select>
-      </label>
-      <p class="hint" id="symLabHint"></p>
-      <details class="sym-how"><summary>Come nascono le idee nuove</summary>
-        <p class="hint"><b>1. Il caso.</b> Kairos dà a ognuno, a sorte, un presupposto da rompere e tre meccanismi veri di campi lontani dal suo. Le prime idee che vengono in mente (a loro e a un'IA da sola) sono vietate.</p>
-        <p class="hint"><b>2. L'evoluzione.</b> Le idee stanno su un tavolo, senza nomi: ognuno sceglie quelle degli altri da cui farne nascere una che non stava in nessuna. Un critico toglie ciò che esiste già, e la domanda stessa cambia strada facendo. Nel «Percorso» vedi l'albero crescere e puoi mettere un ❤️ alle idee che vuoi tenere in gara.</p>
-        <p class="hint"><b>3. Il lavoro.</b> Votano, cercano sul web se l'idea esiste già, la costruiscono a più mani, la provano e la correggono. Se chiedi una discussione prima conversano davvero.</p>
-        <p class="hint"><b>4. Il confronto.</b> Un giudice mette il risultato, alla cieca, accanto a quello che un'IA avrebbe fatto da sola, e ti dico com'è andata. Il risultato è un testo: si scarica in PDF, Word, pagina web o Markdown.</p>
+      <ul class="sym-seats" id="symSeats"></ul>
+      <div class="sym-provbox" id="symProv" hidden></div>
+    </div>
+    <div class="sym-more">
+      <details class="sym-ctx" id="symCtxBox">
+        <summary>Documento <span id="symCtxSum">nessuno</span></summary>
+        <textarea id="symCtx" rows="5" placeholder="Incolla qui il testo di cui discutere"></textarea>
+        <div class="sym-row">
+          <button type="button" class="sym-btn" id="symCtxFile">Carica un file</button>
+          <button type="button" class="sym-btn" id="symCtxPaste">Incolla</button>
+          <button type="button" class="sym-btn" id="symCtxClear">Togli</button>
+          <input type="file" id="symCtxInput" accept=".md,.markdown,.txt,text/plain,text/markdown" hidden>
+        </div>
       </details>
-      <label class="check"><input type="checkbox" id="symLabVoice"> Alla fine raccontami a voce che cosa hanno fatto</label>
+      <details class="sym-opts" id="symOpts">
+        <summary>Opzioni <span id="symOptsSum"></span></summary>
+        <div class="only-lab">
+          <label class="sym-field">Impegno
+            <select id="symDepth">
+              <option value="rapida">Rapido, pochi minuti</option>
+              <option value="normale">Normale</option>
+              <option value="profonda">Profondo</option>
+            </select>
+          </label>
+          <p class="hint" id="symLabHint"></p>
+          <label class="check"><input type="checkbox" id="symLabVoice"> Alla fine raccontami a voce com'è andata</label>
+        </div>
+        <div class="sym-grid only-talk">
+          <label class="sym-field">Obiettivo
+            <select id="symGoal">
+              <option value="libera">Discussione libera</option>
+              <option value="consenso">Cercare il consenso</option>
+              <option value="problema">Risolvere un problema</option>
+              <option value="brainstorm">Brainstorming</option>
+              <option value="scontro">Dibattito a fazioni</option>
+            </select>
+          </label>
+          <label class="sym-field">Toni
+            <select id="symTone">
+              <option value="pacato">Pacati</option>
+              <option value="vivace">Vivaci</option>
+              <option value="acceso">Accesi</option>
+            </select>
+          </label>
+          <label class="sym-field">Durata
+            <select id="symMax">
+              <option value="12">12 interventi</option>
+              <option value="24">24 interventi</option>
+              <option value="30">30 interventi</option>
+              <option value="40">40 interventi</option>
+              <option value="60">60 interventi</option>
+              <option value="999">Finché non dico basta</option>
+            </select>
+          </label>
+          <label class="sym-field">Interventi
+            <select id="symLen">
+              <option value="breve">Brevi</option>
+              <option value="media">Medi</option>
+              <option value="lunga">Lunghi</option>
+            </select>
+          </label>
+        </div>
+        <label class="check only-talk"><input type="checkbox" id="symReal"> Si interrompono e si parlano sopra</label>
+        <label class="check only-talk"><input type="checkbox" id="symVoice"> Parlano a voce</label>
+        <div class="sym-grid only-talk">
+          <label class="sym-field">Voci <select id="symEngine"></select></label>
+          <label class="sym-field">Velocità
+            <select id="symSpeed">
+              <option value="0.9">Lenta</option>
+              <option value="1">Normale</option>
+              <option value="1.15">Svelta</option>
+              <option value="1.3">Molto svelta</option>
+            </select>
+          </label>
+        </div>
+        <p class="hint only-talk" id="symEngineHint"></p>
+        <details class="sym-voices only-talk">
+          <summary>Voci del dispositivo <span id="symVoiceSum"></span></summary>
+          <ul class="sym-vlist" id="symVoiceList"></ul>
+        </details>
+        <label class="check only-talk"><input type="checkbox" id="symRepAuto"> Alla fine prepara il resoconto</label>
+        <label class="check only-talk"><input type="checkbox" id="symRepPdf"> Scarica anche il rapporto PDF</label>
+        <div id="symModels"></div>
+        <label class="check"><input type="checkbox" id="symRepGh"> Salva anche su GitHub</label>
+        <p class="hint" id="symRepGhHint"></p>
+        <label class="sym-field"><span id="symRepModelLbl">Modello per il resoconto</span>
+          <select id="symRepModel">
+            <option value="auto">Automatico</option>
+            <option value="same">Lo stesso del simposio</option>
+            <option value="custom">Un altro…</option>
+          </select>
+          <input type="text" id="symRepCustom" placeholder="ID del modello" maxlength="80" autocomplete="off" hidden>
+        </label>
+        <p class="hint only-talk" id="symRepHint"></p>
+      </details>
     </div>
-    <div class="sym-grid only-talk">
-      <label class="sym-field">Obiettivo
-        <select id="symGoal">
-          <option value="libera">Discussione libera</option>
-          <option value="consenso">Cercare il consenso</option>
-          <option value="problema">Risolvere un problema</option>
-          <option value="brainstorm">Brainstorming</option>
-          <option value="scontro">Dibattito a fazioni</option>
-        </select>
-      </label>
-      <label class="sym-field">Interventi
-        <select id="symLen">
-          <option value="breve">Brevi</option>
-          <option value="media">Medi</option>
-          <option value="lunga">Lunghi</option>
-        </select>
-      </label>
-      <label class="sym-field">Toni
-        <select id="symTone" title="Quanto si scaldano: i toni di partenza; la discussione poi si scalda o si calma da sola">
-          <option value="pacato">Pacati: confronto civile</option>
-          <option value="vivace">Vivaci: battute e scintille</option>
-          <option value="acceso">Accesi: litigano davvero</option>
-        </select>
-      </label>
-      <label class="sym-field">Durata
-        <select id="symMax">
-          <option value="12">12 interventi</option>
-          <option value="24">24 interventi</option>
-          <option value="30">30 interventi</option>
-          <option value="40">40 interventi</option>
-          <option value="60">60 interventi</option>
-          <option value="999">Finché non dico basta</option>
-        </select>
-      </label>
-      <label class="sym-field">Velocità della voce
-        <select id="symSpeed">
-          <option value="0.9">Lenta</option>
-          <option value="1">Normale</option>
-          <option value="1.15">Svelta</option>
-          <option value="1.3">Molto svelta</option>
-        </select>
-      </label>
+    <div class="sym-start">
+      <button type="button" class="sym-go" id="symGo">Inizia</button>
+      <button type="button" class="sym-link" id="symArchSetup">Simposi salvati</button>
     </div>
-    <label class="check only-talk"><input type="checkbox" id="symReal"> Discussione realistica: si interrompono, si parlano sopra e commentano mentre l'altro parla</label>
-    <label class="check only-talk"><input type="checkbox" id="symVoice"> Falli parlare a voce (senza voce il testo scorre e basta)</label>
-    <label class="check only-talk"><input type="checkbox" id="symRepAuto"> Alla fine prepara sempre il resoconto e il rapporto PDF (se spento, solo quando tocchi «📋 Resoconto» o «⬇️ Scarica PDF»)</label>
-    <label class="check only-talk"><input type="checkbox" id="symRepPdf"> Con il resoconto automatico scarica anche il rapporto PDF (sintesi, punti nuovi e interessanti, valore aggiunto, statistiche e verbale)</label>
-    <label class="check"><input type="checkbox" id="symRepGh"> ☁️ Salva anche su GitHub, per vederlo da altri dispositivi</label>
-    <p class="hint" id="symRepGhHint"></p>
-    <label class="sym-field"><span id="symRepModelLbl">Modello per il rapporto PDF</span>
-      <select id="symRepModel">
-        <option value="auto">Automatico: Sonnet, oppure Opus se la discussione è complessa (consigliato)</option>
-        <option value="same">Lo stesso del simposio</option>
-        <option value="custom">Un altro: scrivo l'ID del modello…</option>
-      </select>
-      <input type="text" id="symRepCustom" placeholder="es. claude-opus-5-5, gpt-4.1, gemini-2.5-pro" maxlength="80" autocomplete="off" hidden>
-    </label>
-    <p class="hint only-talk"><span id="symRepHint"></span> In automatico il rapporto lo scrive Sonnet; Opus solo per le discussioni complesse (molti interventi o esperti, un documento, un problema o un dibattito a fazioni). Con altri fornitori, il loro modello più capace. Il rapporto è una sola richiesta in più; se il modello scelto non risponde si usa quello del simposio. Puoi scaricarlo quando vuoi con «⬇️ Scarica PDF».</p>
-    <label class="sym-field only-talk">Voci
-      <select id="symEngine"></select>
-    </label>
-    <p class="hint only-talk" id="symEngineHint"></p>
-    <details class="sym-voices only-talk">
-      <summary>🔊 Voci del dispositivo · <span id="symVoiceSum"></span></summary>
-      <p class="hint">Un nome maschile parla con una voce maschile e un nome femminile con una femminile. Il genere di ogni voce si indovina dal nome:
-        se è sbagliato correggilo qui (▶ per ascoltarla). Se mancano voci di un genere, Kairos alza o abbassa il tono.</p>
-      <ul class="sym-vlist" id="symVoiceList"></ul>
-    </details>
-    <p class="hint only-talk">Ogni esperto riceve un nome, un colore e un temperamento (a caso o scelto da te). Il simposio usa il modello impostato in Impostazioni → Assistente:
-      ogni intervento è una richiesta, più una ogni 6 interventi per l'osservatore.</p>
-    <button type="button" class="sym-go" id="symGo">🏛️ Apri il simposio</button>
-    <button type="button" class="sym-btn sym-archsetup" id="symArchSetup">📚 Simposi salvati</button>
-   </div>
    </div>
   </section>
 
   <section class="sym-live" id="symLive" data-tab="live" data-view="meet" hidden>
     <div class="sym-meet" id="symMeet">
-      <div class="sym-meetbar"><b id="symMeetTitle"></b><span class="sym-meethint">Doppio tocco: testo e Osservatorio</span></div>
       <div class="sym-gallery" id="symGallery" role="group" aria-label="Partecipanti: doppio tocco per testo e Osservatorio"></div>
     </div>
     <div class="sym-main">
-      <div class="sym-thesis" id="symThesis" title="Tocca per leggere tutta la tesi"></div>
+      <div class="sym-thesis" id="symThesis" title="Tocca per leggerla tutta"></div>
       <div class="sym-stage">
         <div class="sym-table" id="symTable"></div>
-        <button type="button" class="sym-mini sym-stagebtn" id="symStageBtn" aria-label="Tavolo rotondo o compatto">▤</button>
+        <button type="button" class="sym-mini sym-stagebtn" id="symStageBtn" aria-label="Tavolo rotondo o compatto"><svg class="ic" aria-hidden="true"><use href="#i-circle"/></svg></button>
       </div>
       <div class="sym-now idle" id="symNow" aria-live="off"><small></small><p></p></div>
       <nav class="sym-tabs" role="tablist">
-        <button type="button" role="tab" data-tab="live" aria-selected="true">💬 Discussione</button>
-        <button type="button" role="tab" data-tab="obs" aria-selected="false">🔭 Osservatorio</button>
-        <label class="sym-privsw" title="Mostra i pensieri privati"><input type="checkbox" id="symPriv"> 🤫 <span>pensieri privati</span></label>
+        <button type="button" role="tab" data-tab="live" aria-selected="true">Discussione</button>
+        <button type="button" role="tab" data-tab="obs" aria-selected="false">Osservatorio</button>
+        <label class="sym-privsw" title="Mostra anche quello che pensano e non dicono"><input type="checkbox" id="symPriv"> <span>Pensieri<span class="largo"> privati</span></span></label>
       </nav>
       <div class="sym-log" id="symLog" role="log"></div>
     </div>
-    <aside class="sym-side" aria-label="Osservatorio"><h3 class="sym-sidehead">🔭 Osservatorio</h3><div class="sym-obs" id="symObs"></div></aside>
+    <aside class="sym-side" aria-label="Osservatorio"><h3 class="sym-sidehead">Osservatorio</h3><div class="sym-obs" id="symObs"></div></aside>
+    <!-- a simposio finito: Resoconto, Continua, PDF -->
+    <div class="sym-endbar" id="symEndBar" hidden></div>
     <form class="sym-say" id="symSay" autocomplete="off">
-      <input type="text" id="symSayIn" placeholder="Intervieni dal pubblico… (chiama un esperto per nome per fargli una domanda)" maxlength="400">
-      <button type="submit" class="sym-btn">Invia</button>
+      <input type="text" id="symSayIn" placeholder="Di' la tua" maxlength="400" enterkeyhint="send">
+      <button type="submit" class="sym-ib" aria-label="Invia"><svg class="ic" aria-hidden="true"><use href="#i-send"/></svg></button>
     </form>
   </section>
   <section class="sym-recap" id="symRecap" hidden role="dialog" aria-label="Resoconto del simposio">
     <div class="sym-recap-in">
+      <button type="button" class="sym-ib sym-recap-x" id="symRecapClose" title="Chiudi" aria-label="Chiudi il resoconto"><svg class="ic" aria-hidden="true"><use href="#i-close"/></svg></button>
       <div class="sym-recap-body" id="symRecapBody"></div>
       <div class="sym-recap-bar">
-        <button type="button" class="sym-btn" id="symRecapBack" hidden>← <span>Archivio</span></button>
-        <button type="button" class="sym-btn" id="symRecapArch" hidden>📚 <span>Archivio</span></button>
-        <button type="button" class="sym-btn" id="symRecapSpeak">🔊 <span>Leggi ad alta voce</span></button>
-        <button type="button" class="sym-btn" id="symRecapPdf">⬇️ <span>Scarica PDF</span></button>
-        <button type="button" class="sym-btn" id="symRecapClose">✕ <span>Chiudi</span></button>
+        <button type="button" class="sym-link" id="symRecapBack" hidden>Simposi salvati</button>
+        <button type="button" class="sym-link" id="symRecapArch" hidden>Simposi salvati</button>
+        <button type="button" class="sym-btn" id="symRecapSpeak">Ascolta</button>
+        <button type="button" class="sym-btn main" id="symRecapPdf">PDF</button>
       </div>
     </div>
   </section>
 </div>
 
 <div class="toast" id="toast" role="status"></div>
-<button type="button" class="tl-badge" id="tlBadge" hidden aria-label="Osservazione in corso: apri le impostazioni">◉ <b>Osservo</b> · <span></span></button>
+<button type="button" class="tl-badge" id="tlBadge" hidden aria-label="Osservazione in corso: apri le impostazioni"><b>Osservo</b> <span></span></button>
 <div class="cam-view" id="camView" hidden><video id="camVideo" playsinline muted autoplay></video><div class="cam-flash" id="camFlash"></div><p class="cam-label">Sto guardando…</p></div>
 <img class="cam-thumb" id="camThumb" alt="Foto scattata" hidden>
 <div class="img-view" id="imgView" hidden><img id="imgViewImg" alt=""><small id="imgCredit"></small></div>

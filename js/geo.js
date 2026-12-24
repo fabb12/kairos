@@ -151,9 +151,9 @@ async function geoCtx(g) {
 function geoCard() {
   const L = routeCtx.last; routeCtx.last = null;
   if (!L) return;
-  if (L.here) return launchCard({ label: 'Google Maps', title: `📍 ${L.here.addr || L.here.lat + ', ' + L.here.lon}`, web: `https://www.google.com/maps/search/?api=1&query=${L.here.lat},${L.here.lon}` });
+  if (L.here) return launchCard({ label: 'Google Maps', title: `${L.here.addr || L.here.lat + ', ' + L.here.lon}`, web: `https://www.google.com/maps/search/?api=1&query=${L.here.lat},${L.here.lon}` });
   const d = L.dest, nav = PLAT === 'and' && L.mode !== 'mezzi' ? `intent:q=${d.lat},${d.lon}&mode=${{ auto: 'd', piedi: 'w', bici: 'b' }[L.mode] || 'd'}#Intent;scheme=google.navigation;package=com.google.android.apps.maps;end` : PLAT === 'ios' ? `maps://?daddr=${d.lat},${d.lon}&dirflg=${{ auto: 'd', piedi: 'w', mezzi: 'r' }[L.mode] || 'd'}` : null;
-  const card = { label: 'navigatore', title: `🧭 ${d.name.slice(0, 60)} · ${MODE_IT[L.mode]}`, primary: nav, web: mapsDir(d, L.mode, L.me) };
+  const card = { label: 'navigatore', title: `${d.name.slice(0, 60)}, ${MODE_IT[L.mode]}`, primary: nav, web: mapsDir(d, L.mode, L.me) };
   if (L.mode === 'mezzi') return launchLinks({ ...card, label: 'Google Maps' });
   launchCard({ ...card, keep: false });
 }

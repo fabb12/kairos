@@ -6,11 +6,21 @@
    Se scuoti il telefono, lo capovolgi o lo lasci cadere, a Kairos cade qualcosa dalle "tasche": chiave inglese,
    bulloni, ingranaggi, cacciavite, batteria… Gli oggetti cadono davvero verso il basso (seguono la gravità del
    telefono: capovolto, cadono verso l'alto dello schermo), rimbalzano sui bordi e restano lì.
-   Toccane uno e Kairos se lo riprende ("la mia chiave inglese! grazie"); dopo un po' li raccoglie da solo. */
+   Toccane uno e Kairos se lo riprende ("la mia chiave inglese! grazie"); dopo un po' li raccoglie da solo.
+   Sono disegni a linea (24×24) nel colore del volto. */
 const DROP_ITEMS = [
-  ['🔧', 'la mia chiave inglese'], ['🔩', 'un bullone'], ['⚙️', 'un ingranaggio'], ['🪛', 'il mio cacciavite'],
-  ['🔋', 'la batteria di scorta'], ['💡', 'la lampadina delle idee'], ['🧲', 'la mia calamita'], ['🔑', 'la chiave di casa'],
-  ['📎', 'una graffetta'], ['🛢️', 'l\'olio per i bulloni'], ['🪫', 'una pila scarica'], ['🍪', 'il biscotto al silicio']
+  ['M13.2 8.4a4.6 4.6 0 0 1 6-5.6l-2.7 2.9 1.9 1.9 2.9-2.7a4.6 4.6 0 0 1-5.6 6l-8.4 8.4a1.9 1.9 0 0 1-2.7-2.7z', 'la mia chiave inglese'],
+  ['M7.6 3.5h8.8l1.6 2.7-1.6 2.8H7.6L6 6.2zM9 9v9l3 2.5 3-2.5V9M9 12.8l6-1.6M9 16l6-1.6', 'un bullone'],
+  ['M17.8 12a5.8 5.8 0 1 1-11.6 0 5.8 5.8 0 0 1 11.6 0zM14.2 12a2.2 2.2 0 1 1-4.4 0 2.2 2.2 0 0 1 4.4 0zM10.9 6.3l.3-3h1.6l.3 3M10.9 17.7l.3 3h1.6l.3-3M6.3 10.9l-3 .3v1.6l3 .3M17.7 10.9l3 .3v1.6l-3 .3M7.2 8.7L5.3 6.4l1.1-1.1 2.3 1.9M16.8 15.3l1.9 2.3-1.1 1.1-2.3-1.9M15.3 7.2l2.3-1.9 1.1 1.1-1.9 2.3M8.7 16.8l-2.3 1.9-1.1-1.1 1.9-2.3', 'un ingranaggio'],
+  ['M9.5 3.6c0-.7.5-1.1 1.1-1.1h2.8c.6 0 1.1.4 1.1 1.1V11a2.5 2.5 0 0 1-5 0zM12 5.5v4M12 13.5V19M10.7 19h2.6l-.4 2.5h-1.8z', 'il mio cacciavite'],
+  ['M4.5 8h12A1.5 1.5 0 0 1 18 9.5v5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 3 14.5v-5A1.5 1.5 0 0 1 4.5 8zM20.8 10.7v2.6M6.3 10.8v2.4M9.1 10.8v2.4M11.9 10.8v2.4M14.7 10.8v2.4', 'la batteria di scorta'],
+  ['M9.3 17.5h5.4M10.2 20.5h3.6M9.3 14.8C7.6 13.7 6.5 11.9 6.5 9.8a5.5 5.5 0 0 1 11 0c0 2.1-1.1 3.9-2.8 5zM10 10.2l2 1.3 2-1.3', 'la lampadina delle idee'],
+  ['M5 4h4.5v8a2.5 2.5 0 0 0 5 0V4H19v8a7 7 0 0 1-14 0zM5 8h4.5M14.5 8H19', 'la mia calamita'],
+  ['M12 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0zM10.9 10.9L20 20M15.7 15.7l2.3-2.3M18.5 18.5l1.9-1.9', 'la chiave di casa'],
+  ['M18.7 11.3l-7.1 7.1a4 4 0 0 1-5.7-5.7l8-8a2.7 2.7 0 0 1 3.8 3.8l-7.7 7.7a1.35 1.35 0 0 1-1.9-1.9l6.7-6.7', 'una graffetta'],
+  ['M4 11h10v8.5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM7 11V7.5h4V11M14 13.5l6-5.5M20.7 11.7c.8 1.1 1.1 1.6 1.1 2.1a1.1 1.1 0 0 1-2.2 0c0-.5.3-1 1.1-2.1z', 'l\'olio per i bulloni'],
+  ['M4.5 8h12A1.5 1.5 0 0 1 18 9.5v5a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 3 14.5v-5A1.5 1.5 0 0 1 4.5 8zM20.8 10.7v2.6M6.3 10.8v2.4', 'una pila scarica'],
+  ['M20.4 11.2A8.5 8.5 0 1 1 12.8 3.6a3 3 0 0 0 3.6 3.7 3 3 0 0 0 4 3.9zM8.8 9.2v.1M8 14v.1M12.7 12.7v.1M13.5 17v.1', 'il biscotto al silicio']
 ];
 const DROP_MAX = 9;
 const drops = { list: [], raf: 0, last: 0, lastDrop: 0, layer: null };
@@ -41,7 +51,7 @@ function dropItems(why = 'shake', n) {
   for (let k = 0; k < n && pool.length; k++) {
     const it = pool.splice(Math.floor(Math.random() * pool.length), 1)[0];
     const node = document.createElement('button');
-    node.type = 'button'; node.className = 'drop'; node.textContent = it[0]; node.setAttribute('aria-label', 'Ridai a Kairos ' + it[1]);
+    node.type = 'button'; node.className = 'drop'; node.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${it[0]}"/></svg>`; node.setAttribute('aria-label', 'Ridai a Kairos ' + it[1]);
     dropLayer().appendChild(node);
     const [gx, gy] = dropGravity(), gm = Math.hypot(gx, gy) || 1;
     // escono "dalla tasca" verso il basso, con una spinta di lato
@@ -142,19 +152,14 @@ const PASTIMES = {
       const flip = SVGP('path', { fill: '#fffaf0', stroke: '#b9b09a', 'stroke-width': 1, opacity: 0 }, g);   // la pagina che si gira (spunta sopra)
       SVGP('path', { d: 'M-37 -38 L-3 -42 L-3 42 L-37 38 Z', fill: '#f4ecd8', stroke: '#b9b09a', 'stroke-width': 1 }, g);   // taglio delle pagine
       SVGP('path', { d: 'M37 -38 L3 -42 L3 42 L37 38 Z', fill: '#f4ecd8', stroke: '#b9b09a', 'stroke-width': 1 }, g);
-      SVGP('path', { d: 'M-34 -39 L-3 -44 L-3 44 L-34 39 Z', fill: '#4b1fa8', stroke: '#1a0b3a', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);   // retro
-      SVGP('path', { d: 'M34 -39 L3 -44 L3 44 L34 39 Z', fill: '#7a3cff', stroke: '#1a0b3a', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);     // copertina
-      SVGP('rect', { x: -4, y: -45, width: 8, height: 90, rx: 3, fill: '#2a0f66', stroke: '#1a0b3a', 'stroke-width': 1.5 }, g);   // dorso
-      for (const y of [-34, 34]) SVGP('line', { x1: -3, y1: y, x2: 3, y2: y, stroke: '#ffd400', 'stroke-width': 1.5 }, g);
+      SVGP('path', { d: 'M-34 -39 L-3 -44 L-3 44 L-34 39 Z', fill: '#8f3a27', stroke: '#2a120c', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);   // retro
+      SVGP('path', { d: 'M34 -39 L3 -44 L3 44 L34 39 Z', fill: '#b34c34', stroke: '#2a120c', 'stroke-width': 2, 'stroke-linejoin': 'round' }, g);     // copertina
+      SVGP('rect', { x: -4, y: -45, width: 8, height: 90, rx: 3, fill: '#6f2c1d', stroke: '#2a120c', 'stroke-width': 1.5 }, g);   // dorso
+      for (const y of [-34, 34]) SVGP('line', { x1: -3, y1: y, x2: 3, y2: y, stroke: '#f1e3c4', 'stroke-width': 1.5 }, g);
       // copertina: cornice, robottino e titolo
-      SVGP('path', { d: 'M9 -34 L29 -31 L29 31 L9 34 Z', fill: 'none', stroke: '#ffd400', 'stroke-width': 1.2, opacity: .8 }, g);
-      SVGP('rect', { x: 12, y: -26, width: 15, height: 12, rx: 3, fill: '#00e5ff', stroke: '#1a0b3a', 'stroke-width': 1.2 }, g);
-      for (const x of [16.5, 22.5]) SVGP('circle', { cx: x, cy: -20.5, r: 1.6, fill: '#1a0b3a' }, g);
-      SVGP('line', { x1: 19.5, y1: -26, x2: 19.5, y2: -30, stroke: '#00e5ff', 'stroke-width': 1.3 }, g);
-      SVGP('circle', { cx: 19.5, cy: -31, r: 1.4, fill: '#ff2d8a' }, g);
-      const tt = SVGP('text', { x: 19, y: -6, 'font-size': 6.2, 'font-weight': 700, 'text-anchor': 'middle', fill: '#fff', 'font-family': 'system-ui, sans-serif' }, g); tt.textContent = 'ROBOT';
-      const t2 = SVGP('text', { x: 19, y: 0, 'font-size': 4.2, 'text-anchor': 'middle', fill: '#ffd400', 'font-family': 'system-ui, sans-serif' }, g); t2.textContent = 'e altre storie';
-      for (let i = 0; i < 4; i++) SVGP('line', { x1: -28 + i * 2.2, y1: -30, x2: -28 + i * 2.2, y2: -22, stroke: '#fff', 'stroke-width': i % 2 ? .7 : 1.3, opacity: .6 }, g);   // codice a barre sul retro
+      SVGP('path', { d: 'M9 -34 L29 -31 L29 31 L9 34 Z', fill: 'none', stroke: '#f1e3c4', 'stroke-width': 1, opacity: .7 }, g);
+      const tt = SVGP('text', { x: 19, y: -12, 'font-size': 6.4, 'font-weight': 700, 'text-anchor': 'middle', fill: '#f8efdc', 'font-family': 'Schibsted Grotesk, sans-serif' }, g); tt.textContent = 'Robot';
+      const t2 = SVGP('text', { x: 19, y: -5.5, 'font-size': 3.3, 'text-anchor': 'middle', fill: '#f1e3c4', 'font-family': 'Schibsted Grotesk, sans-serif' }, g); t2.textContent = 'e altre storie';
       return { flip, line: 0, lineT: 0, flipT: -1 };
     },
     frame(o, t) {
@@ -228,9 +233,9 @@ const PASTIMES = {
   musica: { emo: 'sognante', gaze: [-.2, -.2], hands: [['pt_cuffie', 2]], fx: 'note',
     lines: ['Un po\' di musica mentre aspetto.', 'Questa canzone è bellissima.', 'Tum tum tss…'],
     build(g) {
-      SVGP('path', { d: 'M96 226 C96 110 304 110 304 226', fill: 'none', stroke: '#2a2a3a', 'stroke-width': 11, 'stroke-linecap': 'round' }, g);
-      SVGP('path', { d: 'M96 226 C96 110 304 110 304 226', fill: 'none', stroke: '#ff2d8a', 'stroke-width': 5, 'stroke-linecap': 'round' }, g);
-      for (const x of [88, 312]) { SVGP('ellipse', { cx: x, cy: 238, rx: 15, ry: 24, fill: '#2a2a3a', stroke: '#ff2d8a', 'stroke-width': 3 }, g); }
+      SVGP('path', { d: 'M96 226 C96 110 304 110 304 226', fill: 'none', stroke: '#2b2a28', 'stroke-width': 11, 'stroke-linecap': 'round' }, g);
+      SVGP('path', { d: 'M96 226 C96 110 304 110 304 226', fill: 'none', stroke: '#e9e5dc', 'stroke-width': 5, 'stroke-linecap': 'round' }, g);
+      for (const x of [88, 312]) { SVGP('ellipse', { cx: x, cy: 238, rx: 15, ry: 24, fill: '#2b2a28', stroke: '#e9e5dc', 'stroke-width': 3 }, g); }
       return {};
     },
     frame(o, t) { return [0, Math.sin(t * 4.4) * 2, 1, 0, true]; } },

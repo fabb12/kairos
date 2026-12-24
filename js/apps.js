@@ -191,12 +191,12 @@ function launchCard(L) {
     if (web) { const w = window.open(url, '_blank'); if (w) w.opener = null; } else location.href = url;
   };
   const btn = (txt, fn, cls) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = txt; if (cls) b.className = cls; b.addEventListener('click', fn); c.appendChild(b); return b; };
-  const p = document.createElement('p'); p.textContent = L.title || (L.what ? `♪ ${L.what}` : `Apro ${L.label}?`); c.appendChild(p);
+  const p = document.createElement('p'); p.textContent = L.title || L.what || `Apro ${L.label}?`; c.appendChild(p);
   const extra = L.extra || [];
   if (L.primary) btn(`Apri ${L.label}`, go(L.primary), extra.some(x => x.primary) ? 'ghost' : 'primary');
   if (L.web) btn(L.primary ? 'Versione web' : `Apri ${L.label}`, go(L.web, true), L.primary || extra.some(x => x.primary) ? 'ghost' : 'primary');
   for (const x of extra) btn(x.label, () => { hide(); x.fn(); }, x.primary ? 'primary' : 'ghost');
-  btn('✕', () => { hide(); L.onClose?.(); }, 'ghost close');
+  const x = btn('', () => { hide(); L.onClose?.(); }, 'close'); x.innerHTML = ic('close'); x.setAttribute('aria-label', 'Chiudi');
   function hide() { c.classList.remove('show'); clearTimeout(launchCard.t); }
   requestAnimationFrame(() => c.classList.add('show'));
   clearTimeout(launchCard.t); if (!L.keep) launchCard.t = setTimeout(hide, 25000);

@@ -267,12 +267,11 @@ const mot = {
 const sens = { acc: null, gyro: null, timer: 0 };
 function updateSensorHint() {
   const o = $('motionOut'); if (!o) return;
-  if (!S.motion) { o.className = 'hint'; o.textContent = 'Sensori di movimento disattivati.'; return; }
-  if (!window.DeviceMotionEvent) { o.className = 'hint bad'; o.textContent = 'Questo browser non dà accesso ai sensori di movimento.'; return; }
-  if (sens.acc == null) { o.className = 'hint'; o.textContent = IOS && !mot.has ? 'Tocca lo schermo per consentire l\'accesso ai sensori.' : 'Verifico i sensori…'; return; }
-  if (!sens.acc) { o.className = 'hint bad'; o.textContent = 'Nessun accelerometro attivo su questo dispositivo: le reazioni ai movimenti sono spente.'; return; }
-  o.className = 'hint ok';
-  o.textContent = 'Accelerometro attivo · giroscopio ' + (sens.gyro ? 'attivo.' : 'non disponibile (niente reazione alle giravolte).');
+  if (!S.motion) { o.className = 'hint'; o.textContent = ''; return; }
+  if (!window.DeviceMotionEvent) { o.className = 'hint bad'; o.textContent = 'Questo browser non dà accesso ai sensori.'; return; }
+  if (sens.acc == null) { o.className = 'hint'; o.textContent = IOS && !mot.has ? 'Tocca lo schermo per dare il permesso.' : ''; return; }
+  if (!sens.acc) { o.className = 'hint bad'; o.textContent = 'Questo dispositivo non ha i sensori.'; return; }
+  o.className = 'hint'; o.textContent = sens.gyro ? '' : 'Senza giroscopio non sente le giravolte.';
 }
 const scrAngle = () => ((screen.orientation && screen.orientation.angle) ?? window.orientation ?? 0) * Math.PI / 180;
 function toScreen(x, y) { const a = scrAngle(), c = Math.cos(a), s = Math.sin(a); return [x * c - y * s, x * s + y * c]; }
