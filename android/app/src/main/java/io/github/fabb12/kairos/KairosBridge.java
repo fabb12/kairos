@@ -532,7 +532,8 @@ public class KairosBridge {
     private Uri lastUri;
     private String lastMime;
 
-    /** Apre un file salvato con l'app giusta (lettore PDF, Word…). Senza indirizzo apre l'ultimo salvato. */
+    /** Apre un file salvato con l'app predefinita per quel tipo (lettore PDF, Word…); se non ce n'è una, Android chiede
+     *  quale usare («Solo una volta» o «Sempre»). Senza indirizzo apre l'ultimo salvato. */
     @JavascriptInterface
     public boolean openFile(String uri, String mime) {
         Uri u = uri == null || uri.isEmpty() ? lastUri : Uri.parse(uri);
@@ -541,7 +542,7 @@ public class KairosBridge {
         Intent i = new Intent(Intent.ACTION_VIEW);
         i.setDataAndType(u, m == null || m.isEmpty() ? "*/*" : m);
         i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-        try { act.startActivity(Intent.createChooser(i, "Apri con").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true; }
+        try { act.startActivity(i); return true; }
         catch (Exception e) { act.toast("Nessuna app per aprire questo file."); return false; }
     }
 

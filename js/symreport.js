@@ -751,7 +751,21 @@ async function symRepDownload(blob, name, gesture) {
   fsDownload(name, blob);
   const r = { name, where: 'nella cartella Download', kind: 'download', path: `Download/${name}` }; rememberSaved(r, blob); return r;
 }
-// pulsante «⬇️ PDF»: prepara (se serve) e scarica
+// il browser sa mostrare i PDF? Se no (certi Chrome sul telefono) una scheda scaricherebbe solo una seconda copia
+const symNoPdfView = () => !window.KairosFiles && navigator.pdfViewerEnabled === false;
+/* il PDF scaricato con un tocco si apre anche da solo: nell'app Android con il lettore PDF predefinito del telefono, nel
+   browser (che non può avviare i programmi) in una scheda. Se non si può, perché intanto sei uscito dall'app o il browser
+   blocca la scheda (il rapporto ha richiesto più di qualche secondo dal tocco), resta il pulsante «Apri».
+   Va chiamata subito dopo symRepDownload; i salvataggi automatici di fine simposio non aprono niente. */
+function symRepOpen(r) {
+  if (window.KairosFiles && r.kind !== 'app') return;   // app Android: il telefono non ha detto dov'è il file
+  if (symNoPdfView()) { toast(`📑 «${r.name}» è nei download: questo browser non mostra i PDF, tocca la notifica del download per aprirlo.`); return; }
+  let ok = false;
+  if (!document.hidden) try { ok = openSavedFile(); } catch (e) { warn('simposio', 'PDF non aperto', e?.message || String(e)); }
+  dbg('simposio', ok ? 'PDF aperto' : 'PDF: resta il pulsante «Apri»', r.name);
+  if (!ok) savedCard(r, true);
+}
+// pulsante «⬇️ PDF»: prepara (se serve), scarica e apre
 async function symRepClick() {
   if (sym.lab) return symLabPdfClick();
   if (sym.turn < 2) { toast('Servono almeno un paio di interventi per un rapporto.'); return; }
@@ -767,6 +781,7 @@ async function symRepClick() {
   if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}${symRep.j ? '' : ' (senza la sintesi del modello: ' + (symRep.err || 'non ha risposto') + ')'}`);
   symRep.dl = symRep.key;
   symStatus(`📑 Rapporto PDF pronto: ${symRep.name}`);
+  if (r) symRepOpen(r);
 }
 // la sintesi è arrivata dopo (nuovo tentativo): il PDF già scaricato non l'aveva, quindi si salva quello aggiornato
 async function symRepRefreshed(hadJ) {
@@ -1094,7 +1109,7 @@ async function symArchClick(ev) {
     await symArchLoad(); symRecapRender();
   }
 }
-// apre il PDF salvato: nell'app Android con il lettore PDF del telefono, altrove in una nuova scheda
+// apre il PDF salvato: nell'app Android con il lettore PDF predefinito del telefono, altrove in una nuova scheda
 async function symArchOpenPdf(a) {
   if (!a) return;
   const full = await symArchGet(a.id), blob = full?.pdf;
@@ -1102,7 +1117,7 @@ async function symArchOpenPdf(a) {
   if (window.KairosFiles && a.uri) { try { KairosFiles.openFile(a.uri, 'application/pdf'); return; } catch {} }
   await symOpenPdf(blob, a.name || 'simposio-rapporto.pdf', (uri) => { a.uri = uri; symArchTx('readwrite', s => s.put({ ...full, uri })).catch(() => {}); });
 }
-// apre un PDF: nell'app Android con il lettore del telefono (passando dalla cartella Download › Kairos), altrove in una scheda
+// apre un PDF: nell'app Android con il lettore predefinito del telefono (passando dalla cartella Download › Kairos), altrove in una scheda
 async function symOpenPdf(blob, name, onUri) {
   if (window.KairosFiles) {
     try {
@@ -1112,10 +1127,10 @@ async function symOpenPdf(blob, name, onUri) {
       return;
     } catch (e) { warn('simposio', 'PDF non aperto', e?.message || String(e)); }
   }
-  const url = URL.createObjectURL(blob), w = window.open(url, '_blank');
+  const url = URL.createObjectURL(blob), w = symNoPdfView() ? null : window.open(url, '_blank');
   if (w) { w.opener = null; setTimeout(() => URL.revokeObjectURL(url), 120000); return; }
   URL.revokeObjectURL(url);
-  const r = await symRepDownload(blob, name, true); if (r) toast(`📑 Rapporto salvato ${r.where}: ${r.name}`);
+  const r = await symRepDownload(blob, name, true); if (r) { toast(`📑 Rapporto salvato ${r.where}: ${r.name}`); symRepOpen(r); }
 }
 // alla riapertura dell'app: un simposio concluso di cui non hai ancora visto il resoconto
 function symArchNotice() {
