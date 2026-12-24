@@ -1,5 +1,5 @@
 {
-  "name": "Kairos – robot con emozioni",
+  "name": "Kairos",
   "short_name": "Kairos",
   "description": "Un assistente robot espressivo che parla con te usando l'LLM che preferisci.",
   "id": "./",
@@ -8,8 +8,8 @@
   "display": "standalone",
   "display_override": ["fullscreen", "standalone"],
   "orientation": "portrait",
-  "background_color": "#0a0620",
-  "theme_color": "#0a0620",
+  "background_color": "#141312",
+  "theme_color": "#141312",
   "lang": "it",
   "icons": [
     { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },

@@ -64,7 +64,7 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         root = new FrameLayout(this);
-        root.setBackgroundColor(Color.parseColor("#0a0620"));
+        root.setBackgroundColor(Color.parseColor("#141312"));
         // l'app era stata chiusa durante un simposio: si riprende la stessa pagina, che nel frattempo ha continuato
         boolean resumed = keptWeb != null;
         if (resumed) {
@@ -75,7 +75,7 @@ public class MainActivity extends Activity {
         } else {
             // contesto sostituibile: se l'attività viene chiusa la pagina può restare viva sul contesto dell'applicazione
             web = new WebView(new MutableContextWrapper(this));
-            web.setBackgroundColor(Color.parseColor("#0a0620"));
+            web.setBackgroundColor(Color.parseColor("#141312"));
         }
         root.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setContentView(root);
