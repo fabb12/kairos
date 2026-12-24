@@ -149,6 +149,7 @@ async function symRepAsk(g) {
     (sym.report ? `RAPPORTO DELL'OSSERVATORE:\n${sym.report}\n` : '') +
     `\nVERBALE COMPLETO:\n${symRepTranscript(maxChars)}\n\n` +
     `SCHIERAMENTI ADESSO: ${symCampsText(true) || '–'}\n` +
+    `LEGAMI DA SPIEGARE: ${symRelTop().map(p => `${symById(p.a).name} e ${symById(p.b).name} (${p.v < 0 ? 'scontro' : 'intesa'})`).join('; ') || 'nessuno'}\n` +
     'Scrivi il rapporto come JSON con ESATTAMENTE queste chiavi:\n' +
     '{"sintesi": "3-4 frasi scorrevoli, massimo 80 parole: qual era la domanda in parole semplici, su che cosa si sono scontrati e com\'è finita",\n' +
     ' "esito": "una frase netta sull\'esito, massimo 20 parole",\n' +
@@ -158,10 +159,11 @@ async function symRepAsk(g) {
     ' "punti": [{"testo": "il punto, 1 frase", "tipo": "nuovo|interessante|controverso|condiviso", "chi": ["Nome"], "turno": 12, "perche": "perché conta, max 12 parole"}],\n' +
     ' "idee_nuove": [{"idea": "l\'idea, 1 frase", "origine": "chi l\'ha lanciata e chi l\'ha ripresa, max 15 parole", "chi": ["Nome"]}],\n' +
     ' "contributi": [{"chi": "Nome", "apporto": "cosa ha portato di specifico, max 15 parole", "citazione": "una sua frase breve e significativa"}],\n' +
+    ' "legami": [{"chi": ["Nome", "Nome"], "perche": "completa la frase «si sono scontrati perché…» o «si sono dati ragione perché…», max 20 parole, chiara anche per chi non c\'era"}],\n' +
     ' "valore_aggiunto": {"giudizio": "1-2 frasi oneste: cosa ha prodotto il confronto che un esperto da solo non avrebbe prodotto", "prima": "cosa si pensava all\'inizio, 1 frase", "dopo": "cosa si pensa alla fine, 1 frase", "voto": 7, "motivazione_voto": "max 15 parole"},\n' +
     ' "domande_aperte": ["la domanda più importante rimasta aperta"]}\n' +
     `COME SCRIVERE IL RACCONTO ("riassunto"), la parte più importante: ${symStoryWords()}, un elemento dell'elenco per paragrafo. In ordine: la domanda in parole semplici e come la pensavano all'inizio; chi ha messo in crisi quell'idea e come gli hanno risposto; il momento in cui qualcosa è cambiato, e perché; come si sono lasciati e che cosa resta in sospeso. ` + SYM_STORY_RULES + 'Metti una o due battute dette davvero, quelle che hanno contato.\n' +
-    'Regole per le altre voci: "punti" da 3 a 5, solo i più importanti e in ordine di importanza; marca "nuovo" SOLO ciò che è emerso durante la discussione e non era ovvio all\'inizio, "interessante" ciò che sorprende o illumina; "temi" al massimo 3, con le sole posizioni che contano; "idee_nuove" al massimo 2, nate davvero dal confronto (anche 0); "domande_aperte" al massimo 2; un elemento di "contributi" per ogni partecipante; "voto" da 1 a 10 sul valore del confronto. ' +
+    'Regole per le altre voci: "punti" da 3 a 5, solo i più importanti e in ordine di importanza; marca "nuovo" SOLO ciò che è emerso durante la discussione e non era ovvio all\'inizio, "interessante" ciò che sorprende o illumina; "temi" al massimo 3, con le sole posizioni che contano; "idee_nuove" al massimo 2, nate davvero dal confronto (anche 0); "domande_aperte" al massimo 2; un elemento di "contributi" per ogni partecipante; un elemento di "legami" per ogni coppia in LEGAMI DA SPIEGARE, nessun\'altra; "voto" da 1 a 10 sul valore del confronto. ' +
     'Usa i nomi propri dei partecipanti. Dentro i testi le citazioni vanno tra « », mai tra virgolette doppie; niente markdown, niente emoji.';
   const pick = symRepModel();
   dbg('simposio', 'rapporto: modello scelto', { modello: pick.label, perché: pick.why || '' });
@@ -353,7 +355,7 @@ function symPdfDoc(docTitle) {
   const table = (head, rows, widths, o = {}) => {
     const size = o.size || 9, lh = size * 1.32, tot = widths.reduce((a, b) => a + b, 0), cw = widths.map(v => v / tot * W);
     const row = (r, k, isHead) => {
-      const L = r.map((c, j) => lay(typeof c === 'object' && !Array.isArray(c) ? c.t : c, size, cw[j] - 8, isHead ? 'b' : (c?.base || '')));
+      const L = r.map((c, j) => lay(typeof c === 'object' && !Array.isArray(c) ? c.t : c, size, cw[j] - 8 - (c?.dot ? 9 : 0), isHead ? 'b' : (c?.base || '')));
       const rh = Math.max(...L.map(l => l.length)) * lh + 6;
       if (need(rh) && !isHead && head) row(head, -1, true);
       const top = y;
@@ -464,35 +466,34 @@ function symPdfDots(D) {
   });
   D.y -= 14;
 }
-// mappa delle relazioni: esperti in cerchio, linee blu (alleanze) e rosse (conflitti)
+// mappa delle relazioni: chi si è dato ragione nello stesso riquadro, linee rosse tra chi si è scontrato (symRelMap)
+const symPdfNetOpt = (D) => ({ W: D.W, col: 200, row: 17, head: 34, pad: 6, arc: 18 });
 function symPdfNet(D) {
-  const n = sym.experts.length, S0 = 230; D.need(S0 + 10);
-  const top = D.y, cx = D.M + S0 / 2 + 4, cy = top - S0 / 2, rad = S0 / 2 - 34;
-  const pos = sym.experts.map((_, i) => { const a = Math.PI / 2 - i * 2 * Math.PI / n; return [cx + rad * Math.cos(a), cy + rad * Math.sin(a)]; });
-  D.rrect(D.M, top - S0, S0 + 8, S0, 8, '#f7f6fb');
-  const idx = new Map(sym.experts.map((e, i) => [e.id, i]));
-  Object.entries(sym.rel).forEach(([k, v]) => {
-    if (!v) return; const [a, b] = k.split('-').map(Number), A = pos[idx.get(a)], B = pos[idx.get(b)]; if (!A || !B) return;
-    D.line(A[0], A[1], B[0], B[1], v > 0 ? '#2f7fd8' : '#e0453a', Math.min(5, .6 + Math.abs(v) * .55));
+  const M = symRelMap(symPdfNetOpt(D));
+  D.para(M ? M.say : symRelSay(), { size: 10.6, after: 8 });
+  if (!M) return;
+  D.need(M.H + 12);
+  const C = { true: '#e0453a', false: '#2f7fd8' }, X = (x) => D.M + x, top = D.y, Y = (y) => top - y;   // in symRelMap le y vanno verso il basso
+  M.boxes.forEach(b => {
+    const solo = b.people.length < 2; D.rrect(X(b.x), Y(b.y + b.h), b.w, b.h, 8, solo ? '#fdeeec' : '#eaf2fc');
+    D.text(b.title, X(b.x) + 10, Y(b.y + 15), 9.6, 'F2', SYM_INK);
+    D.text(b.sub, X(b.x) + 10, Y(b.y + 26), b.sub.length > 45 ? 6.6 : 7.8, 'F1', SYM_MUTED);
   });
-  sym.experts.forEach((e, i) => {
-    const [x, yy] = pos[i]; D.circle(x, yy, 6, e.color, 'B', 1.2, '#ffffff');
-    D.text(e.first, x, yy + (yy >= cy ? 10 : -16), 8, 'F2', SYM_INK, 'center');
+  M.links.forEach(l => D.poly(l.pts.map(q => [X(q[0]), Y(q[1])]), l.n ? C[l.war] : symMix(C[l.war], .5), symRelWidth(l.v) * .85));
+  M.boxes.forEach(b => b.people.forEach(p => {
+    const x = X(b.x) + 28, y = Y(p.y); D.circle(x, y, 3.8, p.e.color); D.text(p.e.first, x + 9, y - 3, 9.2, 'F2', SYM_INK);
+    let r = p.e.role; const room = b.w - 46 - D.tw(p.e.first, 9.2, 'F2') - 5;
+    while (r && D.tw(r, 7.8) > room) r = r.replace(/…$/, '').slice(0, -1).trimEnd() + '…';
+    D.text(r, x + 14 + D.tw(p.e.first, 9.2, 'F2'), y - 3, 7.8, 'F1', SYM_MUTED);
+  }));
+  M.links.filter(l => l.n).forEach(l => { const x = X(l.at[0]), y = Y(l.at[1]); D.circle(x, y, 6.4, C[l.war], 'B', 1.2, '#ffffff'); D.text(String(l.n), x, y - 2.8, 8, 'F2', '#ffffff', 'center'); });
+  D.y = top - M.H - 14;
+  M.top.forEach((p, i) => {
+    const w = symRelWhy(p); D.need(16); const y0 = D.y;
+    D.circle(D.M + 7, y0 - 7.4, 6.4, C[w.war]); D.text(String(i + 1), D.M + 7, y0 - 10.2, 8, 'F2', '#ffffff', 'center');
+    D.para(`**${w.who}** ${w.text}`, { size: 9.8, x: D.M + 20, after: 4 });
   });
-  // a destra: legenda e alleanze
-  const x0 = D.M + S0 + 24, w0 = D.W - S0 - 24; let yy = top - 4;
-  const side = (t, o = {}) => { const ls = D.lay(t, o.size || 9, w0, o.base || ''); const save = D.y; D.y = yy; D.draw(ls, x0, o.size || 9, (o.size || 9) * 1.4, o.c || SYM_INK, false); yy = D.y - (o.after ?? 3); D.y = save; };
-  D.line(x0, yy - 6, x0 + 18, yy - 6, '#2f7fd8', 2.4); D.text('alleanza (accordi ripetuti)', x0 + 24, yy - 9, 8.4, 'F1', SYM_MUTED); yy -= 16;
-  D.line(x0, yy - 6, x0 + 18, yy - 6, '#e0453a', 2.4); D.text('conflitto (disaccordi, interruzioni)', x0 + 24, yy - 9, 8.4, 'F1', SYM_MUTED); yy -= 16;
-  side('Più spessa la linea, più forte il legame.', { size: 8.2, c: SYM_MUTED, after: 10 });
-  side('**Alleanze stabili**', { size: 9.6 });
-  const coal = symCoalitions();
-  if (coal.length) coal.forEach(g => side(g.map(e => `${e.first} (${e.role})`).join(' + '), { size: 9 })); else side('Nessuna alleanza stabile.', { size: 9, c: SYM_MUTED });
-  yy -= 6; side('**Legami più forti**', { size: 9.6 });
-  const rel = Object.entries(sym.rel).filter(([, v]) => v).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 6);
-  rel.forEach(([k, v]) => { const [a, b] = k.split('-').map(Number); side(`${symById(a)?.first} e ${symById(b)?.first}: ${v > 0 ? 'intesa' : 'scontro'}${Math.abs(v) >= 2 ? ' forte' : ''}`, { size: 8.8 }); });
-  if (!rel.length) side('Nessun legame significativo.', { size: 9, c: SYM_MUTED });
-  D.y = Math.min(top - S0, yy) - 12;
+  D.para('Nello stesso riquadro sta chi si è dato ragione. Le linee rosse uniscono chi si è scontrato: più sono spesse, più volte è successo. Gli archi blu segnano le intese più forti.', { size: 8.2, c: SYM_MUTED, after: 10 });
 }
 /* ---------- il documento ---------- */
 function symRepBuild(j) {
@@ -687,7 +688,7 @@ function symRepBuild(j) {
   D.table(['Esperto', 'Carattere', 'All\'inizio', 'Alla fine', 'In privato', 'Interv.', 'Interr. fatte / subite', 'Idee / riprese'],
     sym.experts.map(e => [{ t: `**${e.first}** · ${e.role}${symProvTag(e)}`, dot: e.color }, e.temper, sh(e.pub[0]?.v ?? null), sh(symCurPub(e)), sh(symCurPriv(e)), String(e.spoke), `${e.cuts} / ${e.cutBy}`, `${e.ideas} / ${e.adopted}`]),
     [2.2, 1.1, 1.15, 1.15, 1.15, .8, 1.1, .9], { size: 8 });
-  D.h2('Mappa delle relazioni', SYM_INK, 240); symPdfNet(D);
+  D.h2('Mappa delle relazioni', SYM_INK, (symRelMap(symPdfNetOpt(D))?.H || 0) + 40); symPdfNet(D);
   if (sym.phen.length) D.h2('Comportamenti emergenti');
   sym.phen.slice(-3).forEach(p => {
     const [lab] = SYM_PHEN[p.tipo] || SYM_PHEN.idea_emergente;
@@ -751,7 +752,7 @@ async function symRepMake(g, report = null) {
     try {
       const [j] = await Promise.all([symRepAsk(g), report]);
       if (g !== sym.gen) return null;
-      symRep.j = j;
+      symRep.j = j; symRenderObs();   // la mappa delle relazioni ora sa dire il perché dei legami
       const blob = symRepBuild(j);
       symRep.blob = blob; symRep.name = symRepName(); symRep.key = symRepKey(); symRep.partial = sym.on; symRep.turnAt = sym.turn;
       symArch.saving = symArchSave();   // nell'archivio dell'app: si rivede anche dopo averla chiusa
@@ -1248,6 +1249,8 @@ function symGhMd(j = symRep.j) {
   const story = symStory(j);
   if (story.length) L.push('## Che cosa è successo', '', story.join('\n\n'), '');
   L.push('## Come si schierano', '', symCampsText(true) || '–', '');
+  const ties = symRelTop();
+  if (ties.length) L.push('## Chi con chi, chi contro chi', '', symRelSay(), '', ...ties.map(p => { const w = symRelWhy(p); return `- **${w.who}** ${w.text}`; }), '');
   {
     const gs = symThoughtGroups({ arch: false });
     if (gs.length || j?.pensieri_nascosti) {

@@ -2032,8 +2032,9 @@ function symRenderTable() {
   symEl('symStageBtn').textContent = mode === 'compact' ? '⭕' : '▤';
   symEl('symStageBtn').title = mode === 'compact' ? 'Mostra il tavolo rotondo, con le alleanze' : 'Tavolo compatto: più spazio al testo';
 }
+// al tavolo solo i legami forti (i sei più marcati): con tutti gli altri diventerebbe un groviglio
 function symNetLines(pos, scale) {
-  return Object.entries(sym.rel).filter(([, v]) => Math.abs(v) >= .5).map(([k, v]) => {
+  return Object.entries(sym.rel).filter(([, v]) => Math.abs(v) >= 1.5).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 6).map(([k, v]) => {
     const [a, b] = k.split('-').map(Number), ia = sym.experts.findIndex(e => e.id === a), ib = sym.experts.findIndex(e => e.id === b);
     if (ia < 0 || ib < 0) return '';
     const w = Math.min(6, 1 + Math.abs(v) * .9);
@@ -2193,7 +2194,6 @@ function symRenderObs() {
     ['Conformismo', symPct(m.conform), symTrend('conform'), 'Distanza media tra ciò che dicono e ciò che pensano in privato'],
     ['Interruzioni', String(cuts), '', 'Quante volte qualcuno ha parlato sopra un altro'],
     ['Idee nuove', String(ideas), '', 'Idee nuove dichiarate dagli esperti']];
-  const coal = symCoalitions();
   const top = [...sym.experts].sort((a, b) => symInfluence(b) - symInfluence(a));
   const maxInf = Math.max(1, ...top.map(symInfluence));
   const evs = sym.events.filter(x => x.kind !== 'idea').slice(-12).reverse();
@@ -2211,8 +2211,7 @@ function symRenderObs() {
     }).join('') : `<p class="sym-muted">L'osservatore legge la discussione ogni 6 interventi${sym.obsBusy ? ' (sta leggendo ora…)' : ''}.</p>`}</section>` +
     `<section class="sym-card"><h4>Clima nel tempo</h4>${symLineChart()}</section>` +
     `<section class="sym-card"><h4>Come si schierano <small>○ inizio · ● ora${sym.showPriv ? ' · ◆ in privato' : ''}</small></h4>${symCampsHtml()}${symDotPlot()}</section>` +
-    `<section class="sym-card"><h4>🕸️ Mappa delle relazioni</h4>${symNetMap()}<p class="sym-legend"><span class="ln blue"></span> alleanza <span class="ln red"></span> conflitto (interruzioni comprese) · più spessa = più forte</p>` +
-    `${coal.length ? coal.map(g => `<p>🤝 ${g.map(e => symEsc(e.first)).join(' · ')}</p>`).join('') : '<p class="sym-muted">Nessuna alleanza stabile, per ora.</p>'}</section>` +
+    `<section class="sym-card"><h4>🕸️ Mappa delle relazioni</h4>${symNetMap()}</section>` +
     `<section class="sym-card"><h4>Influenza <small>accordi ricevuti, idee riprese, chiamate in causa</small></h4>${top.map(e => `<div class="sym-bar"><span>${symEsc(e.first)}</span><i style="width:${Math.max(2, symInfluence(e) / maxInf * 100)}%"></i><b>${Math.round(symInfluence(e) * 10) / 10}</b></div>`).join('')}` +
     `<h4>Chi prende la parola <small>interventi · ⚡ interruzioni fatte · ✂️ subite</small></h4>${[...sym.experts].sort((a, b) => b.spoke - a.spoke).map(e => `<p class="sym-row2"><span>${symEsc(e.first)}</span><span>${e.spoke} · ⚡${e.cuts} · ✂️${e.cutBy}</span></p>`).join('')}</section>` +
     `<section class="sym-card"><h4>🔄 Cambi d'idea, interruzioni e contagi</h4>${evs.length ? evs.map(x => `<p>${evTxt(x)}</p>`).join('') : '<p class="sym-muted">Ancora niente.</p>'}</section>` +
@@ -2220,12 +2219,149 @@ function symRenderObs() {
   box.scrollTop = keep;
   symChartHover();
 }
-// la mappa delle relazioni: gli esperti in cerchio, linee blu (alleanze) e rosse (conflitti)
+/* ---------- la mappa delle relazioni: chi sta con chi, chi contro chi ----------
+   La posizione vuol dire qualcosa: chi si è dato ragione sta nello stesso riquadro; le linee rosse uniscono solo chi si è
+   scontrato, più spesse se è successo più volte. I legami che contano hanno un numero, spiegato a parole sotto la mappa.
+   La stessa geometria (symRelMap) si disegna nell'Osservatorio (SVG) e nel PDF (symPdfNet in symreport.js). */
+// quante volte due esperti si sono dati ragione, contraddetti o interrotti, e quando; v: accordi meno disaccordi (sym.rel)
+function symRelPairs() {
+  const P = new Map(), at = (a, b) => { const k = a < b ? `${a}-${b}` : `${b}-${a}`; if (!P.has(k)) P.set(k, { k, a: Math.min(a, b), b: Math.max(a, b), v: sym.rel[k] || 0, pro: 0, con: 0, tagli: 0, si: [], no: [] }); return P.get(k); };
+  Object.keys(sym.rel).forEach(k => at(...k.split('-').map(Number)));
+  sym.log.filter(l => l.kind === 'exp').forEach(l => {
+    symList(l.meta?.daccordo_con).filter(x => x.id !== l.id).forEach(x => { const p = at(l.id, x.id); p.pro++; p.si.push(l.turn); });
+    symList(l.meta?.in_disaccordo_con).filter(x => x.id !== l.id).forEach(x => { const p = at(l.id, x.id); p.con++; p.no.push(l.turn); });
+    if (l.phase === 'taglio' && l.spec?.victim >= 0 && l.spec.victim !== l.id) { const p = at(l.id, l.spec.victim); p.tagli++; p.no.push(l.turn); }
+  });
+  return [...P.values()].filter(p => p.v && symById(p.a) && symById(p.b)).sort((x, y) => Math.abs(y.v) - Math.abs(x.v) || x.k.localeCompare(y.k));
+}
+const symRelV = (a, b) => sym.rel[a.id < b.id ? `${a.id}-${b.id}` : `${b.id}-${a.id}`] || 0;
+/* i gruppi: la divisione del tavolo che tiene insieme più accordi e separa più scontri. Gli esperti sono al massimo 10,
+   quindi si provano tutte (meno di 120.000) e il risultato si ricorda finché le relazioni non cambiano */
+function symRelGroups() {
+  const key = sym.experts.map(e => e.id).join() + JSON.stringify(sym.rel);
+  if (symRelGroups.k === key) return symRelGroups.r;
+  const has = (e) => sym.experts.some(x => x !== e && Math.abs(symRelV(e, x)) >= 1), E = sym.experts.filter(has), n = E.length;
+  // due che non si sono mai parlati non sono un gruppo: contano un'inezia contro
+  const W = E.map(x => E.map(y => symRelV(x, y) || -.05)), left = Array(n + 1).fill(0);
+  for (let i = n - 1; i >= 0; i--) left[i] = left[i + 1] + W[i].slice(0, i).reduce((s, v) => s + Math.max(0, v), 0);   // il massimo che si può ancora guadagnare
+  let best = -1e9, out = []; const g = [];
+  const go = (i, score) => {
+    if (score + left[i] <= best + 1e-9) return;
+    if (i === n) { best = score; out = g.map(x => x.slice()); return; }
+    for (const x of g) { let d = 0; for (const j of x) d += W[i][j]; x.push(i); go(i + 1, score + d); x.pop(); }
+    g.push([i]); go(i + 1, score); g.pop();
+  };
+  go(0, 0);
+  symRelGroups.k = key;
+  return symRelGroups.r = { groups: out.map(x => x.map(i => E[i])).sort((x, y) => y.length - x.length), lone: sym.experts.filter(e => !has(e)) };
+}
+// i legami da spiegare: gli scontri e le intese più forti (al massimo tre e due)
+function symRelTop(pairs = symRelPairs()) {
+  const pick = (list, n) => { const strong = list.filter(p => Math.abs(p.v) >= 2); return (strong.length ? strong : list.filter(p => Math.abs(p.v) >= 1).slice(0, 1)).slice(0, n); };
+  return [...pick(pairs.filter(p => p.v < 0), 3), ...pick(pairs.filter(p => p.v > 0), 2)];
+}
+const symAnd = (a) => a.length < 2 ? a.join('') : a.slice(0, -1).join(', ') + ' e ' + a[a.length - 1];
+// la mappa detta in una o due frasi
+function symRelSay(pairs = symRelPairs()) {
+  const { groups, lone } = symRelGroups(), N = sym.experts.length, big = groups.filter(g => g.length > 1), out = [];
+  const foes = sym.experts.map(e => ({ e, n: sym.experts.filter(x => x !== e && symRelV(e, x) <= -1).length })).sort((a, b) => b.n - a.n)[0];
+  if (!groups.length) return 'Finora nessuno si è schierato apertamente con qualcuno o contro qualcuno.';
+  if (N === 2) return `${pairs.some(p => p.v <= -1) ? 'Uno scontro a due tra' : 'D\'accordo tra loro:'} ${symAnd(sym.experts.map(e => e.first))}.`;
+  if (N > 3 && foes.n >= (N - 1) * .6 && big.length < 2) out.push(`${foes.e.first} ha tenuto testa ${foes.n === N - 1 ? 'a tutto il tavolo' : 'a quasi tutto il tavolo'}: in disaccordo con ${foes.n} ${N - 1 === foes.n ? 'persone' : `persone su ${N - 1}`}.`);
+  else if (big.length > 1) out.push(`Il tavolo si è diviso in ${big.length === 2 ? 'due' : big.length} gruppi: ${big.map(g => symAnd(g.map(e => e.first))).join('; ')}.`);
+  else if (!pairs.some(p => p.v <= -1)) out.push('Nessuno scontro vero: si sono dati ragione a vicenda.');
+  else out.push(big.length ? `${symAnd(big[0].map(e => e.first))} si sono dati ragione; gli scontri sono stati soprattutto con ${symAnd(groups.filter(g => g !== big[0]).flat().map(e => e.first)) || 'qualcuno dello stesso gruppo'}.` : 'Ognuno ha difeso la sua idea: non si sono formati gruppi.');
+  if (lone.length) out.push(`${symAnd(lone.map(e => e.first))}: senza legami marcati.`);
+  return out.join(' ');
+}
+// un legame a parole: «in disaccordo 4 volte, perché…»; il perché lo scrive il modello con il resoconto (voce "legami")
+function symRelWhy(p) {
+  const A = symById(p.a), B = symById(p.b), war = p.v < 0, n = war ? p.con : p.pro, t = (war ? p.no : p.si).slice().sort((x, y) => x - y);
+  const j = typeof symRep !== 'undefined' ? symRep.j : null;
+  const why = (Array.isArray(j?.legami) ? j.legami : []).find(l => { const c = symList(l?.chi).map(e => e.id); return c.includes(p.a) && c.includes(p.b); })?.perche;
+  const m = war ? p.pro : p.con, art = (k) => `${k === 8 || k === 11 ? 'l\'' : 'il '}${k}°`, cuts = p.tagli === 1 ? 'un\'interruzione' : `${p.tagli} interruzioni`;
+  const times = war && !n && p.tagli ? `si sono parlati sopra: ${cuts}` : `${war ? 'in disaccordo' : 'd\'accordo'}${n > 1 ? ` ${n} volte` : ''}${m ? ` (e ${war ? 'd\'accordo' : 'in disaccordo'} ${m > 1 ? `${m} volte` : 'una volta'})` : ''}${war && p.tagli ? `, con ${cuts}` : ''}`;
+  const tail = why ? `, perché ${String(why).trim().replace(/^perch[eé]\s+/i, '').replace(/[.\s]+$/, '')}` : t.length ? (t[0] === t[t.length - 1] ? `, ${art(t[0]).replace(/^l'/, 'all\'').replace(/^il /, 'al ')} intervento` : `, tra ${art(t[0])} e ${art(t[t.length - 1])} intervento`) : '';
+  return { war, who: `${A.first} e ${B.first}`, text: `${times}${tail}.` };
+}
+// titolo e sottotitolo di un riquadro
+function symRelTitle(g, groups) {
+  const sw = (v) => v == null ? '' : v >= .5 ? 'a favore' : v <= -.5 ? 'contro' : 'in bilico';
+  if (g.length === 1) {
+    const e = g[0], a = sw(e.pub[0]?.v), b = sw(symCurPub(e)), foes = sym.experts.filter(x => x !== e && symRelV(e, x) <= -1).length;
+    return [sym.experts.length > 3 && foes >= (sym.experts.length - 1) * .5 ? 'Controcorrente' : 'Per conto proprio', !b ? '' : a !== b ? `prima ${a}, poi ${b}` : b === 'in bilico' ? 'in bilico sulla tesi' : b === 'contro' ? 'contro la tesi' : 'a favore della tesi'];
+  }
+  const side = (x) => ['contro', 'a favore', 'in bilico'].find(s => x.filter(e => sw(symCurPub(e)) === s).length >= x.length * .7) || '';
+  const s = side(g), most = s && !g.every(e => sw(symCurPub(e)) === s), same = groups.some(x => !x.includes(g[0]) && x.length > 1 && side(x) === s);
+  const name = s === 'contro' ? 'Contro la tesi' : s === 'a favore' ? 'A favore della tesi' : s ? 'In bilico sulla tesi' : '';
+  return [name && !same ? name : `Gruppo di ${symAnd(g.slice().sort((a, b) => symInfluence(b) - symInfluence(a)).slice(0, 1).map(e => e.first))}`, !name ? 'si danno ragione, ma sulla tesi la pensano in modo diverso' : `${same ? `${most ? 'quasi tutti ' : ''}${name.toLowerCase()}; ` : most ? 'quasi tutti; ' : ''}si danno ragione tra loro`];
+}
+/* geometria: il gruppo più grande a sinistra, gli altri a destra; o: { W larghezza, col larghezza dei riquadri, row, head, pad, arc } */
+function symRelMap(o) {
+  const { groups, lone } = symRelGroups(), pairs = symRelPairs(), top = symRelTop(pairs), num = new Map(top.map((p, i) => [p.k, i + 1]));
+  if (!groups.length) return null;
+  const [main, ...rest] = groups, hOf = (g) => o.head + g.length * o.row + o.pad, gap = 10, one = !rest.length;
+  const HL = hOf(main), HR = rest.reduce((s, g) => s + hOf(g) + gap, -gap), H = Math.max(HL, HR, 0), at = new Map();
+  // in ogni riquadro le persone più legate stanno vicine; se di fronte ce n'è più d'una, all'altezza di chi le contraddice
+  const chain = (g) => {
+    const left = g.slice(), out = [left.sort((a, b) => Math.max(...g.map(x => x === b ? -9 : symRelV(b, x))) - Math.max(...g.map(x => x === a ? -9 : symRelV(a, x))))[0]];
+    left.shift();
+    while (left.length) { const last = out[out.length - 1]; left.sort((a, b) => symRelV(last, b) - symRelV(last, a)); out.push(left.shift()); }
+    return out;
+  };
+  const boxes = [], put = (g, x, y, side) => {
+    const [title, sub] = symRelTitle(g, groups), box = { x, y, w: o.col, h: hOf(g), side, title, sub, people: [] };
+    g.forEach((e, i) => { const p = { e, i, side, y: y + o.head + (i + .5) * o.row, x0: x, x1: x + o.col }; box.people.push(p); at.set(e.id, p); });
+    boxes.push(box);
+  };
+  const xR = o.W - o.col; let y = (H - HR) / 2;
+  const others = rest.flat(); rest.forEach(g => { put(chain(g), xR, y, 1); y += hOf(g) + gap; });
+  let L = chain(main);
+  if (others.length > 1) { const bary = (e) => { let s = 0, w = 0; others.forEach(x => { const v = Math.max(0, -symRelV(e, x)); s += v * at.get(x.id).y; w += v; }); return w ? s / w : H / 2; }; L = L.map((e, i) => [e, bary(e), i]).sort((a, b) => a[1] - b[1] || a[2] - b[2]).map(x => x[0]); }
+  put(L, one ? (o.W - o.col) / 2 : 0, (H - HL) / 2, 0);
+  const links = [], curve = (f, n = 24) => Array.from({ length: n + 1 }, (_, i) => f(i / n));
+  const same = (A, B) => boxes.some(b => b.people.includes(A) && b.people.includes(B));
+  // tra riquadri diversi: gli scontri (al massimo 9, i più forti) e le intese con un numero
+  pairs.filter(p => p.v <= -1 || num.has(p.k)).forEach(p => {
+    let A = at.get(p.a), B = at.get(p.b); if (!A || !B || same(A, B) || (links.length >= 9 && !num.has(p.k))) return;
+    if (A.side > B.side) [A, B] = [B, A];
+    const pts = A.side !== B.side ? curve(t => [A.x1 + t * (B.x0 - A.x1), A.y + (B.y - A.y) * t * t * (3 - 2 * t)])
+      : curve(t => [A.x0 - Math.sin(Math.PI * t) * Math.min(26, 10 + Math.abs(A.y - B.y) * .1), A.y + t * (B.y - A.y)]);
+    links.push({ war: p.v < 0, v: Math.abs(p.v), n: num.get(p.k) || 0, pts, at: pts[A.side !== B.side ? 7 : 12], p });
+  });
+  // i legami più forti dentro un riquadro: un arco sul bordo esterno
+  const used = [];
+  top.forEach(p => {
+    const A = at.get(p.a), B = at.get(p.b); if (!A || !B || !same(A, B)) return;
+    let r = Math.min(o.arc, o.arc * .55 + Math.abs(A.i - B.i) * 3); const my = (A.y + B.y) / 2;
+    if (used.some(u => Math.abs(u - my) < 15)) r = o.arc * .4; used.push(my);
+    const x = A.side ? A.x1 : A.x0, s = A.side ? -1 : 1, pts = curve(t => [x + s * (o.arc + 2 - Math.sin(Math.PI * t) * r), A.y + t * (B.y - A.y)]);
+    links.push({ war: p.v < 0, v: Math.abs(p.v), n: num.get(p.k) || 0, pts, at: pts[12], p });
+  });
+  // i numeri non si coprono: ognuno scorre lungo la sua linea finché trova posto
+  const put2 = []; links.filter(l => l.n).forEach(l => {
+    const free = (q) => put2.every(u => Math.hypot(u[0] - q[0], u[1] - q[1]) > 16), i = [l.pts.indexOf(l.at), 9, 5, 12, 14, 16, 4, 18].find(k => free(l.pts[k]));
+    if (i != null) l.at = l.pts[i]; put2.push(l.at);
+  });
+  return { W: o.W, H, boxes, links, top, lone, say: symRelSay(pairs) };
+}
+const symRelWidth = (v) => Math.min(5, .8 + v * .8);
+// nell'Osservatorio
 function symNetMap() {
-  const n = sym.experts.length; if (!n) return '';
-  const pos = symSeatPos(n).map(p => ({ x: 50 + (p.x - 50) * .82, y: 50 + (p.y - 50) * 1.02 }));
-  return `<svg viewBox="0 0 100 100" class="sym-netmap" role="img" aria-label="Mappa delle alleanze e dei conflitti">${symNetLines(pos, '')}` +
-    sym.experts.map((e, i) => `<circle cx="${pos[i].x}" cy="${pos[i].y}" r="3.2" fill="${e.color}" stroke="#0d0a22" stroke-width=".8"/><text x="${pos[i].x}" y="${pos[i].y + (pos[i].y < 50 ? -5 : 8)}" text-anchor="middle" class="nm">${symEsc(e.first)}</text>`).join('') + '</svg>';
+  const M = symRelMap({ W: 380, col: 146, row: 30, head: 44, pad: 6, arc: 17 });
+  if (!M) return `<p class="sym-muted">${symRelSay()}</p>`;
+  const C = { true: '#eb6263', false: '#338ced' }, cut = (t, n) => t.length > n ? t.slice(0, n - 1).trimEnd() + '…' : t;
+  const badge = (n, x, y, war) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="7.5" fill="${C[war]}" stroke="#0d0a22" stroke-width="1.5"/><text x="${x.toFixed(1)}" y="${(y + 3.4).toFixed(1)}" text-anchor="middle" class="nb">${n}</text>`;
+  const wrap = (t, n) => { const out = ['']; t.split(' ').forEach(w => { if ((out[out.length - 1] + ' ' + w).length > n && out[out.length - 1]) out.push(w); else out[out.length - 1] = (out[out.length - 1] + ' ' + w).trim(); }); return out; };
+  const svg = `<svg viewBox="-8 -1 ${M.W + 16} ${M.H + 2}" class="sym-netmap" role="img" aria-label="${symEsc(M.say)}">` +
+    M.boxes.map(b => `<rect x="${b.x}" y="${b.y.toFixed(1)}" width="${b.w}" height="${b.h}" rx="12" class="grp${b.people.length > 1 ? '' : ' solo'}"/><text x="${b.x + 10}" y="${(b.y + 16).toFixed(1)}" class="gt">${symEsc(b.title)}</text>` +
+      wrap(b.sub, 27).slice(0, 2).map((t, i) => `<text x="${b.x + 10}" y="${(b.y + 28 + i * 10.5).toFixed(1)}" class="gs">${symEsc(t)}</text>`).join('')).join('') +
+    M.links.map(l => `<path d="${l.pts.map((q, i) => `${i ? 'L' : 'M'}${q[0].toFixed(1)},${q[1].toFixed(1)}`).join('')}" style="stroke:${C[l.war]};stroke-width:${symRelWidth(l.v)};opacity:${l.n ? 1 : .45}"><title>${symEsc((w => `${w.who}: ${w.text}`)(symRelWhy(l.p)))}</title></path>`).join('') +
+    M.boxes.map(b => b.people.map(p => `<circle cx="${b.x + 28}" cy="${p.y.toFixed(1)}" r="5" fill="${p.e.color}"/><text x="${b.x + 39}" y="${(p.y - 1).toFixed(1)}" class="nm">${symEsc(cut(p.e.first, 15))}</text><text x="${b.x + 39}" y="${(p.y + 10).toFixed(1)}" class="rl">${symEsc(cut(p.e.role, 21))}</text>`).join('')).join('') +
+    M.links.filter(l => l.n).map(l => badge(l.n, l.at[0], l.at[1], l.war)).join('') + '</svg>';
+  return `<p class="sym-rel-say">${symEsc(M.say)}</p>${svg}` +
+    `<ol class="sym-rel-why">${M.top.map((p, i) => { const w = symRelWhy(p); return `<li class="${w.war ? 'war' : 'ok'}"><i>${i + 1}</i><span><b>${symEsc(w.who)}</b> ${symEsc(w.text)}</span></li>`; }).join('')}</ol>` +
+    `<p class="sym-legend"><span><i class="bx"></i> stesso riquadro: si sono dati ragione</span><span><i class="ln red"></i> si sono scontrati (più spessa: più volte)</span><span><i class="ln blue"></i> le intese più forti</span></p>`;
 }
 // Markdown minimo per il rapporto (titoli, elenchi, grassetto)
 function symMd(md) {

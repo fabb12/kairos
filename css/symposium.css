@@ -192,8 +192,21 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-card svg path.s1{stroke:#338ced}
 .sym-card svg path.s2{stroke:#e76624}
 .sym-card svg .cross{stroke:rgba(255,255,255,.4);stroke-width:1}
-.sym-card svg.sym-netmap{max-width:340px;font-size:5px}
-.sym-card svg.sym-netmap text.nm{font-size:5px}
+.sym-card svg.sym-netmap{max-width:460px;font-size:10px}
+.sym-netmap .grp{fill:rgba(51,140,237,.1);stroke:rgba(51,140,237,.4);stroke-width:1}
+.sym-netmap .grp.solo{fill:rgba(235,98,99,.1);stroke:rgba(235,98,99,.45)}
+.sym-card svg.sym-netmap text.nm{font-size:12.5px}
+.sym-card svg.sym-netmap text.rl{font-size:10px}
+.sym-card svg.sym-netmap text.gt{font-size:12px;font-weight:600;fill:#fff}
+.sym-card svg.sym-netmap text.gs{font-size:9.8px}
+.sym-card svg.sym-netmap text.nb{font-size:10px;font-weight:700;fill:#fff}
+.sym-rel-say{font-size:15px!important}
+.sym-legend span:has(>i){display:inline-flex;align-items:center;gap:6px;margin-right:6px}
+.sym-legend .bx{width:14px;height:11px;border-radius:3px;background:rgba(51,140,237,.15);border:1px solid rgba(51,140,237,.6)}
+.sym-rel-why{list-style:none;margin:10px 0 6px;padding:0;font-size:14px;line-height:1.45}
+.sym-rel-why li{display:flex;gap:8px;margin:0 0 7px}
+.sym-rel-why i{flex:none;width:19px;height:19px;border-radius:50%;background:#338ced;color:#fff;font:700 11px/19px system-ui,sans-serif;text-align:center}
+.sym-rel-why .war i{background:#eb6263}
 .sym-chart{position:relative;touch-action:pan-y;max-width:520px;margin:0 auto}
 .sym-tip{position:absolute;top:0;transform:translateX(-50%);padding:6px 9px;border-radius:9px;background:#191919;border:1px solid var(--line);font-size:12px;line-height:1.35;pointer-events:none;white-space:nowrap}
 .sym-legend{font-size:12px!important;color:var(--muted);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
