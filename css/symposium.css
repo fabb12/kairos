@@ -442,6 +442,51 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-labbar .ok{border-bottom-color:color-mix(in srgb,var(--glow) 55%,transparent)}
 .sym-labbar .now{color:var(--ink);font-weight:600;border-bottom-color:var(--glow)}
 .sym.lab .sym-privsw{display:none}
+/* chi sta facendo che cosa, adesso: una riga per ognuno, con quello che sta scrivendo; un tocco la apre tutta */
+.sym .sym-labnow{flex:none;display:flex;flex-direction:column;min-height:0;max-height:50vh;padding:9px 14px 8px;border-bottom:1px solid var(--line);background:rgba(255,255,255,.025)}
+.sym .sym-labnow p{margin:0;font-size:14px;line-height:1.4;color:var(--muted)}
+.sym .sym-labnow p b{color:var(--ink);font-weight:600}
+.sym-labnow ul{list-style:none;margin:7px 0 0;padding:0;min-height:0;overflow-y:auto;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:5px 14px;align-content:start}
+.sym-labnow li{min-width:0;border-left:3px solid color-mix(in srgb,var(--c) 45%,transparent);transition:border-color .3s}
+.sym-labnow li:is(.pensa,.scrive){border-left-color:var(--c)}
+.sym-labnow li.open{grid-column:1/-1}
+.sym-labnow li>button{display:block;width:100%;font:inherit;font-size:13.5px;line-height:1.38;text-align:left;color:var(--ink);background:none;border:0;border-radius:0 8px 8px 0;padding:2px 52px 2px 9px;position:relative;cursor:pointer;min-height:0}
+.sym-labnow li>button:hover{background:rgba(255,255,255,.05)}
+.sym-labnow .who{font-weight:600;color:color-mix(in srgb,var(--c) 62%,#fff)}
+.sym-labnow .fa{color:var(--ink)}
+.sym-labnow .nm{display:block;font-weight:600}
+.sym-labnow .nm:empty{display:none}
+.sym-labnow .tx{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;color:var(--muted);overflow-wrap:anywhere}
+.sym-labnow small{position:absolute;right:8px;top:3px;font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.sym-labnow li.fatto>button{padding-right:9px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.sym-labnow li.fatto .nm{display:inline;font-weight:400;color:var(--muted)}
+.sym-labnow li.fatto :is(.tx,small,.fa){display:none}
+.sym-labnow .all{max-height:32vh;overflow-y:auto;padding:4px 9px 8px;font-size:14.5px;user-select:text;-webkit-user-select:text}
+.sym .sym-labnow .all p{color:var(--ink);margin:0 0 6px}
+.sym .sym-labnow .last{margin-top:7px;padding-top:6px;border-top:1px solid var(--line);font-size:13.5px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-line;flex:none}
+.sym-labnow .warn{margin-top:8px;padding:10px 12px;border-radius:12px;border:1px solid #e0a43a;background:rgba(224,164,58,.13)}
+.sym-labnow .warn b{color:#ffd48a}
+.sym .sym-labnow .warn p{color:var(--ink);margin:3px 0 9px}
+.sym-labnow .warn .sym-btn{margin:0 8px 6px 0}
+/* nella vista con il testo il lavoro finito si legge sotto: qui restano solo quelli che stanno scrivendo */
+.sym.labon:not(.labmeet) .sym-labnow :is(.last,li.fatto){display:none}
+.sym.labon:not(.labmeet) .sym-labnow{max-height:32vh}
+.sym.labon .sym-tileav{padding-bottom:0}
+.sym.lab .sym-now{display:none}
+@media (max-width:760px){
+  .sym .sym-labnow{padding:8px 12px 6px}
+  .sym.labon .sym-status{display:none}
+  /* sul telefono lo spazio va al testo; dei volti resta una fila piccola */
+  .sym.labmeet .sym-labnow{flex:1 1 0;max-height:none}
+  .sym.labmeet .sym-labnow ul{flex:1 1 auto}
+  .sym.labmeet .sym-labnow .all{max-height:44vh}
+  .sym.labmeet .sym-live{flex:none!important}
+  .sym.labmeet :is(.sym-meetbar,.sym-tilename,.sym-pop,.sym-hand){display:none}
+  .sym.labmeet .sym-gallery{flex:none;height:74px;flex-wrap:nowrap;padding:7px 12px}
+}
+/* sul volto resta il nome dell'ultima idea */
+.sym.lab .sym-pt .sym-pop.go{animation:symPopStay .35s ease-out;opacity:1;transform:translate(-50%,0)}
+@keyframes symPopStay{from{opacity:0;transform:translate(-50%,10px)}}
 /* le idee appena nate salgono dal posto di chi le ha avute: serve un po' di spazio sopra il tavolo */
 .sym.lab .sym-table{margin-top:20px}
 /* il lavoro nel verbale */

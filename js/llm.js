@@ -155,7 +155,7 @@ async function callLLM(messages, opt = {}) {
     // la chiave scritta nelle impostazioni è stata rifiutata ma il server delle chiavi ne ha una: si riprova con quella
     const s2 = svcOf(llmBase(C)), m = String(err?.message || '');
     const authBad = [401, 403].includes(err?.status) || (/credit|balance|billing|insufficient|invalid.{0,20}(api.?)?key|x-api-key|authentication/i.test(m) && [400, 402, 403, 429].includes(err?.status));
-    if (err?.name !== 'AbortError' && authBad && s2 && ownKey(s2) && !keyBad.has(s2) && proxyHas(s2)) {
+    if (err?.name !== 'AbortError' && authBad && err.kind !== 'rate' && s2 && ownKey(s2) && !keyBad.has(s2) && proxyHas(s2)) {
       keyBad.set(s2, netMsg(err));
       warn('llm', `la tua chiave ${PRESETS[C.preset]?.label || s2} non funziona: uso quella del server delle chiavi`, netMsg(err));
       toast(`🔑 La chiave ${C.preset === 'anthropic' ? 'Claude' : PRESETS[C.preset]?.label || s2} scritta nelle impostazioni non funziona (${netMsg(err)}): uso quella del server delle chiavi. Toglila o aggiornala in Impostazioni → Cervello.`);
@@ -396,15 +396,22 @@ async function fetchModels() {
   if (!list.length) throw new Error('Il fornitore non ha restituito modelli di chat.');
   return list;
 }
+// 429: c'è «rallenta» (si aspetta e si riprova; wait = secondi, se il fornitore li dice) e c'è «hai finito il credito o la quota
+// del giorno» (riprovare non serve). Si guarda il testo del fornitore, non il nostro: prima ogni 429 finiva tra i «credito finito»
+function overLimit(m, after = '') {
+  const t = /(?:retry|try again)\s+(?:in|after)\s+([\d.]+)\s*(ms|m)?/i.exec(m), wait = +after || (t ? t[1] * (t[2] === 'ms' ? .001 : t[2] ? 60 : 1) : 0);
+  const out = !t && !/per.?minute|al minuto|un minuto/i.test(m) && /credit|quota|insufficient|billing|balance|giornalier|per.?day|daily/i.test(m);
+  return { kind: out ? 'config' : 'rate', wait: Math.min(90, Math.ceil(wait)) || 0 };
+}
 async function readJson(res) {
   let data = null; try { data = await res.json(); } catch {}
   if (!res.ok) {
-    let m = data?.error?.message || data?.error || data?.message || data?.detail || res.statusText;
+    let m = data?.error?.message || data?.error || data?.message || data?.detail || res.statusText, over = null;
     if (typeof m !== 'string') m = JSON.stringify(m);
     if (res.status === 401 || res.status === 403) m = `chiave API non valida o senza permessi (${m})`;
     else if (res.status === 404) m = `non trovato: controlla modello e URL (${m})`;
-    else if (res.status === 429) m = `troppe richieste o credito esaurito (${m})`;
-    const e = new Error(`Errore ${res.status}: ${m}`); e.status = res.status;
+    else if (res.status === 429) { over = overLimit(m, res.headers.get('retry-after')); m = `${over.kind === 'config' ? 'credito o quota esauriti' : 'troppe richieste insieme, serve un momento'} (${m})`; }
+    const e = Object.assign(new Error(`Errore ${res.status}: ${m}`), { status: res.status }, over);
     throw e;
   }
   return data || {};
@@ -418,7 +425,7 @@ function errKind(err) {
   const st = err?.status || 0, m = String(err?.message || '');
   if (/safety|content.?(filter|policy)|moderation|flagged|blocc/i.test(m)) return 'safety';
   if (st === 401 || st === 403 || /chiave|modello nelle impostazioni|URL base|Manca la chiave/i.test(m)) return 'config';
-  if (st === 429) return /credit|quota|insufficient|billing|balance|crediti/i.test(m) ? 'config' : 'rate';
+  if (st === 429) return overLimit(m).kind;
   if (st === 400 || st === 404 || st === 422) return 'config';
   if (st >= 500) return 'server';
   return 'other';
