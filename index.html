@@ -603,7 +603,6 @@
     <button type="button" class="sym-btn" id="symPause" hidden aria-label="Pausa">⏸ <span>Pausa</span></button>
     <button type="button" class="sym-btn" id="symSkip" hidden title="Salta il resto di questo intervento e passa al successivo" aria-label="Salta all'intervento successivo">⏭ <span>Salta</span></button>
     <button type="button" class="sym-btn" id="symVoiceBtn" hidden title="Voce, velocità e volume, anche durante il simposio" aria-label="Impostazioni della voce" aria-expanded="false">🔊 <span>Voce</span></button>
-    <button type="button" class="sym-btn sym-livebtn" id="symLiveBtn" hidden title="Diretta: un link per far seguire il simposio ad altri mentre accade" aria-label="Diretta" aria-expanded="false">📡 <span>Diretta</span></button>
     <button type="button" class="sym-btn" id="symEnd" hidden title="Ancora qualche battuta, poi il simposio finisce" aria-label="Concludi">🏁 <span>Concludi</span></button>
     <button type="button" class="sym-btn" id="symMore" hidden title="Aggiungi altri interventi, anche a simposio finito" aria-label="Continua la discussione" aria-expanded="false">▶ <span class="keep">Continua</span></button>
     <button type="button" class="sym-btn" id="symStop" hidden aria-label="Ferma">⏹ <span>Ferma</span></button>
@@ -626,25 +625,11 @@
     <div class="sym-vpop" id="symMorePop" role="dialog" aria-label="Quanti interventi aggiungere" hidden>
       <b>Continua la discussione</b>
       <p class="hint" id="symMoreHint"></p>
-      <div class="sym-liveacts">
+      <div class="sym-popacts">
         <button type="button" class="sym-btn" data-more="6">+6</button>
         <button type="button" class="sym-btn" data-more="12">+12</button>
         <button type="button" class="sym-btn" data-more="24">+24</button>
         <button type="button" class="sym-btn" data-more="999">Senza limite</button>
-      </div>
-    </div>
-    <div class="sym-vpop sym-livepop" id="symLivePop" role="dialog" aria-label="Diretta del simposio" hidden>
-      <b class="sym-livehead" id="symLiveState">📡 Diretta</b>
-      <p class="hint" id="symLiveHint">Chi apre il link vede il simposio mentre accade: titolo, esperti e ogni intervento appena viene detto, anche se entra a metà. Può solo guardare.</p>
-      <input type="text" id="symLiveUrl" readonly aria-label="Link della diretta">
-      <div class="sym-liveacts">
-        <button type="button" class="sym-btn" id="symLiveCopy">📋 Copia</button>
-        <button type="button" class="sym-btn" id="symLiveShare" hidden>↗ Condividi</button>
-        <button type="button" class="sym-btn" id="symLiveOpen">👁 Apri</button>
-      </div>
-      <div class="sym-liveacts">
-        <button type="button" class="sym-btn" id="symLiveToggle">⏹ Interrompi la diretta</button>
-        <button type="button" class="sym-btn" id="symLiveNew" title="Un link nuovo: quello vecchio smette di funzionare">🔄 Nuovo link</button>
       </div>
     </div>
   </header>
@@ -852,7 +837,6 @@
 <script src="js/dialog.js"></script>
 <script src="js/symposium.js"></script>
 <script src="js/symreport.js"></script>
-<script src="js/symlive.js"></script>
 <script src="js/symcards.js"></script>
 <script src="js/symlab.js"></script>
 <script src="js/props.js"></script>
