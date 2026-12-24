@@ -666,7 +666,7 @@ function symButtons() {
   if (typeof symRepButtons === 'function') symRepButtons();
   symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = !symMeetView() ? '▦ <span>Riunione</span>' : lab ? '🌳 <span class="keep">Idee</span>' : '☰ <span>Dettagli</span>'; symEl('symViewBtn').setAttribute('aria-label', !symMeetView() ? 'Riunione' : lab ? 'Le idee e il lavoro' : 'Dettagli');
 }
-function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; if (typeof symLiveKick === 'function') symLiveKick(); }
+function symStatus(t) { const s = symEl('symStatus'); if (s) s.textContent = t; }
 /* ---------- l'orologio del simposio: quando è iniziato, da quanto si discute, quanti interventi mancano ---------- */
 const symClock = { timer: 0 };
 function symDur(ms) {
@@ -2158,18 +2158,15 @@ function symRenderLog() {
   box.innerHTML = sym.log.map(symMsgHtml).join('');
   if (stick) box.scrollTop = box.scrollHeight;
   symButtons();
-  if (typeof symLiveKick === 'function') symLiveKick();
 }
 function symRenderEntry(l) {
   const d = symEl('symMsg' + l.uid); if (!d) return;
   const box = symEl('symLog'), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 60;
   d.innerHTML = symEntryHtml(l); symMarkSent(l, l.cur ?? -1);
   if (stick) box.scrollTop = box.scrollHeight;
-  if (typeof symLiveKick === 'function') symLiveKick();
 }
 function symMarkSent(l, i) {
   l.cur = i;
-  if (typeof symLiveKick === 'function') symLiveKick();
   const d = symEl('symMsg' + l.uid); if (!d) return;
   d.classList.toggle('live', i >= 0);
   d.querySelectorAll('.s').forEach(s => s.classList.toggle('on', +s.dataset.i === i));

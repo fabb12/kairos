@@ -1117,7 +1117,7 @@ function symLabAppend(l) {
   const stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 80;
   box.insertAdjacentHTML('beforeend', symMsgHtml(l));
   if (stick) box.scrollTop = box.scrollHeight;
-  symButtons(); if (typeof symLiveKick === 'function') symLiveKick();
+  symButtons();
 }
 const symLabMd = (md) => (/<body>\n([\s\S]*)\n<\/body>/.exec(mdToHtml(md, ''))?.[1] || '').replace(/<table>/g, '<div class="sym-lab-tw"><table>').replace(/<\/table>/g, '</table></div>');
 function symLabEntryHtml(l) {
@@ -1432,7 +1432,6 @@ function symLabExport() {
   const log = sym.log.map(l => l.kind === 'lab' ? `**${symById(l.id).name}** · ${SYM_LAB_STEPS[l.step][1]}${l.extra ? ' ' + l.extra : ''}${l.title ? ` · ${l.title}` : ''}\n\n${l.text.replace(/^(#+)\s/gm, '####$1 ').replace(/^#{7,}/gm, '######')}` : `**${l.kind === 'human' ? 'Dal pubblico' : l.who || '🧭 Coordinatore'}:** ${l.text}`).join('\n\n');
   return `${L.opera ? symLabFull(d) : `# ${sym.title || 'Lavoro in corso'}\n\n${symLabStory(d)}`}\n\n# Tutto il lavoro\n\n${log}\n`;
 }
-const symLabReport = () => sym.lab?.opera ? `${sym.lab.opera}\n\n${symLabStory(symLabPack(sym.lab))}` : '';   // per la diretta
 
 /* ---------- la schermata d'impostazione ---------- */
 // quante richieste al modello servono, all'incirca: [minimo, massimo]
