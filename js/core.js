@@ -6,7 +6,7 @@
 // senza che arrivino mai nel browser. Lascia vuoto se non lo usi; si può cambiare anche da Impostazioni → Sistema.
 const KEY_SERVER = 'https://kairos-keys.fabio-fargnoli.workers.dev';
 // versione dell'app, mostrata in Impostazioni → Sistema. Aggiornala insieme a CACHE in sw.js
-const APP_VERSION = '127', APP_DATE = '24 dicembre 2026', APP_NEWS = 'Grafica nuova e più semplice, con molte meno scritte. Gli occhi di Kairos sono più profondi ed espressivi. Nel simposio gli esperti parlano chiaro, il resoconto racconta che cosa è successo e la mappa mostra chi si è dato ragione e chi si è scontrato.';
+const APP_VERSION = '128', APP_DATE = '24 dicembre 2026', APP_NEWS = 'Nel simposio le frasi di chi parla si leggono subito e in grande, sotto i volti; toccale per aprire tutta la discussione. Grafica nuova e più semplice, con molte meno scritte. Gli occhi di Kairos sono più profondi ed espressivi. Nel simposio gli esperti parlano chiaro, il resoconto racconta che cosa è successo e la mappa mostra chi si è dato ragione e chi si è scontrato.';
 // simposio aperto (js/symposium.js): Kairos non reagisce a tocchi, gesti, tasti e sensori finché resta aperto
 const symActive = () => typeof sym !== 'undefined' && !!sym.open;
 

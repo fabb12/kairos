@@ -192,7 +192,7 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 /* la frase che si sta dicendo, grande */
 .sym-now{flex:none;margin:8px 18px 6px;min-height:70px}
 .sym-now small{display:block;font-size:14px;font-weight:500}
-.sym-now p{margin:2px 0 0;font-size:19px;line-height:1.38;letter-spacing:-.005em;color:var(--ink);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sym-now p{margin:2px 0 0;font-size:23px;font-weight:500;line-height:1.28;letter-spacing:-.01em;color:var(--ink);display:-webkit-box;-webkit-line-clamp:4;-webkit-box-orient:vertical;overflow:hidden}
 .sym-now.idle{min-height:0;margin:2px 18px}
 .sym-now.idle small{color:var(--muted)}
 .sym-now.idle :is(p,small):empty{display:none}
@@ -309,7 +309,7 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
   .sym-side{container-type:inline-size}
   .sym-thesis,.sym-tabs,.sym-log{padding-inline:28px}
   .sym-now,.sym-now.idle{margin-inline:28px}
-  .sym-now p{font-size:21px}
+  .sym-now p{font-size:27px}
 }
 @container (min-width:820px){
   .sym-obs{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -339,6 +339,17 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-live[data-view="meet"] .sym-meet{display:flex;flex-direction:column;flex:1;min-height:0}
 .sym-gallery{flex:1;min-height:0;overflow:hidden;display:flex;flex-wrap:wrap;align-content:center;justify-content:center;gap:6px;padding:6px;
   user-select:none;-webkit-user-select:none;touch-action:manipulation;cursor:pointer}
+/* la frase che si sta dicendo, in grande: spazio fisso, così i riquadri non saltano; il corpo lo sceglie symFraseFit */
+.sym-frase{flex:none;box-sizing:border-box;height:37%;overflow-y:auto;padding:12px 18px 10px;cursor:pointer}
+.sym-frase small{display:block;font-size:15px;font-weight:500;color:color-mix(in srgb,var(--c) 72%,#fff)}
+.sym-frase p{margin:4px 0 0;font-size:29px;font-weight:500;line-height:1.24;letter-spacing:-.015em;color:var(--ink);overflow-wrap:break-word}
+.sym-frase.lunga{height:auto;max-height:55%}
+.sym.lab .sym-frase{display:none}
+@media (min-width:1000px){.sym-frase{width:min(1040px,100%);height:32%;margin:0 auto;text-align:center}.sym-frase small{font-size:16px}}
+@media (max-height:480px) and (min-aspect-ratio:1/1){
+  .sym-live[data-view="meet"] .sym-meet{flex-direction:row}
+  .sym-frase{width:42%;height:auto;margin:0;text-align:left}
+}
 .sym-pt{position:relative;width:var(--tw,300px);height:var(--th,200px);border-radius:10px;overflow:hidden;container-type:size;background:var(--panel);transition:box-shadow .25s}
 .sym-pt:is(.speaking,.voicing){box-shadow:inset 0 0 0 2px var(--c)}
 .sym-tileav{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding-bottom:12%}
@@ -356,6 +367,7 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
   .sym-pt .sym-tilename{left:calc(100cqh + 4px);right:10px;top:0;bottom:0;align-items:center}
 }
 @container (max-height:110px) and (max-width:230px){.sym-pt .sym-ln{display:none}}
+@container (max-height:110px) and (max-width:129.9px){.sym-pt .sym-tilename small{display:none}.sym-tileav{padding-bottom:18px}.sym-pt .sym-face{width:min(70cqw,72cqh)}.sym-pt .sym-tilename{bottom:4px}}
 /* tre barrette accanto al nome, solo mentre parla */
 .sym-eq{display:none;align-items:flex-end;gap:2px;height:14px;flex:none;order:2;margin-bottom:3px}
 .sym-pt.voicing .sym-eq{display:flex}
