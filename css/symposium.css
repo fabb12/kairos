@@ -285,7 +285,6 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-phen q{display:block;font-size:15px;color:var(--muted);margin-top:2px}
 .sym-card.report h5{margin:14px 0 2px;font-size:15px;font-weight:600}
 .sym-card.report ul{margin:4px 0;padding-left:18px;font-size:15.5px;line-height:1.5}
-.sym-turn{color:var(--muted);font-size:14px;white-space:nowrap}
 .sym-camps{display:grid;gap:4px;margin:0 0 12px;font-size:15.5px}
 .sym-camp{display:flex;gap:10px;align-items:baseline}
 .sym-camp small{flex:none;width:72px;font-size:14px;color:var(--muted)}
