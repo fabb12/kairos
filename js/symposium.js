@@ -661,7 +661,7 @@ function symButtons() {
   more.hidden = lab ? !live || sym.on || lab.finale : !live || !sym.turn || (sym.on && sym.max >= 999 && !sym.closing);
   more.innerHTML = sym.on && !sym.closing ? '➕ <span>Allunga</span>' : '▶ <span class="keep">Continua</span>'; more.setAttribute('aria-label', sym.on && !sym.closing ? 'Aggiungi interventi' : 'Continua la discussione');
   if (more.hidden) symMorePop(false);
-  symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length;
+  symEl('symNew').hidden = sym.on || !live; symEl('symExport').hidden = !sym.log.length || !!(lab && sym.on);
   symClockRun();
   if (typeof symRepButtons === 'function') symRepButtons();
   symEl('symViewBtn').hidden = !live; symEl('symViewBtn').innerHTML = !symMeetView() ? '▦ <span>Riunione</span>' : lab ? '🌳 <span class="keep">Idee</span>' : '☰ <span>Dettagli</span>'; symEl('symViewBtn').setAttribute('aria-label', !symMeetView() ? 'Riunione' : lab ? 'Le idee e il lavoro' : 'Dettagli');
@@ -710,7 +710,7 @@ function symClockRun() {
 ['focus', 'pageshow', 'kairos-resume'].forEach(ev => addEventListener(ev, () => symClockTick()));
 document.addEventListener('visibilitychange', () => symClockTick());
 // tavolo rotondo (con le linee delle relazioni) o compatto (più spazio al testo)
-function symStageMode() { const m = sym.setup.stage; return m === 'round' || m === 'compact' ? m : (innerWidth < 1000 || innerHeight < 760 ? 'compact' : 'round'); }
+function symStageMode() { const m = sym.setup.stage; return m === 'round' || m === 'compact' ? m : (innerWidth < 1000 || innerHeight < (sym.lab ? 1050 : 760) ? 'compact' : 'round'); }
 
 /* ---------- avvio ---------- */
 /* ---------- dettatura: il tema o la domanda si può dire a voce (riconoscimento vocale del browser o del telefono).
@@ -2076,7 +2076,7 @@ const symMeetView = () => (sym.view || 'meet') === 'meet';
 function symSetView(v, focusId) {
   sym.view = v;
   symEl('symLive').dataset.view = v;
-  symButtons(); symFaceStart();
+  symButtons(); symFaceStart(); if (sym.lab) symLabFaDraw();
   if (v === 'meet') { symGalleryLayout(); return; }
   symRenderTable(); symRenderObs();
   const box = symEl('symLog');
@@ -2116,6 +2116,7 @@ function symGalleryLayout() {
   const W = g.clientWidth - pad * 2, H = g.clientHeight - pad * 2;
   let [cols, rows] = SYM_GRID[Math.min(n, 10)];
   if (H > W * 1.15) [cols, rows] = [rows, cols];
+  if (H < 100) [cols, rows] = [n, 1];   // «Creare insieme» sul telefono: una fila di volti, il resto è per il testo
   g.style.setProperty('--tw', Math.floor((W - gap * (cols - 1)) / cols) + 'px');
   g.style.setProperty('--th', Math.floor((H - gap * (rows - 1)) / rows) + 'px');
   g.dataset.cols = cols;
