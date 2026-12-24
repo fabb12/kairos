@@ -1411,7 +1411,7 @@ async function symLabSaveAs(ext, d) {
 async function symLabPdfClick() {   // «Scarica PDF» del lavoro appena finito
   const L = sym.lab; if (!L?.finale) return;
   try { L.pdf ||= symLabPdf(symLabPack(L), sym.title); L.pdfName ||= symLabFile('pdf'); } catch (e) { toast(`Non sono riuscito a preparare il PDF: ${e?.message || e}`); return; }
-  const r = await symRepDownload(L.pdf, L.pdfName, true); if (r) toast(`📑 PDF salvato ${r.where}: ${r.name}`);
+  const r = await symRepDownload(L.pdf, L.pdfName, true); if (r) { toast(`📑 PDF salvato ${r.where}: ${r.name}`); symRepOpen(r); }
 }
 async function symLabAct(b, here = false) {   // here: dal «Percorso», cioè sul lavoro di adesso
   const d = symLabData(), act = b.dataset.lab, k = +b.dataset.k;

@@ -142,7 +142,7 @@
 
   /* ---------- file creati da Kairos: li salva il telefono in Download/Kairos ----------
      KairosFiles.save(nome, blob) → { name, uri, mime, path } (il nome vero: Android aggiunge " (1)" se esiste già);
-     KairosFiles.openFile(uri, mime) apre il file con l'app giusta, KairosFiles.openFolder() apre la cartella. */
+     KairosFiles.openFile(uri, mime) apre il file con l'app predefinita, KairosFiles.openFolder() apre la cartella. */
   let fid = 0;
   const fwait = new Map();
   on('filesaved', (d) => { const w = fwait.get(d.id); if (!w) return; fwait.delete(d.id); d.ok ? w.ok(d) : w.ko(new Error(d.err || 'file non salvato')); });

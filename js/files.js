@@ -375,9 +375,10 @@ function rememberSaved(r, blob) {
   Object.assign(lastSaved, { name: r.name, where: r.where, kind: r.kind || '', path: r.path || '', uri: r.uri || '', mime: r.mime || blob.type || '', t: Date.now() });
   lastBlob = blob; store.set('kairos.lastSaved', lastSaved);
 }
+// apre l'ultimo file salvato; risponde true se si è aperto (il browser può bloccare la scheda se il tocco è lontano)
 function openSavedFile() {
   if (lastSaved.kind === 'app' && window.KairosFiles) return KairosFiles.openFile(lastSaved.uri, lastSaved.mime);
-  if (lastBlob) { const w = window.open(URL.createObjectURL(lastBlob), '_blank'); if (w) w.opener = null; return; }
+  if (lastBlob) { const w = window.open(URL.createObjectURL(lastBlob), '_blank'); if (w) w.opener = null; return !!w; }
   if (lastSaved.kind === 'dir') return fsLoad().then(d => d?.getFileHandle(lastSaved.name)).then(h => h?.getFile()).then(f => { if (f) { const w = window.open(URL.createObjectURL(f), '_blank'); if (w) w.opener = null; } }).catch(() => toast('Non riesco ad aprire il file: tocca «Mostra nella cartella».'));
   toast('Il file è nella cartella Download: aprilo da lì.');
 }
@@ -416,8 +417,8 @@ function showSavedLocation(highlight = lastSaved.name) {
   if (lastSaved.kind === 'dir') return showFolder(highlight).catch(e => toast('Non riesco a leggere la cartella: ' + e.message));
   toast(lastSaved.kind === 'download' ? 'Dal browser non posso aprire la cartella Download: aprila dall\'app File (o Download) del dispositivo.' : 'Il file non è in una cartella che posso aprire.');
 }
-function savedCard(r) {
-  launchCard({ title: `📄 ${r.name} — salvato ${r.where}`, extra: [
+function savedCard(r, keep = false) {   // keep: resta finché non la tocchi
+  launchCard({ title: `📄 ${r.name} — salvato ${r.where}`, keep, extra: [
     { label: 'Apri', primary: true, fn: openSavedFile },
     ...(r.kind === 'app' || r.kind === 'dir' ? [{ label: 'Mostra nella cartella', fn: () => showSavedLocation(r.name) }] : [])] });
 }
