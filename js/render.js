@@ -29,38 +29,69 @@ function browPath(cx, cy, angle, arch, side) {
 }
 
 const EYE_Y = 196, LX = 150, RX = 250, MY = 262;
-function drawEye(side, cx, w, h, lift, lt, la, lb, ox, oy, b, t) {
-  const L = side < 0;
-  const eye = L ? el.eyeL : el.eyeR, s1 = L ? el.shineL : el.shineR, s2 = L ? el.shineL2 : el.shineR2;
-  const lidT = L ? el.lidTL : el.lidTR, lidB = L ? el.lidBL : el.lidBR, sp = L ? el.spiralL : el.spiralR;
-  const X = cx + ox, Y = EYE_Y + oy;
-  const special = clamp(Math.max(cur.heart, cur.star), 0, 1);
-  const sw = clamp(cur.swirl, 0, 1);
-  h = Math.max(2, h * (1 - .25 * b));
-  if (cur.heart > .5) A(eye, 'd', heartPath(X, Y, 30 * clamp((cur.heart - .5) * 2, 0, 1) * (1 + Math.sin(t * 7) * .08)));
-  else if (cur.star > .5) A(eye, 'd', star5(X, Y, 34 * clamp((cur.star - .5) * 2, 0, 1) * (1 + Math.sin(t * 5) * .06), Math.sin(t * 2) * .15));
-  else A(eye, 'd', eyePath(X, Y, w * (1 - sw * .85), h * (1 - special * 2) * (1 - sw * .85), lift));
-  // spirale che gira
-  if (sw > .04) { A(sp, 'd', spiralPath(X, Y - h * .1, 24 * sw, t * 7 * side, side)); A(sp, 'opacity', n1(sw)); }
-  else A(sp, 'opacity', 0);
+/* ---------- gli occhi ----------
+   Una sfera di vetro del colore dell'emozione, senza contorni. Dal fondo alla superficie: il colore, il pozzo scuro
+   dell'iride, le fibre, la luce che entra dal basso, l'ombra della palpebra, la pupilla, i riflessi. Ogni strato segue lo
+   sguardo di quanto è profondo (la pupilla molto, i riflessi quasi niente): è questo che dà profondità.
+   La pupilla parla: si allarga con l'affetto e la curiosità, si stringe con la rabbia e la paura (pup in js/emotions.js);
+   wet è l'occhio lucido di chi si commuove. Lo stesso disegno serve a Kairos (drawEye) e agli esperti (symFaceTick). */
+const EYE_W = 1.3, EYE_H = 1.08;   // quanto sono più grandi delle misure scritte nelle emozioni
+const eyeDrop = (lift, h) => clamp((lift - .42) / .3, 0, 1) * h * .3;   // l'arco dell'occhio che ride sta al centro dell'occhio
+const eyeLayers = (clip, light) => `<g clip-path="url(#${clip})"><ellipse class="e-well" fill="url(#eyeWell)"/><ellipse class="e-fib" pathLength="100"/>` +
+  `<ellipse class="e-light" fill="url(#${light})"/><rect class="e-shade" fill="url(#eyeShade)"/><ellipse class="e-pup" fill="url(#eyePup)"/>` +
+  '<ellipse class="e-s1" fill="#fff"/><circle class="e-s2" fill="#fff"/><circle class="e-s3" fill="#fff"/></g>';
+const eyeParts = (g) => Object.fromEntries(['well', 'fib', 'light', 'shade', 'pup', 's1', 's2', 's3'].map(k => [k, g.querySelector('.e-' + k)]));
+// p: { eye: la sagoma col colore, g: strati, lidT, lidB, lash: linea dell'occhio chiuso }; o: forma (lift, lt, la, lb), b battito, gx/gy sguardo, pup, wet, shine, sp cuore o stella, sw spirale
+function eyeBall(p, L, X, Y, w, h, o, t) {
+  const top = Y - h, bot = Y + h * (1 - 2 * o.lift), span = Math.max(4, bot - top), H = h * .75, flat = (1 - o.sp) * (1 - o.sw), smile = clamp((.42 - o.lift) / .2, 0, 1);
+  const cover = clamp(Math.max(o.lt * flat, o.b) * smile, 0, 1), yc = top - 2 + cover * (span + 4), sl = Math.tan(o.la * Math.PI / 180) * (L ? 1 : -1);
+  // il bordo delle palpebre è curvo come l'occhio: aperta segue il cerchio, chiudendosi si abbassa al centro; nella rabbia è dritto e teso
+  const mt = yc + Math.min(20, h * .5) * clamp(cover * 3, 0, 1) * .5, at = (6.5 - 9.5 * cover) * clamp(1.15 - Math.abs(o.la) / 13, 0, 1);
+  const lbc = clamp(o.lb * flat * smile, 0, .9) * (1 - o.b), yb = bot + 2 - lbc * (span + 2), mb = yb - lbc * h * .4 + (1 - smile) * h * 2, ab = lerp(-6, 6.5, clamp(lbc / .3, 0, 1));
+  // (con gli occhi chiusi dal sorriso la palpebra di sotto si toglie di mezzo: l'arco si vede intero)
+  const lid = (m, k, s, far) => `M${n1(X - w)} ${n1(m + 4 * k - s * w)} Q${n1(X)} ${n1(m - 4 * k)} ${n1(X + w)} ${n1(m + 4 * k + s * w)} L${n1(X + w)} ${n1(far)} L${n1(X - w)} ${n1(far)}Z`;
+  A(p.lidT, 'd', lid(mt, at, sl, top - 300)); A(p.lidB, 'd', lid(mb, ab, 0, bot + 300));
 
-  const top = Y - h, bot = Y + h * (1 - 2 * lift), span = Math.max(4, bot - top);
-  const cover = clamp(Math.max(lt * (1 - special) * (1 - sw), b), 0, 1);
-  const yc = top - 2 + cover * (span + 4);
-  const sl = Math.tan(la * Math.PI / 180) * (L ? 1 : -1);
-  const dip = Math.min(22, h * .55) * clamp(cover * 3, 0, 1);
-  A(lidT, 'd', `M${n1(X - w)} ${n1(yc - sl * w)} Q${n1(X)} ${n1(yc + dip)} ${n1(X + w)} ${n1(yc + sl * w)} L${n1(X + w)} ${n1(top - 300)} L${n1(X - w)} ${n1(top - 300)}Z`);
-  const lbc = clamp(lb * (1 - special) * (1 - sw), 0, .9) * (1 - b);
-  const yb = bot + 2 - lbc * (span + 2);
-  A(lidB, 'd', `M${n1(X - w)} ${n1(bot + 300)} L${n1(X - w)} ${n1(yb)} Q${n1(X)} ${n1(yb - lbc * h * .8)} ${n1(X + w)} ${n1(yb)} L${n1(X + w)} ${n1(bot + 300)}Z`);
-
-  const visible = (yb - yc) / span;
-  const on = visible > .38 && lift < .45 && special < .3 && sw < .3 ? 1 : 0;
-  A(s1, 'cx', n1(X + w * .16 + ox * .25)); A(s1, 'cy', n1(Math.max(top + h * .5, yc + 9)));
-  A(s1, 'r', n1(6.5 * cur.shine)); A(s1, 'opacity', on * .9);
-  A(s2, 'cx', n1(X - w * .14)); A(s2, 'cy', n1(Math.min(Y + h * .38, yb - 7)));
-  A(s2, 'r', n1(3 * cur.shine)); A(s2, 'opacity', on * (cur.shine > 1.2 ? .8 : .45));
+  // chiusa del tutto: resta la linea della palpebra, con lo stesso tratto della bocca (così dormendo non spariscono gli occhi)
+  const shut = n2(clamp((cover - .8) / .14, 0, 1) * flat); A(p.lash, 'opacity', shut);
+  if (shut) { const yl = Y + H * .42, e = w * .4; A(p.lash, 'd', `M${n1(X - e)} ${n1(yl - sl * e * .5)} Q${n1(X)} ${n1(yl + 13)} ${n1(X + e)} ${n1(yl + sl * e * .5)}`); }
+  A(p.eye, 'stroke-width', n1(7 * (1 - smile) * flat));   // chiuso in un sorriso: un arco pieno, arrotondato come le sopracciglia
+  // quanto è aperto: chiuso (o quasi) resta solo il colore
+  const up = Math.max(Y - H, mt), down = Math.min(Y + H * (1 - 2 * o.lift), mb);
+  const open = smile * clamp(((down - up) / H - .1) / .18, 0, 1) * flat, vis = n2(Math.max(open, o.sp * .9)), on = n2(open);
+  const G = p.g;
+  A(G.well, 'opacity', on); A(G.fib, 'opacity', on); A(G.pup, 'opacity', on); A(G.shade, 'opacity', on); A(G.light, 'opacity', vis); A(G.s1, 'opacity', n2(vis * .97));
+  if (!vis) { A(G.s2, 'opacity', 0); A(G.s3, 'opacity', 0); return; }
+  // l'iride segue lo sguardo e resta in mezzo alla parte che si vede quando le palpebre si stringono
+  const cx = X + o.gx * w * .12, cy = Y + o.gy * H * .18 + ((up + down) / 2 - Y) * .5, rp = clamp(.228 * o.pup, .07, .36) * w;
+  A(G.well, 'cx', n1(cx)); A(G.well, 'cy', n1(cy)); A(G.well, 'rx', n1(w * .53)); A(G.well, 'ry', n1(H * 1.02));
+  const rf = (w * .5 + rp) * .52;
+  A(G.fib, 'cx', n1(cx)); A(G.fib, 'cy', n1(cy)); A(G.fib, 'rx', n1(rf)); A(G.fib, 'ry', n1(rf * 1.42)); A(G.fib, 'stroke-width', n1(Math.max(1, (w * .5 - rp) * .95)));
+  A(G.pup, 'cx', n1(cx)); A(G.pup, 'cy', n1(cy)); A(G.pup, 'rx', n1(rp * 1.2)); A(G.pup, 'ry', n1(rp * 1.62));
+  A(G.light, 'cx', n1(X - o.gx * w * .1)); A(G.light, 'cy', n1(Math.min(Y + H * .86, down + H * .1))); A(G.light, 'rx', n1(w * .656)); A(G.light, 'ry', n1(H * (.8 + .14 * o.wet)));
+  A(G.shade, 'x', n1(X - w)); A(G.shade, 'y', n1(Math.max(Y - H, yc - Math.abs(sl) * w * .4))); A(G.shade, 'width', n1(w * 2)); A(G.shade, 'height', n1(H * .95));
+  // i riflessi stanno sulla superficie: quasi fermi; quando l'occhio è lucido tremano e ce n'è uno in più
+  const tr = o.wet > .05 ? Math.sin(t * 7.3 + (L ? 0 : 1)) * 1.1 * o.wet : 0, r1 = w * .135 * (.78 + .22 * o.shine) * clamp((down - up) / H, .5, 1), r2 = w * .058 * (.6 + .4 * o.shine) * (1 + o.wet * .6);
+  A(G.s1, 'cx', n1(X + w * .17 - o.gx * w * .03)); A(G.s1, 'cy', n1(Math.max(Y - H * .4 - o.gy * 2, up + r1 * .9) + tr * .4)); A(G.s1, 'rx', n1(r1)); A(G.s1, 'ry', n1(r1 * 1.14));
+  A(G.s2, 'cx', n1(X - w * .19 - o.gx * w * .03 + tr)); A(G.s2, 'cy', n1(Math.min(Y + H * .42, down - r2 * 1.6))); A(G.s2, 'r', n1(r2)); A(G.s2, 'opacity', n2(open * (.6 + .3 * o.wet)));
+  A(G.s3, 'cx', n1(X + w * .13 - tr)); A(G.s3, 'cy', n1(Math.min(Y + H * .62, down - r2 * .9))); A(G.s3, 'r', n1(r2 * .62)); A(G.s3, 'opacity', n2(open * clamp(o.wet * 1.4 - .3, 0, .7)));
 }
+const eyeP = {};
+for (const k of ['L', 'R']) { el['eye' + k + 'in'].innerHTML = eyeLayers('eyeClip' + k, 'eyeLight'); eyeP[k] = { eye: el['eye' + k], g: eyeParts(el['eye' + k + 'in']), lidT: el['lidT' + k], lidB: el['lidB' + k], lash: el['lash' + k] }; }
+function drawEye(side, cx, w, h, lift, lt, la, lb, ox, oy, gx, gy, b, t) {
+  const L = side < 0, k = L ? 'L' : 'R', eye = el['eye' + k], sp = el['spiral' + k], X = cx + ox, Y = EYE_Y + oy;
+  const special = clamp(Math.max(cur.heart, cur.star), 0, 1), sw = clamp(cur.swirl, 0, 1);
+  w *= EYE_W * (1 + .06 * b); h = Math.max(2, h * EYE_H * (1 - .25 * b));   // chiudendosi si allarga un filo, come un muscolo
+  if (cur.heart > .5) A(eye, 'd', heartPath(X, Y, 32 * clamp((cur.heart - .5) * 2, 0, 1) * (1 + Math.sin(t * 7) * .08)));
+  else if (cur.star > .5) A(eye, 'd', star5(X, Y, 36 * clamp((cur.star - .5) * 2, 0, 1) * (1 + Math.sin(t * 5) * .06), Math.sin(t * 2) * .15));
+  else A(eye, 'd', eyePath(X, Y + eyeDrop(lift, h), w * (1 - sw * .85), h * (1 - special * 2) * (1 - sw * .85), lift));
+  // spirale che gira
+  if (sw > .04) { A(sp, 'd', spiralPath(X, Y - h * .1, 26 * sw, t * 7 * side, side)); A(sp, 'opacity', n1(sw)); }
+  else A(sp, 'opacity', 0);
+  eyeBall(eyeP[k], L, X, Y, w, h, { lift, lt, la, lb, b, gx, gy, pup: eyePup.v, wet: clamp(cur.wet, 0, 1), shine: cur.shine, sp: special, sw }, t);
+}
+// la pupilla reagisce: si apre quando ti ascolta, scatta sulle parole importanti, respira appena
+const eyePup = { v: 1 };
 
 /* battito di ciglia irregolare: intervalli casuali "a coda lunga", a volte doppio o a metà,
    più raro quando ascolta con attenzione, più frequente quando parla; l'occhio destro segue di pochi ms */
@@ -261,7 +292,7 @@ function render(now) {
   const kc = K(colorK);
   col = col.map((v, i) => lerp(v, T.rgb[i], kc)); col2 = col2.map((v, i) => lerp(v, T.rgb2[i], kc));
   const g1 = rgb(col), g2 = rgb(col2);
-  if (g1 !== lastGlow) { root.style.setProperty('--glow', g1); lastGlow = g1; }
+  if (g1 !== lastGlow) { root.style.setProperty('--glow', g1); root.style.setProperty('--glow-hi', rgb(mixRGB(col, [255, 255, 255], .55))); lastGlow = g1; }
   if (g2 !== lastGlow2) { root.style.setProperty('--glow2', g2); lastGlow2 = g2; }
 
   // fase (ascolto / elaborazione / parlato) con transizioni morbide
@@ -383,8 +414,11 @@ function render(now) {
 
   // occhi + palpebre
   const lidExtra = Math.max(sleeping ? .97 : 0, yawn * .75, mot.faceDown ? .97 : 0);
-  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5 + D.eh + nEh) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid + D.lt + nLid, cur.laL, cur.lb + lau * .25 + D.lb, ox + ppx, oy + ppy, Math.max(blinkL, lidExtra, winkL), t);
-  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5 + D.eh - nEh * .6) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1 + rollLid + D.lt + nLid * .8, cur.laR, cur.lb + lau * .25 + D.lb, ox + ppx, oy + ppy, Math.max(blinkR, lidExtra), t);
+  const pk = cur.pup + ph.listen * .14 + expr.emph * .08 - D.eh * .02 + nz(t * .55, 9) * .035;
+  eyePup.v = lerp(eyePup.v, clamp(pk, .3, 1.65), K(.16));
+  const ex = gaze.x * 9 + ppx, ey = gaze.y * 7 + ppy, near = .1 * (1 - Math.abs(gaze.x));   // near: guardando te gli occhi convergono un po'
+  drawEye(-1, LX, cur.eLw * (1 - turn), (cur.eLh - micro.bL * .5 + D.eh + nEh) * breath * (1 - turn * .5), cur.lift, cur.ltL + lau * .1 + rollLid + D.lt + nLid, cur.laL, cur.lb + lau * .25 + D.lb, ex, ey, gaze.x + near, gaze.y, Math.max(blinkL, lidExtra, winkL), t);
+  drawEye(1, RX, cur.eRw * (1 + turn), (cur.eRh - micro.bR * .5 + D.eh - nEh * .6) * breath * (1 + turn * .5), cur.lift, cur.ltR + lau * .1 + rollLid + D.lt + nLid * .8, cur.laR, cur.lb + lau * .25 + D.lb, ex, ey, gaze.x - near, gaze.y, Math.max(blinkR, lidExtra), t);
 
   // sopracciglia: si muovono con l'enfasi del parlato e si alzano quando ascolta
   const emph = talking ? talk * 4 : 0;

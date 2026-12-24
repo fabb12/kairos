@@ -4,6 +4,10 @@
 #bot{width:100%;height:100%;overflow:visible}
 .neon-fill{fill:var(--glow);transition:fill .5s}
 .neon-stroke{stroke:var(--glow);transition:stroke .5s}
+/* occhi: la luce che entra dal basso ha il colore dell'emozione, le fibre dell'iride sono sottili raggi chiari */
+.eye-l1{stop-color:var(--glow-hi,#a5f8ff)}.eye-l2{stop-color:var(--glow)}
+.e-fib{fill:none;stroke:#fff;stroke-opacity:.13;stroke-dasharray:.85 2.4}
+body.low-fx .e-fib{display:none}
 .neon-fill-soft{fill:var(--glow);fill-opacity:var(--mouth-fill,0)}
 
 .thinking{position:absolute;left:50%;top:-12%;transform:translateX(-50%);display:flex;gap:8px;padding:10px 14px;border-radius:20px;background:var(--panel);border:1px solid var(--line)}

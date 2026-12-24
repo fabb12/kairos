@@ -1909,7 +1909,7 @@ function symHuman(text) {
 /* ---------- disegno: il tavolo ---------- */
 /* ---------- i volti: lo stesso disegno di Kairos, uno per esperto ----------
    Ogni esperto ha un volto identico a quello di Kairos quando è da solo: stessa geometria e stesse forme (js/render.js:
-   eyePath, browPath, la bocca a due curve), stesso bagliore al neon, stesse espressioni (js/emotions.js: target), nel colore
+   eyePath, eyeBall, browPath, la bocca a due curve), stesso bagliore al neon, stesse espressioni (js/emotions.js: target), nel colore
    dell'esperto. Un unico ciclo di animazione li tiene vivi tutti: battito di ciglia irregolare, respiro, sguardo che va
    verso chi sta parlando (o vaga), bocca che si apre mentre parla, espressione che cambia con l'emozione della frase. */
 const SYM_EMO_K = { sereno: 'neutro', felice: 'felice', entusiasta: 'entusiasta', pensieroso: 'pensieroso', scettico: 'scettico', arrabbiato: 'arrabbiato', triste: 'triste', sorpreso: 'sorpreso', ironico: 'sarcastico',
@@ -1928,38 +1928,26 @@ function symLook(e, now) {
   }
   return e.look || 'neutro';
 }
-const SYM_FK = ['eLw', 'eLh', 'eRw', 'eRh', 'lift', 'ltL', 'ltR', 'laL', 'laR', 'lb', 'shine', 'bo', 'byL', 'byR', 'bal', 'bar', 'barc', 'mW', 'mC', 'mO', 'wv', 'mAs', 'gx', 'gy', 'tilt', 'bob'];
+const SYM_FK = ['eLw', 'eLh', 'eRw', 'eRh', 'lift', 'ltL', 'ltR', 'laL', 'laR', 'lb', 'shine', 'pup', 'wet', 'bo', 'byL', 'byR', 'bal', 'bar', 'barc', 'mW', 'mC', 'mO', 'wv', 'mAs', 'gx', 'gy', 'tilt', 'bob'];
 // k distingue le due copie (tavolo «s», riquadro della riunione «t»): le maschere delle palpebre hanno id diversi
 function symFaceSvg(e, k = 's') {
-  const c = e.color, m = `symLid${k}${e.id}`;
-  return `<svg viewBox="85 100 230 230" aria-hidden="true" data-id="${e.id}"><defs><mask id="${m}" maskUnits="userSpaceOnUse" x="-200" y="-200" width="800" height="800">` +
-    `<rect x="-200" y="-200" width="800" height="800" fill="#fff"/><path class="lTL" fill="#000"/><path class="lTR" fill="#000"/><path class="lBL" fill="#000"/><path class="lBR" fill="#000"/></mask></defs>` +
-    `<g class="fg" filter="url(#symGlow)"><g mask="url(#${m})"><path class="eL" fill="${c}"/><path class="eR" fill="${c}"/>` +
-    `<circle class="sL" r="6" fill="#fff"/><circle class="sR" r="6" fill="#fff"/><circle class="sL2" r="3" fill="#fff"/><circle class="sR2" r="3" fill="#fff"/></g>` +
+  const c = e.color, n = k + e.id, eye = (d) => `<path class="e${d}" id="symE${d}${n}" fill="${c}" stroke="${c}" stroke-width="0" stroke-linejoin="round"/>`;
+  return `<svg viewBox="85 100 230 230" aria-hidden="true" data-id="${e.id}"><defs><mask id="symLid${n}" maskUnits="userSpaceOnUse" x="-200" y="-200" width="800" height="800">` +
+    `<rect x="-200" y="-200" width="800" height="800" fill="#fff"/><path class="lTL" fill="#000"/><path class="lTR" fill="#000"/><path class="lBL" fill="#000"/><path class="lBR" fill="#000"/></mask>` +
+    `<clipPath id="symCL${n}"><use href="#symEL${n}"/></clipPath><clipPath id="symCR${n}"><use href="#symER${n}"/></clipPath>` +
+    `<radialGradient id="symLt${n}"><stop offset="0" stop-color="${rgb(mixRGB(hex2rgb(c), [255, 255, 255], .55))}"/><stop offset=".45" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient></defs>` +
+    `<g class="fg" filter="url(#symGlow)"><g mask="url(#symLid${n})">${eye('L')}${eye('R')}<g class="iL">${eyeLayers('symCL' + n, 'symLt' + n)}</g><g class="iR">${eyeLayers('symCR' + n, 'symLt' + n)}</g></g>` +
+    `<path class="cL" stroke="${c}" stroke-width="6.5" stroke-linecap="round" fill="none" opacity="0"/><path class="cR" stroke="${c}" stroke-width="6.5" stroke-linecap="round" fill="none" opacity="0"/>` +
     `<path class="bL" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/><path class="bR" stroke="${c}" stroke-width="8" stroke-linecap="round" fill="none"/>` +
     `<path class="mo" stroke="${c}" fill="${c}" fill-opacity="0" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g></svg>`;
-}
-// un occhio con le palpebre, come drawEye di js/render.js
-function symEye(E, side, cx, w, h, lift, lt, la, lb, ox, oy, b, shine) {
-  const L = side < 0, X = cx + ox, Y = EYE_Y + oy;
-  h = Math.max(2, h * (1 - .25 * b));
-  A(L ? E.eL : E.eR, 'd', eyePath(X, Y, w, h, lift));
-  const top = Y - h, bot = Y + h * (1 - 2 * lift), span = Math.max(4, bot - top);
-  const cover = clamp(Math.max(lt, b), 0, 1), yc = top - 2 + cover * (span + 4);
-  const sl = Math.tan(la * Math.PI / 180) * (L ? 1 : -1), dip = Math.min(22, h * .55) * clamp(cover * 3, 0, 1);
-  A(L ? E.lTL : E.lTR, 'd', `M${n1(X - w)} ${n1(yc - sl * w)} Q${n1(X)} ${n1(yc + dip)} ${n1(X + w)} ${n1(yc + sl * w)} L${n1(X + w)} ${n1(top - 300)} L${n1(X - w)} ${n1(top - 300)}Z`);
-  const lbc = clamp(lb, 0, .9) * (1 - b), yb = bot + 2 - lbc * (span + 2);
-  A(L ? E.lBL : E.lBR, 'd', `M${n1(X - w)} ${n1(bot + 300)} L${n1(X - w)} ${n1(yb)} Q${n1(X)} ${n1(yb - lbc * h * .8)} ${n1(X + w)} ${n1(yb)} L${n1(X + w)} ${n1(bot + 300)}Z`);
-  const on = (yb - yc) / span > .38 && lift < .45 ? 1 : 0, s1 = L ? E.sL : E.sR, s2 = L ? E.sL2 : E.sR2;
-  A(s1, 'cx', n1(X + w * .16 + ox * .25)); A(s1, 'cy', n1(Math.max(top + h * .5, yc + 9))); A(s1, 'r', n1(6.5 * shine)); A(s1, 'opacity', on * .9);
-  A(s2, 'cx', n1(X - w * .14)); A(s2, 'cy', n1(Math.min(Y + h * .38, yb - 7))); A(s2, 'r', n1(3 * shine)); A(s2, 'opacity', on * (shine > 1.2 ? .8 : .45));
 }
 function symFaceTick(svg, now, dt, speaker) {
   const e = symById(+svg.dataset.id); if (!e) return;
   let f = svg._f;
   if (!f) {
     f = svg._f = { E: {}, cur: null, emoK: '', bl: { s: 0, d: 160, next: now + 300 + Math.random() * 3000 }, g: { x: 0, y: 0, tx: 0, ty: 0, next: 0 }, talk: 0, tt: 0, flap: 0, ph: Math.random() * 9 };
-    for (const k of ['eL', 'eR', 'sL', 'sR', 'sL2', 'sR2', 'lTL', 'lTR', 'lBL', 'lBR', 'bL', 'bR', 'mo', 'fg']) f.E[k] = svg.querySelector('.' + k);
+    for (const k of ['eL', 'eR', 'lTL', 'lTR', 'lBL', 'lBR', 'bL', 'bR', 'mo', 'fg']) f.E[k] = svg.querySelector('.' + k);
+    for (const k of ['L', 'R']) f.E['p' + k] = { eye: f.E['e' + k], g: eyeParts(svg.querySelector('.i' + k)), lidT: f.E['lT' + k], lidB: f.E['lB' + k], lash: svg.querySelector('.c' + k) };
   }
   const spot = svg.closest('.sym-pt, .sym-seat'), voicing = !!spot?.classList.contains('voicing'), thinking = !!spot?.classList.contains('pensa');
   if (voicing || sym.speakingId === e.id) e.saidAt = now + 2500;
@@ -1985,8 +1973,11 @@ function symFaceTick(svg, now, dt, speaker) {
   if (now >= f.bl.next) { f.bl.s = now; f.bl.d = 150 + Math.random() * 90; f.bl.next = now + 700 + Math.min(9000, -Math.log(1 - Math.random()) * (voicing ? 1700 : 2600)); }
   const p = (now - f.bl.s) / f.bl.d, b = p < 0 || p >= 1 ? 0 : p < .35 ? Math.sin(p / .35 * Math.PI / 2) : p < .5 ? 1 : 1 - ((p - .5) / .5) ** .8;
   const t = now / 1000 + f.ph, breath = 1 + Math.sin(t * 1.3) * .015, ox = f.g.x * 16, oy = f.g.y * 12, E = f.E;
-  symEye(E, -1, LX, c.eLw, c.eLh * breath, c.lift, c.ltL, c.laL, c.lb, ox, oy, b, c.shine);
-  symEye(E, 1, RX, c.eRw, c.eRh * breath, c.lift, c.ltR, c.laR, c.lb, ox, oy, b, c.shine);
+  for (const L of [true, false]) {   // gli stessi occhi di Kairos (js/render.js: eyeBall)
+    const p = L ? E.pL : E.pR, X = (L ? LX : RX) + f.g.x * 9, Y = EYE_Y + f.g.y * 7, w = (L ? c.eLw : c.eRw) * EYE_W * (1 + .06 * b), h = Math.max(2, (L ? c.eLh : c.eRh) * breath * EYE_H * (1 - .25 * b));
+    A(p.eye, 'd', eyePath(X, Y + eyeDrop(c.lift, h), w, h, c.lift));
+    eyeBall(p, L, X, Y, w, h, { lift: c.lift, lt: L ? c.ltL : c.ltR, la: L ? c.laL : c.laR, lb: c.lb, b, gx: f.g.x, gy: f.g.y, pup: c.pup, wet: c.wet, shine: c.shine, sp: 0, sw: 0 }, t);
+  }
   // sopracciglia
   const emph = voicing ? f.talk * 4 : 0, by = (v) => EYE_Y + v + oy * .4 + Math.sin(t * 3) - emph;
   A(E.bL, 'd', browPath(LX + ox * .5, by(c.byL), c.bal, c.barc, -1));
