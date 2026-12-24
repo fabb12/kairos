@@ -5,7 +5,7 @@
 /* ---------- DOM ---------- */
 const $ = (id) => document.getElementById(id);
 const el = {};
-['body', 'eyes', 'eyeL', 'eyeR', 'shineL', 'shineR', 'shineL2', 'shineR2', 'lidTL', 'lidTR', 'lidBL', 'lidBR',
+['body', 'eyes', 'eyeL', 'eyeR', 'eyeLin', 'eyeRin', 'lashL', 'lashR', 'lidTL', 'lidTR', 'lidBL', 'lidBR',
  'browL', 'browR', 'mouth', 'mouthClipPath', 'teeth', 'tongue', 'blushL', 'blushR', 'fx', 'face',
  'halo', 'earL1', 'earL2', 'earR1', 'earR2', 'spiralL', 'spiralR', 'orb1', 'orb2', 'orb3', 'blurA', 'blurB'].forEach(k => el[k] = $(k));
 el.wrap = $('botWrap');
@@ -13,7 +13,7 @@ const root = document.documentElement;
 const SVGNS = 'http://www.w3.org/2000/svg';
 // scrive un attributo solo se è cambiato: meno lavoro per il browser a ogni fotogramma
 function A(n, k, v) { const c = n._a || (n._a = {}); if (c[k] !== v) { c[k] = v; n.setAttribute(k, v); } }
-const n1 = (v) => Math.round(v * 10) / 10;
+const n1 = (v) => Math.round(v * 10) / 10, n2 = (v) => Math.round(v * 100) / 100;
 
 /* ---------- face state ---------- */
 let base = 'neutro', baseI = 1;   // emozione della conversazione
@@ -105,34 +105,34 @@ function restMood(opts = {}) { const P = persona(); setMood(P.rest, { i: P.restI
       mentre ascolti annuisce ogni tanto quando parli ("ti seguo");
    7. BOCCA PIÙ VERA: i denti si vedono su E, I, S, Z, F; la lingua su L, T, D, N; parla un po' di lato, ogni frase diversa. */
 const VARIANTS = {
-  felice: [{ lift: .75, ltL: .04, ltR: .04, mO: 2, teeth: .1, mC: 34 }, { eLh: 50, eRh: 50, mO: 18, teeth: .9, mW: 92 }, { mAs: 12, mC: 24, ltR: .2, tilt: -8 }, { lift: .6, blush: .7, tilt: 6, gy: -.2 }],
-  divertito: [{ laugh: 1.3, mO: 38 }, { lift: .8, ltL: .05, ltR: .05, laugh: .8, tilt: -9 }, { mAs: 16, mO: 14, laugh: .4, byL: -66, byR: -52 }, { laugh: .6, gx: .5, gy: -.3, blush: .8 }],
-  entusiasta: [{ star: 0, shine: 1.9, mO: 36, bob: 2.8 }, { lift: .5, mO: 26, laugh: .5 }, { eLh: 66, eRh: 66, byL: -74, byR: -74, mO: 40 }],
-  sereno: [{ lift: .5, ltL: .45, ltR: .45, mC: 12 }, { gy: -.4, gx: .4, mC: 16, tilt: -6 }, { ltL: .2, ltR: .2, mAs: 5, mC: 10 }],
+  felice: [{ lift: .95, ltL: 0, ltR: 0, mO: 2, teeth: .1, mC: 34 }, { eLh: 56, eRh: 56, mO: 18, teeth: .9, mW: 92, shine: 1.6 }, { mAs: 12, mC: 24, ltR: .2, tilt: -8 }, { lb: .38, blush: .7, tilt: 6, gy: -.2, pup: 1.35 }],
+  divertito: [{ laugh: 1.3, mO: 38 }, { lift: .08, eLh: 52, eRh: 52, lb: .32, pup: 1.25, laugh: .8, tilt: -9 }, { mAs: 16, mO: 14, laugh: .4, byL: -66, byR: -52 }, { laugh: .6, gx: .5, gy: -.3, blush: .8 }],
+  entusiasta: [{ star: 0, shine: 1.9, mO: 36, bob: 2.8 }, { lift: .95, mO: 26, laugh: .5 }, { eLh: 66, eRh: 66, byL: -74, byR: -74, mO: 40 }],
+  sereno: [{ lift: .1, ltL: .32, ltR: .32, lb: .2, mC: 12 }, { gy: -.4, gx: .4, mC: 16, tilt: -6 }, { ltL: .2, ltR: .2, mAs: 5, mC: 10 }],
   triste: [{ mC: -26, wv: 5, gy: .8 }, { gx: -.6, gy: .7, ltL: .35, ltR: .35, tilt: -10 }, { laL: -20, laR: -20, bal: -22, bar: -22, shine: 1.8 }, { mO: 6, wv: 8, mC: -18 }],
   arrabbiato: [{ mO: 1, teeth: 0, mW: 48, mC: -10 }, { mO: 16, teeth: 1, mW: 70 }, { mAs: -16, mO: 8, teeth: .9, byL: -30, byR: -40 }],
   sorpreso: [{ mO: 44, mW: 34 }, { mO: 14, mW: 22, eLh: 70, eRh: 70 }, { byL: -78, byR: -62, eLh: 70, eRh: 60, mO: 26, mAs: -6 }],
   stupito: [{ mO: 34 }, { star: 0, eLh: 68, eRh: 68, shine: 2, mO: 30 }],
-  pensieroso: [{ gx: -.7, gy: -.8 }, { gx: .7, gy: -.8, byL: -44, byR: -54, bal: 6, bar: -8, mAs: 8 }, { gx: .3, gy: .5, ltL: .5, ltR: .5, mW: 30, mAs: -10 }],
+  pensieroso: [{ gx: -.7, gy: -.8 }, { gx: .7, gy: -.8, byL: -44, byR: -54, bal: 6, bar: -8, mAs: 8 }, { gx: .3, gy: .5, ltL: .44, ltR: .44, mW: 30, mAs: -10 }],
   curioso: [{ tilt: 12, gx: .4 }, { tilt: -12, gx: -.4, byL: -50, byR: -68, bal: 2, bar: -6, ltL: .15, ltR: 0 }, { eLh: 62, eRh: 62, mO: 12, mW: 28 }],
   sarcastico: [{ mAs: 20, ltL: .5 }, { gy: -.5, gx: .5, mAs: 12 }, { byL: -70, byR: -40, bal: -6, bar: 8, ltL: .3, ltR: .48, mAs: -16, tilt: 5 }],
-  empatico: [{ tilt: -10, gy: .2 }, { tilt: 8, mC: 12, lift: .3 }, { shine: 1.6, bal: -14, bar: -14 }],
-  imbarazzato: [{ gx: .9, gy: .6 }, { gx: -.9, gy: .6, tilt: 8 }, { lift: .6, mC: 14, mAs: 8, blush: 1 }],
+  empatico: [{ tilt: -10, gy: .2 }, { tilt: 8, mC: 12, lb: .18, pup: 1.4 }, { shine: 1.6, bal: -14, bar: -14 }],
+  imbarazzato: [{ gx: .9, gy: .6 }, { gx: -.9, gy: .6, tilt: 8 }, { lift: .95, mC: 14, mAs: 8, blush: 1 }],
   scettico: [{ ltL: .55, ltR: .15, laL: 10, laR: 0, byL: -36, byR: -62, bal: 14, bar: -6, mAs: 10, gx: .4 }, { mC: -8, mW: 40, gx: -.6 }],
   perplesso: [{ tilt: -9, gx: -.15, byL: -64, byR: -72 }, { mO: 4, wv: 6, mAs: -8 }],
   deluso: [{ gy: .9, gx: 0 }, { mAs: -10, mC: -16, tilt: 6 }],
   infastidito: [{ gx: -.6, mAs: 8 }, { ltL: .5, ltR: .5, mW: 40, mC: -2 }],
-  orgoglioso: [{ lift: .4, ltL: .4, ltR: .4, mC: 22, mAs: 4 }, { gy: -.6, tilt: -8, mAs: 14 }],
+  orgoglioso: [{ lift: .08, ltL: .4, ltR: .4, mC: 22, mAs: 4 }, { gy: -.6, tilt: -8, mAs: 14 }],
   malizioso: [{ ltL: .22, ltR: .42, laL: 0, laR: 8, byL: -64, byR: -42, bal: -4, bar: 8, mAs: -16, gx: -.5, tilt: -5 }, { mO: 6, teeth: .6, mC: 16 }],
-  innamorato: [{ tilt: 6 }, { heart: 0, lift: .65, ltL: .08, ltR: .08, gy: -.4, blush: 1 }],
+  innamorato: [{ tilt: 6 }, { heart: 0, lift: .04, ltL: .1, ltR: .1, lb: .2, pup: 1.55, wet: .7, shine: 1.7, gy: -.2, blush: 1 }],
   preoccupato: [{ gx: .5, gy: .3 }, { mW: 36, mO: 2, wv: 8, gx: -.4 }],
   spaventato: [{ gx: .7 }, { mO: 26, teeth: .9 }],
-  annoiato: [{ gx: -.9, gy: -.4 }, { ltL: .62, ltR: .5, mAs: -8 }],
-  commosso: [{ lift: .5, mC: 24 }, { gy: -.3, wv: 5, mC: 14 }],
+  annoiato: [{ gx: -.9, gy: -.4 }, { ltL: .52, ltR: .42, mAs: -8 }],
+  commosso: [{ lb: .22, mC: 24 }, { gy: -.3, wv: 5, mC: 14 }],
   concentrato: [{ gx: .3, gy: .3, mAs: 6 }, { mW: 34, mC: 0, ltL: .5, ltR: .5 }]
 };
 const MIRROR = [['eLw', 'eRw'], ['eLh', 'eRh'], ['ltL', 'ltR'], ['laL', 'laR'], ['byL', 'byR'], ['bal', 'bar']];
-const JIT = { eLw: 2, eRw: 2, eLh: 2.5, eRh: 2.5, ltL: .04, ltR: .04, laL: 2, laR: 2, lb: .04, byL: 2.5, byR: 2.5, bal: 2, bar: 2, barc: 1.5, mW: 4, mC: 2.5, mAs: 3, tilt: 2, gx: .12, gy: .08 };
+const JIT = { eLw: 2, eRw: 2, eLh: 2.5, eRh: 2.5, ltL: .04, ltR: .04, laL: 2, laR: 2, lb: .04, byL: 2.5, byR: 2.5, bal: 2, bar: 2, barc: 1.5, pup: .05, mW: 4, mC: 2.5, mAs: 3, tilt: 2, gx: .12, gy: .08 };
 const lastVar = {}, LIDS = new Set(['ltL', 'ltR', 'lb']);
 function flavor(o, name, i) {
   const vs = VARIANTS[name];

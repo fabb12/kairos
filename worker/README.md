@@ -25,14 +25,14 @@ In **Settings → Variables and Secrets → Add**, scegli il tipo **Secret** per
 Facoltativi:
 - altre chiavi: `ANTHROPIC_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY`, `GROQ_API_KEY`, `MISTRAL_API_KEY`, `ELEVENLABS_API_KEY`;
 - `DEFAULT_PRESET` / `DEFAULT_MODEL` (es. `openai` / `gpt-4o-mini`), `DEFAULT_CARTESIA_VOICE` (ID della voce), `DEFAULT_PERSONALITY`;
-- `ACCESS_PASSWORD` (Secret): se la imposti, l'app funziona solo per chi la scrive in Impostazioni → App;
+- `ACCESS_PASSWORD` (Secret): se la imposti, l'app funziona solo per chi la scrive in Impostazioni → Sistema;
 - `RATE_PER_MINUTE` (Text, predefinito 120): richieste al minuto per persona e per servizio;
 - limite giornaliero: crea un namespace KV (**Storage & Databases → KV**), collegalo al Worker con il nome `USAGE` (**Settings → Bindings**) e aggiungi `DAILY_LIMIT` (es. `2000` richieste al giorno per servizio) o `DAILY_LIMIT_OPENAI`, `DAILY_LIMIT_CARTESIA`…
 
 Modello predefinito per fornitore (facoltativo, Text): `DEFAULT_MODEL_OPENAI` (es. `gpt-6.2-sol`, l'equivalente di Sonnet), `DEFAULT_MODEL_ANTHROPIC` (es. `claude-sonnet-5-5`)… L'app lo usa per la chat con quel fornitore finché l'utente non ne sceglie uno in Impostazioni → Cervello. Il simposio ha i suoi: `DEFAULT_SYMPOSIUM_MODEL_ANTHROPIC` (es. `claude-sonnet-5-5`), `DEFAULT_SYMPOSIUM_MODEL_OPENAI` (es. `gpt-6.2-sol`); senza, l'app usa Sonnet e GPT-6.2 Sol.
 
 Archivio dei simposi su GitHub (facoltativo): con `GITHUB_TOKEN` (Secret) l'app salva il rapporto PDF e il resoconto in Markdown
-di ogni simposio concluso su GitHub, e da qualsiasi dispositivo li elenca e li apre in «📚 Simposi salvati».
+di ogni simposio concluso su GitHub, e da qualsiasi dispositivo li elenca e li apre in «Simposi salvati».
 - `GITHUB_TOKEN` (Secret): un *fine-grained token* (GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens)
   con accesso **solo** al repository scelto e il permesso **Contents: Read and write**;
 - `GITHUB_REPO` (Text, predefinito `fabb12/kairos`): il repository, nella forma `proprietario/nome`. **Attenzione:** se è pubblico,
@@ -50,7 +50,7 @@ Dopo ogni modifica premi **Deploy** se il pannello lo chiede.
 incolla il nuovo contenuto e **Deploy**. Le chiavi salvate restano.
 
 ## 3. Collega l'app
-In Kairos apri **Impostazioni → App → Server delle chiavi** e incolla l'indirizzo del Worker. Sotto deve comparire
+In Kairos apri **Impostazioni → Sistema → Server delle chiavi** e incolla l'indirizzo del Worker. Sotto deve comparire
 "Chiavi dal server: openai, cartesia, audd". Per renderlo automatico per tutti, scrivi l'indirizzo anche in `KEY_SERVER`
 all'inizio di `js/core.js`.
 
@@ -81,13 +81,13 @@ la riga di comando, perché la "stanza" (la classe `KairosRoom`) si crea solo co
    ```
    Il nome `kairos-keys` in `wrangler.toml` deve essere quello del tuo Worker. Le chiavi (Secret) e le variabili
    scritte nel pannello **restano** (`keep_vars = true`).
-7. Controlla in Kairos: **Impostazioni → App → Server delle chiavi** deve dire «Canale tra Kairos (dialogo in rete): attivo».
+7. Controlla in Kairos: **Impostazioni → Sistema → Server delle chiavi** deve dire «Dialogo in rete attivo».
 
 Dopo, per aggiornare il codice del server puoi tornare a usare il pannello (**Edit code** → incolla → **Deploy**)
 oppure ripetere `npx wrangler deploy`.
 
 **Come si stanza:** i Kairos sulla **stessa rete** (stesso Wi-Fi) si trovano da soli. Se sono su reti diverse (uno in Wi-Fi
-e uno con i dati) o lontani, scrivi lo **stesso codice stanza** su tutti (Impostazioni → Carattere → Dialogo e riunione
+e uno con i dati) o lontani, scrivi lo **stesso codice stanza** su tutti (Impostazioni → Carattere → Dialogo
 tra Kairos). La stanza non salva niente: inoltra i messaggi a chi è collegato in quel momento.
 
 ## 5. Diretta del simposio: tolta dall'app

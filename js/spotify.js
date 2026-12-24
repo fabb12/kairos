@@ -7,7 +7,7 @@
    "riproduzione casuale", "ripeti questa canzone", "che canzone è?" (se Spotify sta suonando) e "metti i Queen"
    direttamente sul dispositivo in cui Spotify è aperto (telefono, computer, cassa), senza aprire l'app.
    Usa la Web API di Spotify: serve Spotify Premium e un Client ID gratuito (developer.spotify.com), collegato
-   una volta in Impostazioni → Assistente (accesso con PKCE: nessun segreto nell'app, il collegamento si rinnova da solo).
+   una volta in Impostazioni → Musica (accesso con PKCE: nessun segreto nell'app, il collegamento si rinnova da solo).
    Senza collegamento i comandi lo dicono; "metti …" continua ad aprire l'app con la ricerca pronta. */
 const SP_SCOPES = 'user-read-playback-state user-modify-playback-state user-read-currently-playing';
 const sp = { tok: store.get('kairos.sptok', null) };
@@ -39,7 +39,7 @@ async function spReturn() {
   sessionStorage.removeItem('kairos.spAuth');
   window.history.replaceState(null, '', spRedirect() + u.hash);
   if (err) { toast('Spotify: collegamento annullato (' + err + ').'); return; }
-  try { await spToken({ grant_type: 'authorization_code', code, redirect_uri: spRedirect(), code_verifier: saved.ver }); toast('🎵 Spotify collegato: ora puoi dirmi "pausa", "avanti", "metti…"'); }
+  try { await spToken({ grant_type: 'authorization_code', code, redirect_uri: spRedirect(), code_verifier: saved.ver }); toast('Spotify collegato.'); }
   catch (e) { toast('Spotify: ' + e.message); }
 }
 function spErr(msg, code) { const e = new Error(msg); e.code = code; return e; }
@@ -99,18 +99,18 @@ async function spPlay(q) {
 async function spCmd(c) {
   const vol = async (v) => { const n = await spNow().catch(() => null); const cur = n?.volume ?? 50;
     const to = Math.round(clamp(typeof v === 'string' && /^[+-]/.test(v) ? cur + +v : +v, 0, 100));
-    await spWithDevice(id => spApi(`me/player/volume?volume_percent=${to}` + dq2(id), { method: 'PUT' })); return `🔊 Volume di Spotify al ${to}%`; };
+    await spWithDevice(id => spApi(`me/player/volume?volume_percent=${to}` + dq2(id), { method: 'PUT' })); return `Volume al ${to}%`; };
   switch (c.cmd) {
-    case 'pausa': await spWithDevice(id => spApi('me/player/pause' + dq(id), { method: 'PUT' })); return '⏸ Pausa';
-    case 'play': await spWithDevice(id => spApi('me/player/play' + dq(id), { method: 'PUT' })); return '▶ Riprendo';
-    case 'avanti': await spWithDevice(id => spApi('me/player/next' + dq(id), { method: 'POST' })); return '⏭ Prossima canzone';
-    case 'indietro': await spWithDevice(id => spApi('me/player/previous' + dq(id), { method: 'POST' })); return '⏮ Canzone precedente';
-    case 'ricomincia': await spWithDevice(id => spApi('me/player/seek?position_ms=0' + dq2(id), { method: 'PUT' })); return '⏮ Da capo';
+    case 'pausa': await spWithDevice(id => spApi('me/player/pause' + dq(id), { method: 'PUT' })); return 'In pausa';
+    case 'play': await spWithDevice(id => spApi('me/player/play' + dq(id), { method: 'PUT' })); return 'Riprendo';
+    case 'avanti': await spWithDevice(id => spApi('me/player/next' + dq(id), { method: 'POST' })); return 'Prossima canzone';
+    case 'indietro': await spWithDevice(id => spApi('me/player/previous' + dq(id), { method: 'POST' })); return 'Canzone precedente';
+    case 'ricomincia': await spWithDevice(id => spApi('me/player/seek?position_ms=0' + dq2(id), { method: 'PUT' })); return 'Da capo';
     case 'volume': return vol(c.arg);
-    case 'casuale': { const on = c.arg !== 'off'; await spWithDevice(id => spApi(`me/player/shuffle?state=${on}` + dq2(id), { method: 'PUT' })); return on ? '🔀 Riproduzione casuale' : '➡ Riproduzione in ordine'; }
-    case 'ripeti': { const st = c.arg === 'off' ? 'off' : c.arg === 'tutto' ? 'context' : 'track'; await spWithDevice(id => spApi(`me/player/repeat?state=${st}` + dq2(id), { method: 'PUT' })); return st === 'off' ? '➡ Ripetizione tolta' : st === 'track' ? '🔂 Ripeto questa canzone' : '🔁 Ripeto tutto'; }
-    case 'metti': return '🎵 ' + await spPlay(c.arg);
-    case 'info': { const n = await spNow(); return n ? `${n.playing ? '♪' : '⏸'} ${n.title} — ${n.artist}` : 'Spotify non sta suonando niente'; }
+    case 'casuale': { const on = c.arg !== 'off'; await spWithDevice(id => spApi(`me/player/shuffle?state=${on}` + dq2(id), { method: 'PUT' })); return on ? 'Riproduzione casuale' : 'Riproduzione in ordine'; }
+    case 'ripeti': { const st = c.arg === 'off' ? 'off' : c.arg === 'tutto' ? 'context' : 'track'; await spWithDevice(id => spApi(`me/player/repeat?state=${st}` + dq2(id), { method: 'PUT' })); return st === 'off' ? 'Non ripeto più' : st === 'track' ? 'Ripeto questa canzone' : 'Ripeto tutto'; }
+    case 'metti': return await spPlay(c.arg);
+    case 'info': { const n = await spNow(); return n ? `${n.playing ? '' : 'In pausa: '}«${n.title}» di ${n.artist}` : 'Spotify non sta suonando niente'; }
   }
   throw spErr('comando sconosciuto', 'other');
 }
@@ -153,14 +153,15 @@ async function spQuick(c, text) {
   activity();
   const say = (emo, line, speak) => { setMood(emo, { temp: 1800, i: .7 }); showBubble(line); return speak && S.tts ? speakSegments([{ emo, i: .7, text: line }], { raw: true }) : Promise.resolve(); };
   if (!spLinked()) {
-    await say('imbarazzato', spOn() ? 'Collega Spotify in Impostazioni → Assistente e poi lo comando io.' : 'Per comandare Spotify devo collegarmi al tuo account: trovi tutto in Impostazioni → Assistente.', true);
+    await say('imbarazzato', spOn() ? 'Collega Spotify nelle impostazioni, alla voce Musica, e poi lo comando io.' : 'Per comandare Spotify devo collegarmi al tuo account: si fa nelle impostazioni, alla voce Musica.', true);
     return;
   }
   try {
     const msg = await spCmd(c);
     dbg('spotify', c.cmd, msg);
-    toast(msg); say(c.cmd === 'pausa' ? 'sereno' : 'felice', msg.replace(/^\S+\s/, ''), false);
-    if (c.cmd === 'avanti' || c.cmd === 'indietro' || c.cmd === 'metti') setTimeout(async () => { const n = await spNow().catch(() => null); if (n?.title) toast(`♪ ${n.title} — ${n.artist}`); }, 1200);
+    if (isFs()) toast(msg);   // a schermo intero il fumetto non si vede
+    say(c.cmd === 'pausa' ? 'sereno' : 'felice', msg, false);
+    if (c.cmd === 'avanti' || c.cmd === 'indietro' || c.cmd === 'metti') setTimeout(async () => { const n = await spNow().catch(() => null); if (n?.title) toast(`«${n.title}» di ${n.artist}`); }, 1200);
   } catch (e) {
     warn('spotify', 'comando non riuscito', e.message);
     if (e.code === 'device') { launchApp({ app: 'Spotify' }); await say('perplesso', 'Spotify non è aperto su nessun dispositivo: lo apro, poi riprova.', true); }
@@ -170,8 +171,8 @@ async function spQuick(c, text) {
 function spInfo() {
   const o = $('spOut'); if (!o) return;
   o.className = 'hint ' + (spLinked() ? 'ok' : '');
-  o.textContent = spLinked() ? 'Collegato: di\' "pausa", "avanti", "canzone precedente", "riprendi la musica", "volume della musica al 30", "metti i Queen".'
-    : spOn() ? 'Client ID inserito: tocca "Collega Spotify".' : `Indirizzo di reindirizzamento da registrare nella tua app Spotify: ${spRedirect()}`;
+  o.textContent = spLinked() ? 'Collegato. Prova «avanti» o «metti i Queen».' : spOn() ? 'Tocca «Collega».' : spRedirect();
+  const h = $('spHint'); if (h) h.hidden = spOn();
 }
 const SP_RULE = () => spLinked() ? `SPOTIFY: sei collegato allo Spotify dell'utente e puoi comandarlo con [spotify:pausa], [spotify:play], [spotify:avanti], [spotify:indietro], [spotify:ricomincia], ` +
   `[spotify:volume|50] (o |+10 / |-10), [spotify:casuale|on/off], [spotify:ripeti|on/off], [spotify:info] (cosa sta suonando) e [spotify:metti|COSA] per far partire brani, artisti o playlist direttamente. ` +

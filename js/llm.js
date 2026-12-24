@@ -158,7 +158,7 @@ async function callLLM(messages, opt = {}) {
     if (err?.name !== 'AbortError' && authBad && err.kind !== 'rate' && s2 && ownKey(s2) && !keyBad.has(s2) && proxyHas(s2)) {
       keyBad.set(s2, netMsg(err));
       warn('llm', `la tua chiave ${PRESETS[C.preset]?.label || s2} non funziona: uso quella del server delle chiavi`, netMsg(err));
-      toast(`🔑 La chiave ${C.preset === 'anthropic' ? 'Claude' : PRESETS[C.preset]?.label || s2} scritta nelle impostazioni non funziona (${netMsg(err)}): uso quella del server delle chiavi. Toglila o aggiornala in Impostazioni → Cervello.`);
+      toast(`La tua chiave ${C.preset === 'anthropic' ? 'Claude' : PRESETS[C.preset]?.label || s2} non funziona: uso quella del server.`);
       try { return await callLLMRaw(messages, opt, U); }
       catch (e2) { if (e2.name !== 'AbortError') usageErr(svc, netMsg(e2)); throw e2; }
     }

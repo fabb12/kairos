@@ -13,7 +13,7 @@ const saveContacts = (list, how) => {
   for (const c of list) { if (!c.n || !c.tel?.length) continue; const k = normName(c.n), o = map.get(k); if (o) { for (const t of c.tel) if (!o.tel.some(x => telOf(x.v) === telOf(t.v))) o.tel.push(t); if (c.nick) o.nick = c.nick; } else map.set(k, c); }
   contacts = [...map.values()].sort((a, b) => a.n.localeCompare(b.n, 'it'));
   store.set('kairos.contacts', contacts); contactsInfo();
-  toast(`📇 ${list.length} contatti importati ${how} (${contacts.length} in tutto).`);
+  toast(`${list.length} contatti importati ${how}.`);
 };
 function parseVcf(txt) {
   const out = [];
@@ -72,7 +72,7 @@ function findContact(who) {
 const bestTel = (c, pref) => (c.tel.find(t => pref && t.t === pref) || c.tel.find(t => t.t === 'cellulare') || c.tel[0]).v;
 function contactsInfo() {
   const o = $('contactsOut'); if (!o) return;
-  o.textContent = contacts.length ? `${contacts.length} contatti in Kairos (solo in questo browser, mai mandati al modello). Di' "chiama Marco", "telefona alla mamma", "scrivi a Giulia su WhatsApp…".` : 'Nessun contatto importato: "chiama mamma" funziona dopo averli importati (una volta sola).';
+  o.textContent = contacts.length ? `${contacts.length} contatti.` : 'Servono per «chiama Marco» o «scrivi a Giulia».';
 }
 function musicErr(msg) { return llmErr(msg, 'music'); }
 async function recordMusic(secs) {

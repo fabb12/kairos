@@ -125,9 +125,9 @@ function mdToHtml(md, title) {
   }
   closeLists();
   return `<!DOCTYPE html>\n<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${escX(title)}</title>` +
-    '<style>body{font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:46em;margin:2em auto;padding:0 1em;color:#1d1d24}h1,h2,h3{line-height:1.25}h1{border-bottom:2px solid #ddd;padding-bottom:.2em}' +
-    'blockquote{margin:1em 0;padding:.2em 1em;border-left:4px solid #8b5cff;color:#555}pre{background:#f4f4f8;padding:1em;overflow:auto;border-radius:6px}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}' +
-    'table{border-collapse:collapse;margin:1em 0}th,td{border:1px solid #ccc;padding:.35em .7em;text-align:left}th{background:#f0eefc}</style></head><body>\n' + html + '\n</body></html>\n';
+    '<style>body{font:16px/1.6 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:42em;margin:3em auto;padding:0 1.2em;color:#1b1a18}h1,h2,h3{line-height:1.25;letter-spacing:-.01em}h2,h3{margin-top:1.8em}hr{border:0;border-top:1px solid #dedad3;margin:2em 0}' +
+    'blockquote{margin:1.2em 0;padding:0 0 0 1.2em;border-left:1px solid #b9b4aa;color:#6a6761}pre{background:#f5f3ef;padding:1em;overflow:auto;border-radius:6px}code{font-family:ui-monospace,Consolas,monospace;font-size:.92em}' +
+    'table{border-collapse:collapse;margin:1.2em 0}th,td{border-bottom:1px solid #dedad3;padding:.5em 1.4em .5em 0;text-align:left;vertical-align:top}th{border-color:#1b1a18}a{color:inherit;text-underline-offset:3px}</style></head><body>\n' + html + '\n</body></html>\n';
 }
 
 /* --- PDF scritto a mano: A4, font standard (non serve incorporarli), testo in WinAnsi --- */
@@ -135,6 +135,8 @@ const PDF_W = { // larghezze (millesimi di em) dei caratteri 32-126 di Helvetica
   r: [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584],
   b: [278,333,474,556,556,889,722,238,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,333,333,584,584,584,611,975,722,722,722,722,667,611,778,722,278,556,722,611,833,722,778,667,778,722,667,611,722,667,944,667,667,611,333,278,333,584,556,333,556,611,556,611,556,333,611,611,278,278,556,278,889,611,611,611,611,389,556,333,611,556,778,556,556,500,389,280,389,584]
 };
+// i segni oltre l'ASCII, per codice WinAnsi: [normale, grassetto]; le lettere accentate sono larghe come la lettera, tranne la i
+const PDF_WX = { 130: [222, 278], 132: [333, 500], 133: [1000, 1000], 145: [222, 278], 146: [222, 278], 147: [333, 500], 148: [333, 500], 149: [350, 350], 151: [1000, 1000], 153: [1000, 1000], 160: [278, 278], 161: [333, 333], 166: [260, 280], 168: [333, 333], 169: [737, 737], 170: [370, 370], 172: [584, 584], 173: [333, 333], 174: [737, 737], 175: [333, 333], 176: [400, 400], 177: [584, 584], 178: [333, 333], 179: [333, 333], 180: [333, 333], 181: [556, 611], 182: [537, 556], 183: [278, 278], 184: [333, 333], 185: [333, 333], 186: [365, 365], 188: [834, 834], 189: [834, 834], 190: [834, 834], 191: [611, 611], 198: [1000, 1000], 208: [722, 722], 215: [584, 584], 216: [778, 778], 222: [667, 667], 223: [611, 611], 230: [889, 889], 236: [278, 278], 237: [278, 278], 238: [278, 278], 239: [278, 278], 240: [556, 611], 247: [584, 584], 248: [611, 611], 254: [556, 611] };
 const WINANSI = { '€': 128, '‚': 130, '„': 132, '…': 133, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151, '™': 153, '☐': 111, '☑': 120 };
 function pdfChar(ch) {
   const c = ch.codePointAt(0);
@@ -146,8 +148,8 @@ function pdfChar(ch) {
 }
 function pdfWidth(text, font, size) {
   if (font === 'F5') return text.length * .6 * size;
-  const W = font === 'F2' || font === 'F4' ? PDF_W.b : PDF_W.r; let w = 0;
-  for (const ch of text) { const c = pdfChar(ch), base = c >= 32 && c < 127 ? c : (ch.normalize('NFD').replace(/[̀-ͯ]/g, '').codePointAt(0) || 97); w += (base >= 32 && base < 127 ? W[base - 32] : 556); }
+  const bold = font === 'F2' || font === 'F4', W = bold ? PDF_W.b : PDF_W.r; let w = 0;
+  for (const ch of text) { const c = pdfChar(ch), x = PDF_WX[c]; if (x) { w += x[+bold]; continue; } const base = c >= 32 && c < 127 ? c : (ch.normalize('NFD').replace(/[̀-ͯ]/g, '').codePointAt(0) || 97); w += (base >= 32 && base < 127 ? W[base - 32] : 556); }
   return w / 1000 * size;
 }
 const pdfStr = (t) => '(' + Array.from(t).map(ch => { const c = pdfChar(ch); return c === 40 || c === 41 || c === 92 ? '\\' + String.fromCharCode(c) : c < 127 ? String.fromCharCode(c) : '\\' + c.toString(8).padStart(3, '0'); }).join('') + ')';
@@ -183,7 +185,7 @@ function mdToPdf(md, title) {
     }
     if (line.length || first) emit();
   };
-  if (title) { flow([{ text: title, b: true }], 22, M, MAXW, { lh: 1.2 }); y -= 6; ops.push(`0.55 0.36 1 RG 1.5 w ${M} ${y.toFixed(2)} m ${(PW - M)} ${y.toFixed(2)} l S 0 0 0 RG`); y -= 14; }
+  if (title) { flow([{ text: title, b: true }], 22, M, MAXW, { lh: 1.2 }); y -= 6; ops.push(`0.87 0.85 0.83 RG 0.8 w ${M} ${y.toFixed(2)} m ${(PW - M)} ${y.toFixed(2)} l S 0 0 0 RG`); y -= 14; }
   const blocks = mdBlocks(md);
   // il primo titolo uguale al titolo del documento non va ripetuto
   if (title && blocks[0]?.t === 'h' && mdPlain(blocks[0].text).trim().toLowerCase() === title.trim().toLowerCase()) blocks.shift();
@@ -191,21 +193,19 @@ function mdToPdf(md, title) {
     if (b.t === 'h') { const size = [0, 19, 15.5, 13, 12, 11.5, 11][b.level]; y -= b.level <= 2 ? 10 : 6; need(size * 3); flow(mdInline(b.text), size, M, MAXW, { base: 'b', lh: 1.25 }); y -= 4; }
     else if (b.t === 'p') { flow(mdInline(b.text), 11, M, MAXW); y -= 6; }
     else if (b.t === 'li') { const ind = M + 16 + b.depth * 16, pre = b.ord ? b.n + '.' : '•'; flow(mdInline(b.text), 11, ind, MAXW - (ind - M), { prefix: pre, prefixW: pdfWidth(pre, 'F1', 11) + 5 }); y -= 2.5; }
-    else if (b.t === 'quote') { const y0 = y; ops.push('0.35 0.35 0.4 rg'); flow(mdInline(b.text), 11, M + 16, MAXW - 16, { base: 'i' }); ops.push('0 0 0 rg', `0.55 0.36 1 RG 2.5 w ${M + 5} ${(y0 - 3).toFixed(2)} m ${M + 5} ${(y - 4).toFixed(2)} l S 0 0 0 RG`); y -= 8; }
+    else if (b.t === 'quote') { const y0 = y; ops.push('0.42 0.4 0.38 rg'); flow(mdInline(b.text), 11, M + 16, MAXW - 16, { base: 'i' }); ops.push('0 0 0 rg', `0.73 0.71 0.67 RG 0.8 w ${M + 5} ${(y0 - 3).toFixed(2)} m ${M + 5} ${(y - 4).toFixed(2)} l S 0 0 0 RG`); y -= 8; }
     else if (b.t === 'code') { for (const l of b.text.split('\n')) flow([{ text: l || ' ', code: true }], 9.5, M + 10, MAXW - 10, { lh: 1.3 }); y -= 8; }
-    else if (b.t === 'hr') { need(14); y -= 7; ops.push(`0.75 0.75 0.8 RG 0.8 w ${M} ${y.toFixed(2)} m ${PW - M} ${y.toFixed(2)} l S 0 0 0 RG`); y -= 7; }
+    else if (b.t === 'hr') { need(14); y -= 7; ops.push(`0.87 0.85 0.83 RG 0.8 w ${M} ${y.toFixed(2)} m ${PW - M} ${y.toFixed(2)} l S 0 0 0 RG`); y -= 7; }
     else if (b.t === 'table') {
       const cols = Math.max(...b.rows.map(r => r.length)), cw = MAXW / cols, size = cols > 4 ? 9 : 10, lh = size * 1.3;
+      y -= 5;
       for (const [k, r] of b.rows.entries()) {
         // altezza della riga: la cella con più righe
         const lines = r.map(c => { let n = 1, w = 0; for (const word of mdPlain(c).split(/\s+/)) { const ww = pdfWidth(word + ' ', k ? 'F1' : 'F2', size); if (w + ww > cw - 8 && w) { n++; w = 0; } w += ww; } return n; });
         const rh = Math.max(...lines) * lh + 6;
         need(rh); const top = y;
-        if (!k) ops.push(`0.94 0.93 0.99 rg ${M} ${(top - rh).toFixed(2)} ${MAXW.toFixed(2)} ${rh.toFixed(2)} re f 0 0 0 rg`);
         for (let j = 0; j < cols; j++) { y = top - 2; flow(mdInline(r[j] || ''), size, M + j * cw + 4, cw - 8, { base: k ? '' : 'b', lh: 1.3 }); }
-        ops.push(`0.7 0.7 0.75 RG 0.6 w ${M} ${(top - rh).toFixed(2)} ${MAXW.toFixed(2)} ${rh.toFixed(2)} re S`);
-        for (let j = 1; j < cols; j++) ops.push(`${(M + j * cw).toFixed(2)} ${(top - rh).toFixed(2)} m ${(M + j * cw).toFixed(2)} ${top.toFixed(2)} l S`);
-        ops.push('0 0 0 RG'); y = top - rh;
+        ops.push(`${k ? '0.87 0.85 0.83 RG 0.6' : '0.11 0.1 0.09 RG 0.8'} w ${M} ${(top - rh).toFixed(2)} m ${PW - M} ${(top - rh).toFixed(2)} l S 0 0 0 RG`); y = top - rh;
       }
       y -= 8;
     }
@@ -218,7 +218,7 @@ function mdToPdf(md, title) {
   for (const f of fonts) objs.push(`<< /Type /Font /Subtype /Type1 /BaseFont /${f} /Encoding /WinAnsiEncoding >>`);
   const res = `<< /Font << ${fonts.map((_, k) => `/F${k + 1} ${3 + k} 0 R`).join(' ')} >> >>`;
   pages.forEach((p, k) => {
-    const foot = `BT /F1 8.5 Tf ${(PW / 2 - 12).toFixed(2)} 30 Td 0.5 0.5 0.55 rg ${pdfStr(`${k + 1} / ${nPages}`)} Tj ET`;
+    const foot = `BT /F1 8.5 Tf ${(PW / 2 - 12).toFixed(2)} 30 Td 0.42 0.4 0.38 rg ${pdfStr(`${k + 1} / ${nPages}`)} Tj ET`;
     const stream = p.join('\n') + '\n' + foot;
     objs.push(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources ${res} /Contents ${first + 2 * k + 1} 0 R >>`);
     objs.push(`<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`);
@@ -257,7 +257,7 @@ function zipStore(files) {
 }
 /* --- Word .docx --- */
 function mdToDocx(md, title) {
-  const run = (r, extra = '') => `<w:r><w:rPr>${extra}${r.b ? '<w:b/>' : ''}${r.i ? '<w:i/>' : ''}${r.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:shd w:val="clear" w:fill="F2F2F6"/>' : ''}${r.link ? '<w:color w:val="5B3FD9"/><w:u w:val="single"/>' : ''}</w:rPr><w:t xml:space="preserve">${escX(r.text)}</w:t></w:r>`;
+  const run = (r, extra = '') => `<w:r><w:rPr>${extra}${r.b ? '<w:b/>' : ''}${r.i ? '<w:i/>' : ''}${r.code ? '<w:rFonts w:ascii="Consolas" w:hAnsi="Consolas" w:cs="Consolas"/><w:shd w:val="clear" w:fill="F5F3EF"/>' : ''}${r.link ? '<w:u w:val="single"/>' : ''}</w:rPr><w:t xml:space="preserve">${escX(r.text)}</w:t></w:r>`;
   const runs = (t, extra) => mdInline(t).map(r => run(r, extra)).join('');
   const para = (inner, ppr = '') => `<w:p>${ppr ? `<w:pPr>${ppr}</w:pPr>` : ''}${inner}</w:p>`;
   let body = title ? para(runs(title), '<w:pStyle w:val="Title"/>') : '';
@@ -267,14 +267,14 @@ function mdToDocx(md, title) {
     if (b.t === 'h') body += para(runs(b.text), `<w:pStyle w:val="Heading${Math.min(3, b.level)}"/>`);
     else if (b.t === 'p') body += para(runs(b.text));
     else if (b.t === 'li') body += para(run({ text: (b.ord ? b.n + '.' : '•') + '\t' }) + runs(b.text), `<w:tabs><w:tab w:val="left" w:pos="${720 + b.depth * 360}"/></w:tabs><w:spacing w:after="60"/><w:ind w:left="${720 + b.depth * 360}" w:hanging="360"/>`);
-    else if (b.t === 'quote') body += para(runs(b.text, '<w:i/><w:color w:val="555555"/>'), '<w:pBdr><w:left w:val="single" w:sz="18" w:space="8" w:color="8B5CFF"/></w:pBdr><w:ind w:left="360"/>');
+    else if (b.t === 'quote') body += para(runs(b.text, '<w:i/><w:color w:val="6A6761"/>'), '<w:pBdr><w:left w:val="single" w:sz="6" w:space="10" w:color="B9B4AA"/></w:pBdr><w:ind w:left="360"/>');
     else if (b.t === 'code') body += b.text.split('\n').map(l => para(run({ text: l, code: true }), '<w:spacing w:after="0"/>')).join('') + para('');
-    else if (b.t === 'hr') body += para('', '<w:pBdr><w:bottom w:val="single" w:sz="6" w:space="1" w:color="BBBBC8"/></w:pBdr>');
+    else if (b.t === 'hr') body += para('', '<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="1" w:color="DEDAD3"/></w:pBdr>');
     else if (b.t === 'table') {
       const cols = Math.max(...b.rows.map(r => r.length)), w = Math.floor(9000 / cols);
-      body += `<w:tbl><w:tblPr><w:tblW w:w="${w * cols}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(s => `<w:${s} w:val="single" w:sz="4" w:color="AAAAB8"/>`).join('')}</w:tblBorders></w:tblPr>` +
+      body += `<w:tbl><w:tblPr><w:tblW w:w="${w * cols}" w:type="dxa"/><w:tblBorders>${['bottom', 'insideH'].map(s => `<w:${s} w:val="single" w:sz="4" w:color="DEDAD3"/>`).join('')}</w:tblBorders></w:tblPr>` +
         `<w:tblGrid>${`<w:gridCol w:w="${w}"/>`.repeat(cols)}</w:tblGrid>` +
-        b.rows.map((r, k) => `<w:tr>${Array.from({ length: cols }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${k ? '' : '<w:shd w:val="clear" w:fill="EFEDFC"/>'}</w:tcPr>${para(runs(r[j] || '', k ? '' : '<w:b/>'), '<w:spacing w:after="0"/>')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>' + para('');
+        b.rows.map((r, k) => `<w:tr>${Array.from({ length: cols }, (_, j) => `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${k ? '' : '<w:tcBorders><w:bottom w:val="single" w:sz="6" w:color="1B1A18"/></w:tcBorders>'}</w:tcPr>${para(runs(r[j] || '', k ? '' : '<w:b/>'), '<w:spacing w:after="0"/>')}</w:tc>`).join('')}</w:tr>`).join('') + '</w:tbl>' + para('');
     }
   }
   const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
@@ -282,10 +282,10 @@ function mdToDocx(md, title) {
   const st = (id, name, rpr, ppr = '') => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>${ppr}</w:pPr><w:rPr>${rpr}</w:rPr></w:style>`;
   const styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:styles ${W}><w:docDefaults><w:rPrDefault><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:cs="Calibri"/><w:sz w:val="22"/><w:lang w:val="it-IT"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:spacing w:after="140" w:line="276" w:lineRule="auto"/></w:pPr></w:pPrDefault></w:docDefaults>` +
     '<w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>' +
-    st('Title', 'Title', '<w:b/><w:sz w:val="48"/><w:color w:val="2B2154"/>', '<w:spacing w:after="240"/><w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="8B5CFF"/></w:pBdr>') +
-    st('Heading1', 'heading 1', '<w:b/><w:sz w:val="34"/><w:color w:val="2B2154"/>', '<w:keepNext/><w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/>') +
-    st('Heading2', 'heading 2', '<w:b/><w:sz w:val="28"/><w:color w:val="3D2F80"/>', '<w:keepNext/><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="1"/>') +
-    st('Heading3', 'heading 3', '<w:b/><w:sz w:val="24"/><w:color w:val="4F3DA8"/>', '<w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="2"/>') + '</w:styles>';
+    st('Title', 'Title', '<w:b/><w:color w:val="1B1A18"/><w:sz w:val="48"/>', '<w:spacing w:after="240"/>') +
+    st('Heading1', 'heading 1', '<w:b/><w:color w:val="1B1A18"/><w:sz w:val="34"/>', '<w:keepNext/><w:spacing w:before="320" w:after="120"/><w:outlineLvl w:val="0"/>') +
+    st('Heading2', 'heading 2', '<w:b/><w:color w:val="1B1A18"/><w:sz w:val="28"/>', '<w:keepNext/><w:spacing w:before="240" w:after="100"/><w:outlineLvl w:val="1"/>') +
+    st('Heading3', 'heading 3', '<w:b/><w:color w:val="1B1A18"/><w:sz w:val="24"/>', '<w:keepNext/><w:spacing w:before="200" w:after="80"/><w:outlineLvl w:val="2"/>') + '</w:styles>';
   const files = [
     ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>'],
     ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>'],
@@ -385,7 +385,7 @@ function openSavedFile() {
 // la cartella autorizzata, con il file appena salvato evidenziato
 async function showFolder(highlight) {
   const d = await fsLoad();
-  if (!d) { toast('Nessuna cartella scelta: la puoi impostare in Impostazioni → Assistente → File.'); return; }
+  if (!d) { toast('Nessuna cartella scelta: si sceglie in Impostazioni, Assistente.'); return; }
   if (!await fsPerm(d, true)) { toast('Serve il permesso per leggere la cartella.'); return; }
   const files = [];
   for await (const [n, h] of d.entries()) {
@@ -398,12 +398,11 @@ async function showFolder(highlight) {
   let box = $('folderView');
   if (!box) { box = document.createElement('div'); box.id = 'folderView'; box.className = 'folder-view'; document.body.appendChild(box); }
   const kb = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
-  box.innerHTML = `<div class="fv-head"><b>📁 ${esc(d.name)}</b><button type="button" class="ghost" data-x>✕</button></div><ul></ul>` +
-    '<p class="hint">Il browser non può aprire Esplora file o Finder: questa è la cartella che hai scelto per Kairos.</p>';
+  box.innerHTML = `<div class="fv-head"><b>${esc(d.name)}</b><button type="button" data-x aria-label="Chiudi">${ic('close')}</button></div><ul></ul>`;
   const ul = box.querySelector('ul');
   for (const f of files) {
     const li = document.createElement('li'); if (f.n === highlight) li.className = 'hit';
-    li.innerHTML = `<span>${f.dir ? '📁' : '📄'} ${esc(f.n)}</span><small>${f.dir ? '' : kb(f.size) + ' · ' + new Date(f.t).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>`;
+    li.innerHTML = `<span>${esc(f.n)}${f.dir ? '/' : ''}</span><small>${f.dir ? '' : kb(f.size) + ' · ' + new Date(f.t).toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</small>`;
     if (!f.dir) li.addEventListener('click', async () => { const file = await f.h.getFile(); const w = window.open(URL.createObjectURL(file), '_blank'); if (w) w.opener = null; });
     ul.appendChild(li);
   }
@@ -415,10 +414,10 @@ async function showFolder(highlight) {
 function showSavedLocation(highlight = lastSaved.name) {
   if (lastSaved.kind === 'app' && window.KairosFiles) return KairosFiles.openFolder();
   if (lastSaved.kind === 'dir') return showFolder(highlight).catch(e => toast('Non riesco a leggere la cartella: ' + e.message));
-  toast(lastSaved.kind === 'download' ? 'Dal browser non posso aprire la cartella Download: aprila dall\'app File (o Download) del dispositivo.' : 'Il file non è in una cartella che posso aprire.');
+  toast(lastSaved.kind === 'download' ? 'È nella cartella Download: aprila dall\'app File.' : 'Non posso aprire quella cartella.');
 }
 function savedCard(r, keep = false) {   // keep: resta finché non la tocchi
-  launchCard({ title: `📄 ${r.name} — salvato ${r.where}`, keep, extra: [
+  launchCard({ title: `${r.name}, salvato ${r.where}`, keep, extra: [
     { label: 'Apri', primary: true, fn: openSavedFile },
     ...(r.kind === 'app' || r.kind === 'dir' ? [{ label: 'Mostra nella cartella', fn: () => showSavedLocation(r.name) }] : [])] });
 }
@@ -440,10 +439,10 @@ function fileWhereAnswer() {
 }
 function fsStatus() {
   const out = $('fsOut'); if (!out) return;
-  if (!fsCan()) { out.textContent = 'Questo browser non permette di scegliere una cartella: i file vengono scaricati (cartella Download) o condivisi.'; return; }
-  fsLoad().then(async d => { out.textContent = d ? `Cartella: «${d.name}» — ${await fsPerm(d, false) ? 'permesso di scrittura attivo' : 'il permesso verrà richiesto al prossimo salvataggio'}.` : 'Nessuna cartella scelta: te la chiederò al primo file.'; });
+  if (!fsCan()) { out.textContent = 'I file finiscono nei download.'; return; }
+  fsLoad().then(async d => { out.textContent = d ? `Cartella: «${d.name}».` : 'Te la chiederò al primo file.'; });
 }
-$('btnFsPick')?.addEventListener('click', () => fsPick().then(d => toast(`📁 Salverò i file in «${d.name}»`)).catch(e => { if (e.name !== 'AbortError') toast('Cartella non autorizzata: ' + e.message); }));
+$('btnFsPick')?.addEventListener('click', () => fsPick().then(d => toast(`Salverò i file in «${d.name}»`)).catch(e => { if (e.name !== 'AbortError') toast('Cartella non autorizzata: ' + e.message); }));
 $('btnFsForget')?.addEventListener('click', async () => { fsx.dir = null; await fsStore(null).catch(() => {}); fsStatus(); toast('Cartella dimenticata'); });
 fsStatus();
 
@@ -470,14 +469,13 @@ async function fileContent(req, userText) {
 const fileJobs = [];
 async function writeFileReq(req, userText) {
   const job = { req, t0: Date.now() }; fileJobs.push(job);
-  toast(`📝 Scrivo «${req.name}»…`); dbg('file', 'scrivo', req);
+  toast(`Scrivo «${req.name}»…`); dbg('file', 'scrivo', req);
   try {
     const content = await fileContent(req, userText);
     const blob = buildFile(req.name, content);
     dbg('file', 'pronto', { nome: req.name, byte: blob.size, ms: Date.now() - job.t0 });
     const done = (r) => {
       rememberSaved(r, blob);
-      toast(`💾 Salvato «${r.name}» ${r.where}`);
       savedCard(r);
       if (S.tts && !busy && !talking && !listening) speakSegments([{ emo: 'orgoglioso', i: .6, text: `Fatto! Ho salvato ${r.name.replace(/\.(\w+)$/, ' in formato $1')} ${r.where.replace(/«|»/g, '')}.` }], { raw: true });
     };
@@ -485,9 +483,9 @@ async function writeFileReq(req, userText) {
     catch (e) {
       // il browser vuole un tocco per dare il permesso alla cartella, oppure la scelta è stata annullata: pulsante
       if (e.code !== 'tap') dbg('file', 'salvataggio non riuscito: chiedo un tocco', e.name + ': ' + e.message);
-      launchCard({ title: `📄 «${req.name}» è pronto`, keep: true, extra: [
+      launchCard({ title: `«${req.name}» è pronto`, keep: true, extra: [
         { label: 'Salva nella cartella', primary: true, fn: () => saveFile(req.name, blob, true).then(done).catch(err => { if (err.name !== 'AbortError') { toast('Non salvato: ' + err.message); fsDownload(req.name, blob); } }) },
-        { label: 'Scarica', fn: () => { fsDownload(req.name, blob); toast(`⬇️ «${req.name}» nei download`); } }] });
+        { label: 'Scarica', fn: () => { fsDownload(req.name, blob); toast(`«${req.name}» è nei download`); } }] });
       if (S.tts && !busy && !talking) speakSegments([{ emo: 'sereno', i: .6, text: 'Il file è pronto: tocca Salva e scegli la cartella, così ti do il permesso una volta sola.' }], { raw: true });
     }
   } catch (e) {

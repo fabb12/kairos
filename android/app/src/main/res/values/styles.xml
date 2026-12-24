@@ -7,5 +7,5 @@
         <item name="android:colorPrimary">@color/bg</item>
         <item name="android:colorPrimaryDark">@color/bg</item>
     </style>
-    <color name="bg">#0a0620</color>
+    <color name="bg">#141312</color>
 </resources>

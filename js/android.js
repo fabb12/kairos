@@ -166,7 +166,7 @@
     if (this.hasAttribute('download') && /^(blob|data):/.test(this.href)) {
       const name = this.download || 'kairos-file';
       fetch(this.href).then(r => r.blob()).then(b => KairosFiles.save(name, b))
-        .then(r => { try { toast(`💾 Salvato «${r.name}» in Download › Kairos`); } catch {} })
+        .then(r => { try { toast(`Salvato «${r.name}» in Download, cartella Kairos`); } catch {} })
         .catch(e => { try { toast('Non salvato: ' + e.message); } catch {} });
       return;
     }

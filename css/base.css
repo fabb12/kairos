@@ -1,12 +1,24 @@
-/* Kairos — variabili, font, sfondo. Caricati in ordine da index.html: base, layout, face, panels, overlays. */
+/* Kairos — colori, carattere, icone, sfondo. Caricati in ordine da index.html: base, layout, face, panels, overlays, symposium.
+   Il colore è dei volti: tutto il resto è neutro (testo, righe sottili, poche icone a linea). --glow è il colore
+   dell'emozione di Kairos (lo scrive js/render.js): fuori dal volto si usa solo per dire «sto ascoltando». */
+@font-face{font-family:"Schibsted Grotesk";src:url("../fonts/schibsted-grotesk.woff2") format("woff2");font-weight:400 900;font-style:normal;font-display:swap}
 :root{
+  color-scheme:dark;
   --glow:#4ff0ff;
   --glow2:#ff4fd8;
-  --bg:#0a0620;
-  --ink:#f3efff;
-  --muted:#a59cd6;
-  --panel:rgba(22,15,54,.86);
-  --line:rgba(160,140,255,.22);
+  --bg:#141312;
+  --panel:#1b1a18;
+  --raise:#282623;
+  --field:rgba(255,250,240,.07);
+  --ink:#f1efea;
+  --muted:#a09d96;
+  --line:rgba(255,250,240,.12);
+  --line2:rgba(255,250,240,.26);
+  --ok:#93d3a6;
+  --bad:#f0958d;
+  --warn:#e8bd72;
+  --r:10px;
+  --font:"Schibsted Grotesk",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --safe-t:env(safe-area-inset-top,0px);
   --safe-b:env(safe-area-inset-bottom,0px);
 }
@@ -15,15 +27,23 @@ html,body{height:100%;margin:0}
 body{
   touch-action:manipulation;
   background:var(--bg);color:var(--ink);
-  font:16px/1.45 "Fredoka",system-ui,-apple-system,"Segoe UI",sans-serif;
+  font:400 16px/1.5 var(--font);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
   overflow:hidden;display:flex;flex-direction:column;
   padding-top:var(--safe-t);padding-bottom:var(--safe-b);
   user-select:none;-webkit-user-select:none;
 }
+button{font-family:inherit}
+[hidden]{display:none!important}
+a{color:inherit;text-underline-offset:3px;text-decoration-color:var(--line2)}
+a:hover{text-decoration-color:currentColor}
+li::marker{font-variant-numeric:normal}
+/* un orario che scorre: le cifre hanno tutte la stessa larghezza, i due punti no */
+.cifre{font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
-#ambient{
-  position:fixed;inset:-20%;z-index:-2;
-  background:radial-gradient(38% 30% at 50% 40%, color-mix(in srgb,var(--glow) 16%,transparent), transparent 72%),#07051a;
-}
-#stars{position:fixed;inset:0;z-index:-1;width:100%;height:100%;opacity:.35}
+/* icone a linea: i disegni sono in cima a index.html, si inseriscono con ic('nome') */
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.ic{display:block;flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+
+#ambient{position:fixed;inset:0;z-index:-2;background:var(--bg)}

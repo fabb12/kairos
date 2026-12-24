@@ -69,12 +69,12 @@ function clockChip() {
   c.hidden = !n;
   if (!n) return;
   const left = Math.max(0, (n.at - Date.now()) / 1000);
-  c.textContent = (n.kind === 'timer' ? '⏱ ' : n.kind === 'sveglia' ? '⏰ ' : '🔔 ') + (left < 3600 ? `${Math.floor(left / 60)}:${pad2(Math.floor(left % 60))}` : fmtTime(new Date(n.at))) + (clock.items.length > 1 ? ` +${clock.items.length - 1}` : '');
+  c.innerHTML = (n.kind === 'timer' ? 'Timer ' : n.kind === 'sveglia' ? 'Sveglia ' : 'Promemoria ') + (left < 3600 ? cifre(`${Math.floor(left / 60)}:${pad2(Math.floor(left % 60))}`) : fmtTime(new Date(n.at))) + (clock.items.length > 1 ? ` +${clock.items.length - 1}` : '');
 }
 function clockList() {
   activity();
-  launchCard({ label: '', what: '', title: clock.items.length ? 'Attivi in Kairos' : 'Niente di attivo',
-    extra: clock.items.map(x => ({ label: '✕ ' + clockDesc(x).slice(0, 60), fn: () => { clock.items = clock.items.filter(y => y.id !== x.id); clockSave(); clockChip(); toast('Annullato.'); } })) });
+  launchCard({ label: '', what: '', title: clock.items.length ? 'Tocca quello da annullare' : 'Niente di attivo',
+    extra: clock.items.map(x => ({ label: clockDesc(x).replace(/^./, c => c.toUpperCase()).slice(0, 60), fn: () => { clock.items = clock.items.filter(y => y.id !== x.id); clockSave(); clockChip(); toast('Annullato.'); } })) });
 }
 function clockTick() {
   const now = Date.now();
@@ -110,7 +110,7 @@ function clockRing(it) {
     navigator.serviceWorker?.ready.then(r => r.showNotification('Kairos', { body: full, tag: 'kairos-' + it.id, requireInteraction: true, vibrate: [500, 250, 500] })).catch(() => { try { new Notification('Kairos', { body: full }); } catch {} });
   }
   showBubble(full);
-  launchCard({ label: '', title: (it.kind === 'timer' ? '⏱ ' : it.kind === 'sveglia' ? '⏰ ' : '🔔 ') + full, keep: true, onClose: () => clockStop(),
+  launchCard({ label: '', title: full, keep: true, onClose: () => clockStop(),
     extra: [{ label: 'Ferma', primary: true, fn: () => clockStop() }, { label: 'Rimanda 5 min', fn: () => clockStop(5) }] });
 }
 function clockStop(snoozeMin) {
@@ -137,14 +137,14 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) cloc
 const clockOnPhone = () => PLAT === 'and' && S.clockMode !== 'kairos';
 function phoneTimer(secs, label) {
   if (!clockOnPhone()) { clockAdd('timer', Date.now() + secs * 1000, label, secs); return; }
-  launchLinks({ label: 'Orologio', title: `⏱ Timer di ${fmtDur(secs)}`,
+  launchLinks({ label: 'Orologio', title: `Timer di ${fmtDur(secs)}`,
     primary: `intent:#Intent;action=android.intent.action.SET_TIMER;i.android.intent.extra.alarm.LENGTH=${Math.round(secs)};` + (label ? `S.android.intent.extra.alarm.MESSAGE=${enc(label)};` : '') + 'b.android.intent.extra.alarm.SKIP_UI=false;end',
     extra: [{ label: 'Fallo suonare a Kairos', fn: () => { clockAdd('timer', Date.now() + secs * 1000, label, secs); toast('Timer impostato in Kairos.'); } }] });
 }
 function phoneAlarm(when, label) {
   // l'Orologio di Android imposta la sveglia per la prossima volta che capita quell'ora: oltre le 24 ore suona in Kairos
   if (!clockOnPhone() || when - Date.now() > 24 * 3600000) { clockAdd('sveglia', when, label); return; }
-  launchLinks({ label: 'Orologio', title: `⏰ Sveglia ${fmtWhen(when)}`,
+  launchLinks({ label: 'Orologio', title: `Sveglia ${fmtWhen(when)}`,
     primary: `intent:#Intent;action=android.intent.action.SET_ALARM;i.android.intent.extra.alarm.HOUR=${when.getHours()};i.android.intent.extra.alarm.MINUTES=${when.getMinutes()};` + (label ? `S.android.intent.extra.alarm.MESSAGE=${enc(label)};` : '') + 'b.android.intent.extra.alarm.SKIP_UI=false;end',
     extra: [{ label: 'Falla suonare a Kairos', fn: () => { clockAdd('sveglia', when, label); toast('Sveglia impostata in Kairos.'); } }] });
 }
@@ -159,7 +159,7 @@ function loadGis() {
 }
 // va chiamata dentro un tocco (apre la finestra di Google)
 async function gcalConnect() {
-  if (!gcalOn()) throw new Error('Manca il Client ID di Google (Impostazioni → Assistente).');
+  if (!gcalOn()) throw new Error('Manca il Client ID di Google: si scrive in Impostazioni, Assistente.');
   await loadGis();
   return new Promise((res, rej) => {
     const c = google.accounts.oauth2.initTokenClient({ client_id: S.gClientId.trim(), scope: 'https://www.googleapis.com/auth/calendar.events',
@@ -182,23 +182,23 @@ function gcalTemplate(ev) {
 }
 async function addEvent(ev) {
   dbg('telefono', 'nuovo appuntamento', { titolo: ev.title, inizio: ev.start.toLocaleString('it-IT'), google: gcalLive() });
-  const form = { label: 'Google Calendar', title: `📅 ${ev.title}, ${fmtWhen(ev.start)}`, web: gcalTemplate(ev) };
+  const form = { label: 'Google Calendar', title: `${ev.title}, ${fmtWhen(ev.start)}`, web: gcalTemplate(ev) };
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
   const insert = () => gcalApi('calendars/primary/events', { method: 'POST', body: JSON.stringify({ summary: ev.title, location: ev.location || undefined, description: ev.notes || undefined,
     start: { dateTime: isoLocal(ev.start) + ':00', timeZone: tz }, end: { dateTime: isoLocal(ev.end) + ':00', timeZone: tz } }) });
   if (gcalLive()) {
-    try { await insert(); toast(`📅 Aggiunto a Google Calendar: ${ev.title}, ${fmtWhen(ev.start)}.`); return; }
+    try { await insert(); toast(`In calendario: ${ev.title}, ${fmtWhen(ev.start)}.`); return; }
     catch (err) { warn('telefono', 'Google Calendar non ha aggiunto l\'evento', err.message); }
   }
   if (gcalOn()) {   // collegamento da rinnovare: serve un tocco
-    launchCard({ ...form, extra: [{ label: 'Collega Google e aggiungi', primary: true, fn: async () => { try { await gcalConnect(); await insert(); toast(`📅 Aggiunto: ${ev.title}, ${fmtWhen(ev.start)}.`); } catch (err) { toast('Google Calendar: ' + err.message); } } }] });
+    launchCard({ ...form, extra: [{ label: 'Collega Google e aggiungi', primary: true, fn: async () => { try { await gcalConnect(); await insert(); toast(`In calendario: ${ev.title}, ${fmtWhen(ev.start)}.`); } catch (err) { toast('Google Calendar: ' + err.message); } } }] });
     return;
   }
   launchLinks(form);   // senza collegamento: modulo già compilato, basta toccare Salva
 }
 async function agendaCtx(from, to) {
   if (!gcalOn()) return '(Il calendario Google non è collegato: di\' all\'utente che può collegarlo in Impostazioni → Assistente per farti leggere e aggiungere gli appuntamenti.)';
-  if (!gcalLive()) return '(Il collegamento a Google Calendar è scaduto: di\' all\'utente di toccare "Collega Google Calendar" in Impostazioni → Assistente.)';
+  if (!gcalLive()) return '(Il collegamento a Google Calendar è scaduto: di\' all\'utente di toccare «Collega», sotto Google Calendar, in Impostazioni → Assistente.)';
   try {
     const d = await gcalApi(`calendars/primary/events?singleEvents=true&orderBy=startTime&maxResults=25&timeMin=${enc(from.toISOString())}&timeMax=${enc(to.toISOString())}`);
     const ev = (d.items || []).map(e => { const s = e.start?.dateTime ? new Date(e.start.dateTime) : null;
@@ -209,8 +209,7 @@ async function agendaCtx(from, to) {
 function gcalInfo() {
   const o = $('gcalOut'); if (!o) return;
   o.className = 'hint ' + (gcalLive() ? 'ok' : '');
-  o.textContent = !gcalOn() ? 'Senza collegamento Kairos apre il modulo del nuovo evento già compilato (tocchi Salva). Con il Client ID li aggiunge e li legge da solo.'
-    : gcalLive() ? `Collegato: Kairos può leggere e aggiungere appuntamenti (scade alle ${fmtTime(new Date(gcal.tok.exp))}, poi basta un tocco per rinnovare).` : 'Client ID inserito: tocca "Collega Google Calendar".';
+  o.textContent = !gcalOn() ? 'Senza collegamento ti apre l\'evento già compilato.' : gcalLive() ? 'Collegato.' : 'Tocca «Collega».';
 }
 const AGENDA_RX = /\b(?:(?:che|quali|quanti)\s+(?:appuntamenti|impegni|eventi|riunioni)\s+(?:ho|abbiamo|ci sono)|cosa\s+ho\s+(?:in agenda|in calendario|da fare|domani|oggi|stasera|stamattina|questa settimana|lunedì|martedì|mercoledì|giovedì|venerdì|sabato|domenica)|sono\s+(?:libero|libera|impegnat[oa])|ho\s+(?:impegni|appuntamenti|qualcosa)\b|la\s+mia\s+agenda|il\s+mio\s+calendario|leggi\s+(?:l'agenda|il calendario))/i;
 function agendaRange(text) {
@@ -238,16 +237,16 @@ async function pickContact(props) {
 function callTo(who) {
   const n = telOf(who);
   dbg('telefono', 'chiamata', who);
-  if (n) return launchLinks({ label: 'Telefono', title: `📞 Chiamo ${who}`, primary: 'tel:' + n });
+  if (n) return launchLinks({ label: 'Telefono', title: `Chiamo ${who}`, primary: 'tel:' + n });
   // rubrica di Kairos: "mamma", "Marco Rossi", "Luca al cellulare"
   const pref = /cellulare/.test(who) ? 'cellulare' : /\bcasa\b/.test(who) ? 'casa' : /lavoro|ufficio/.test(who) ? 'lavoro' : '';
   const found = findContact(who);
-  if (found.length === 1) { const c = found[0]; dbg('telefono', 'contatto trovato', c.n); return launchLinks({ label: 'Telefono', title: `📞 Chiamo ${c.n}`, primary: 'tel:' + telOf(bestTel(c, pref)) }); }
-  if (found.length > 1) return launchCard({ label: '', title: `📞 Quale ${who}?`, keep: true, extra: found.map(c => ({ label: c.n, fn: () => { location.href = 'tel:' + telOf(bestTel(c, pref)); } })) });
-  if (contacts.length) toast(`Non trovo “${who}” tra i ${contacts.length} contatti di Kairos.`);
-  if (navigator.contacts?.select) return launchCard({ label: '', title: `📞 Chiamare ${who}?`, extra: [{ label: `Scegli ${who} dalla rubrica`, primary: true, fn: async () => { try { const c = await pickContact(['name', 'tel']); const t = telOf(c?.tel?.[0]); if (t) location.href = 'tel:' + t; else toast('Nessun numero per questo contatto.'); } catch (err) { toast(err.message); } } }] });
-  toast(contacts.length ? `Non trovo ${who}: dimmi il numero, oppure ti apro il telefono.` : `Per chiamare per nome importa i contatti in Impostazioni → Assistente. Intanto ti apro il telefono.`);
-  launchLinks({ label: 'Telefono', title: '📞 Telefono', primary: 'tel:' });
+  if (found.length === 1) { const c = found[0]; dbg('telefono', 'contatto trovato', c.n); return launchLinks({ label: 'Telefono', title: `Chiamo ${c.n}`, primary: 'tel:' + telOf(bestTel(c, pref)) }); }
+  if (found.length > 1) return launchCard({ label: '', title: `Quale ${who}?`, keep: true, extra: found.map(c => ({ label: c.n, fn: () => { location.href = 'tel:' + telOf(bestTel(c, pref)); } })) });
+  if (contacts.length) toast(`Non trovo «${who}» tra i contatti.`);
+  if (navigator.contacts?.select) return launchCard({ label: '', title: `Chiamo ${who}?`, extra: [{ label: `Scegli ${who} dalla rubrica`, primary: true, fn: async () => { try { const c = await pickContact(['name', 'tel']); const t = telOf(c?.tel?.[0]); if (t) location.href = 'tel:' + t; else toast('Nessun numero per questo contatto.'); } catch (err) { toast(err.message); } } }] });
+  if (!contacts.length) toast('Per chiamare per nome importa i contatti: Impostazioni, Assistente.');
+  launchLinks({ label: 'Telefono', title: 'Apro il telefono?', primary: 'tel:' });
 }
 /* numero per WhatsApp: solo cifre e con il prefisso internazionale ("333 123 4567" → 393331234567).
    Senza prefisso WhatsApp non trova la chat ("il numero non è su WhatsApp"). */
@@ -279,11 +278,11 @@ function messageTo(ch, who, text, subject) {
     if (f.length === 1) { dbg('telefono', 'contatto trovato', f[0].n); name = f[0].n; who = bestTel(f[0]); }
     else if (f.length > 1) {
       // più contatti con quel nome: un tocco per scegliere e si apre la chat giusta
-      return launchCard({ label: '', title: `✉️ A quale ${who}?`, keep: true, extra: f.map(c => ({ label: c.n, fn: () => messageTo(ch, bestTel(c), text, subject) })) });
+      return launchCard({ label: '', title: `A quale ${who}?`, keep: true, extra: f.map(c => ({ label: c.n, fn: () => messageTo(ch, bestTel(c), text, subject) })) });
     }
     else if (wa) {
       // non è tra i contatti di Kairos: apriamo comunque WhatsApp con il testo pronto, la chat la sceglie l'utente
-      toast(contacts.length ? `Non trovo “${who}” tra i contatti di Kairos: scegli la chat in WhatsApp.` : `Per scrivere direttamente a ${who} importa i contatti in Impostazioni → Assistente. Intanto apro WhatsApp con il messaggio pronto.`);
+      toast(contacts.length ? `Non trovo «${who}» tra i contatti: scegli la chat in WhatsApp.` : 'Scegli la chat in WhatsApp: i contatti si importano in Impostazioni, Assistente.');
       warn('telefono', 'destinatario WhatsApp non trovato tra i contatti', who);
       who = '';
     }
@@ -296,7 +295,7 @@ function messageTo(ch, who, text, subject) {
   else if (/sms|messaggi/.test(ch)) L = { label: 'Messaggi', primary: `sms:${n}?&body=${t}` };
   else if (/telegram/.test(ch)) L = { label: 'Telegram', primary: mobile ? `tg://msg?text=${t}` : null, web: `https://t.me/share/url?url=%20&text=${t}` };
   else L = { label: 'WhatsApp', ...waLinks(waNum(n), t) };
-  L.title = `✉️ ${L.label}${name ? ' a ' + name : ''}: “${(text || '').slice(0, 60)}”${wa ? ' — tocca Invia' : ''}`;
+  L.title = `${L.label}${name ? ' a ' + name : ''}: “${(text || '').slice(0, 60)}”`;
   if (wa) dbg('telefono', 'apro la chat WhatsApp', { numero: waNum(n) || '(scegli in WhatsApp)' });
   // destinatario per nome (email): su Android si può scegliere dalla rubrica, altrove lo sceglie l'utente nell'app
   if (who && !n && !mail && navigator.contacts?.select && !/telegram/.test(ch)) {
@@ -311,7 +310,7 @@ function messageTo(ch, who, text, subject) {
 function navigateTo(dest) {
   const q = enc(dest);
   dbg('telefono', 'navigazione', dest);
-  launchLinks({ label: 'Mappe', title: `🧭 Portami a ${dest}`,
+  launchLinks({ label: 'Mappe', title: `Portami a ${dest}`,
     primary: PLAT === 'and' ? `intent:q=${q}#Intent;scheme=google.navigation;package=com.google.android.apps.maps;end` : PLAT === 'ios' ? `maps://?daddr=${q}` : null,
     web: `https://www.google.com/maps/dir/?api=1&destination=${q}` });
 }
@@ -396,8 +395,8 @@ async function runPhone(p) {
   switch (p.type) {
     case 'timer': return phoneTimer(p.secs, p.label);
     case 'sveglia': return phoneAlarm(p.when, p.label);
-    case 'promemoria': clockAdd('promemoria', p.when, p.label); toast(`🔔 Promemoria ${fmtWhen(p.when)}${p.label ? ': ' + p.label : ''}`); return;
-    case 'annulla': { const n = clockCancel(p.what); toast(n ? `Annullat${n > 1 ? 'i' : 'o'} ${n} ${p.what === 'tutto' ? 'elementi' : p.what}.` : PLAT === 'and' && clockOnPhone() ? 'In Kairos non c\'è niente da annullare: se era sull\'Orologio, annullalo lì.' : 'Non c\'era niente da annullare.');
+    case 'promemoria': clockAdd('promemoria', p.when, p.label); toast(`Promemoria ${fmtWhen(p.when)}${p.label ? ': ' + p.label : ''}`); return;
+    case 'annulla': { const n = clockCancel(p.what); toast(n ? `Annullat${n > 1 ? 'i' : 'o'} ${n} ${p.what === 'tutto' ? 'elementi' : p.what}.` : PLAT === 'and' && clockOnPhone() ? 'Se era sull\'Orologio, annullalo lì.' : 'Non c\'era niente da annullare.');
       if (!n && clockOnPhone()) launchApp({ app: 'Orologio' }); return; }
     case 'evento': return addEvent(p.ev);
     case 'chiama': return callTo(p.who);

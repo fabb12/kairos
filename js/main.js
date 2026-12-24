@@ -14,7 +14,7 @@ function startGreet(opts = {}) {
   if (!S.userName) { askName(); return; }   // prima volta: chiede come ti chiami e se lo ricorda
   if (!llmReady() && !/localhost|127\.0\.0\.1/.test(S.base)) {
     setMood('felice');
-    showBubble(`Ciao ${S.userName}! Sono ${S.name}. Per darmi un cervello apri le impostazioni (l'ingranaggio in alto) e inserisci la chiave API del tuo LLM.`, { typing: true });
+    showBubble(`Ciao ${S.userName}! Per parlare mi serve la chiave di un modello: aggiungila nelle impostazioni, in alto a destra.`, { typing: true });
     return;
   }
   restMood();
@@ -31,7 +31,7 @@ function startGreet(opts = {}) {
 /* ---------- scelta all'avvio: parlare con Kairos (a voce, o in chat con il doppio tocco) o il simposio ---------- */
 function startPickShow() {
   const v = $('startPick');
-  $('startPickSub').textContent = S.userName ? `Ciao ${S.userName}! Puoi cambiare idea in qualsiasi momento.` : 'Puoi cambiare idea in qualsiasi momento.';
+  $('startPickT').textContent = S.userName ? `Ciao ${S.userName}, che cosa facciamo?` : 'Che cosa facciamo?';
   $('startAskOff').checked = false;
   v.hidden = false; requestAnimationFrame(() => v.classList.add('show'));
   document.body.classList.add('start-open');
@@ -41,8 +41,9 @@ function startPickShow() {
 }
 function startPickHide() {
   const v = $('startPick');
-  if ($('startAskOff').checked) { S.startAsk = false; save(); fillForm(); toast('Va bene: all\'avvio non te lo chiedo più (lo riattivi in Impostazioni → Comportamento).'); }
+  if ($('startAskOff').checked) { S.startAsk = false; save(); fillForm(); toast('Va bene. Lo riattivi in Impostazioni, Carattere.'); }
   v.classList.remove('show'); document.body.classList.remove('start-open');
+  if (isFs()) fsHintShow(4000);
   setTimeout(() => { v.hidden = true; }, 250);
 }
 function startPick(mode) {
@@ -71,31 +72,29 @@ const APK_URL = 'https://github.com/fabb12/kairos/releases/latest/download/kairo
 const ANDROID = /Android/i.test(navigator.userAgent);
 let installEvt = null;
 const standalone = () => matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
+// in alto l'icona compare solo se c'è un aggiornamento: per installare si passa da Impostazioni, Sistema
 function updateInstallUi() {
   const out = $('installOut'), b1 = $('btnInstall'), b2 = $('btnInstall2');
   if (window.KAIROS_APP) {   // siamo già nell'app: l'icona compare solo se c'è una versione più nuova
     const u = apkUpd.latest;
     b1.hidden = !u; $('installBox').hidden = !u;
     if (u) {
-      b1.setAttribute('aria-label', `Aggiorna l'app (versione ${u.name})`); b1.title = `Aggiornamento disponibile: ${u.name}`;
-      b2.textContent = `Aggiorna l'app Android alla versione ${u.name}`;
-      out.textContent = `Hai la versione ${apkUpd.mineName}. Tocca per scaricare l'aggiornamento: Android ti chiederà di confermare l'installazione.`;
+      b1.setAttribute('aria-label', `Aggiorna l'app alla versione ${u.name}`); b1.title = 'Aggiorna l\'app';
+      b2.textContent = 'Aggiorna l\'app';
+      out.textContent = `Hai la versione ${apkUpd.mineName}, c'è la ${u.name}.`;
     }
     return;
   }
   if (ANDROID) {
-    b1.hidden = false; b2.hidden = false; $('installBox').hidden = false;
-    b1.setAttribute('aria-label', 'Scarica l\'app Android'); b2.textContent = 'Scarica l\'app Android (APK)';
-    out.innerHTML = `Scarica <a href="${APK_URL}">kairos.apk</a> e aprilo: Android ti chiederà di consentire l'installazione da questa fonte. ` +
-      'Nell\'app microfono e fotocamera hanno i loro permessi, senza passare dal browser.' + (standalone() ? ' Poi puoi disinstallare questa versione web.' : '');
+    b2.hidden = false; $('installBox').hidden = false; b2.textContent = 'Scarica l\'app Android';
+    out.textContent = 'Quando è scaricata, apri kairos.apk e conferma.' + (standalone() ? ' Poi puoi togliere questa versione web.' : '');
     return;
   }
-  b1.hidden = !installEvt || standalone();
   if (standalone()) { $('installBox').hidden = true; return; }
   b2.hidden = false;
-  if (installEvt) out.textContent = 'Installala: si apre a schermo intero, senza barra del browser, e funziona anche offline.';
-  else if (IOS) out.textContent = 'Su iPhone/iPad: in Safari tocca Condividi (il quadrato con la freccia) e poi “Aggiungi alla schermata Home”.';
-  else out.textContent = 'Se il pulsante non funziona, apri il menu del browser (⋮) e scegli “Installa app” o “Aggiungi a schermata Home”.';
+  if (installEvt) out.textContent = 'Si apre a schermo intero e funziona anche offline.';
+  else if (IOS) out.textContent = 'In Safari tocca Condividi, poi «Aggiungi alla schermata Home».';
+  else out.textContent = 'Oppure, dal menu del browser, «Aggiungi a schermata Home».';
 }
 /* ---------- nell'app Android: c'è una APK più nuova? ----------
    Le release si chiamano android-<APP>.<numero di build>; il numero di build è il versionCode dell'APK installata. */
@@ -127,7 +126,7 @@ async function doApkUpdate() {
     if (A.updating?.()) { toast('Sto già scaricando l\'aggiornamento…'); return; }
     A.installUpdate(u.url); toast(`Scarico l'aggiornamento ${u.name}…`);
   } else {   // APK vecchia, senza aggiornamento interno: la scarica il browser
-    A.openUrl(u.url); toast('Download avviato: apri kairos.apk per aggiornare l\'app.');
+    A.openUrl(u.url); toast('Quando è scaricata, apri kairos.apk.');
   }
 }
 if (window.KAIROS_APP) {
@@ -145,10 +144,10 @@ if (window.KAIROS_APP) {
 }
 async function doInstall() {
   if (window.KAIROS_APP) { doApkUpdate(); return; }
-  if (ANDROID && !window.KAIROS_APP) { location.href = APK_URL; toast('Download dell\'app avviato: apri kairos.apk per installarla.'); return; }
+  if (ANDROID && !window.KAIROS_APP) { location.href = APK_URL; toast('Quando è scaricata, apri kairos.apk.'); return; }
   if (!installEvt) { updateInstallUi(); openDrawer('settings', 'sistema'); toast($('installOut').textContent); return; }
   installEvt.prompt();
-  try { const r = await installEvt.userChoice; if (r.outcome === 'accepted') { setMood('felice', { temp: 2500 }); toast('Installato! Mi trovi tra le tue app.'); } } catch {}
+  try { const r = await installEvt.userChoice; if (r.outcome === 'accepted') { setMood('felice', { temp: 2500 }); toast('Installato: mi trovi tra le tue app.'); } } catch {}
   installEvt = null; updateInstallUi();
 }
 addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; updateInstallUi(); });

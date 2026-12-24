@@ -182,15 +182,17 @@ function dlgUi() {
   c.hidden = !dlg.on && !dlg.calling && !dlg.pairing;
   const n = dlgCount(), W = dlgWhistle();
   const tn = dlg.topic >= 0 ? dlgTopicName(dlg.topic) : '', t = tn ? ` · ${tn.length > 60 ? tn.slice(0, 57) + '…' : tn}` : '';
-  const who = dlg.code >= 0 && W ? ` · ${n > 2 ? `👥 riunione a ${n}` : '🔗 coppia ' + dlg.code} · io ${dlgName(dlg.me)} · ${lnkCovers() ? '🌐 in rete' : fis.loud || !fisMutoOk() ? '🎵 fischio' : '🔇 segnali muti'}` : dlg.voiceOnly ? ' · solo voce' : '';
-  c.textContent = dlg.gather ? `👥 Raduno: ${n} Kairos agganciati, aspetto gli altri… (tocca per annullare)`
-    : dlg.calling ? '📡 Cerco altri Kairos… tocca lo stesso pulsante anche sugli altri (qui per annullare)'
-    : dlg.pairing ? '🎵 Mi aggancio all\'altro Kairos… (tocca per annullare)'
-    : dlg.asking ? '🎤 Di cosa parliamo? Dillo o scrivilo (oppure «scegliete voi») · tocca per fermare'
-    : `🤖💬🤖 Battuta ${dlg.turns}${t}${who} · tocca per fermare`;
+  // come sono agganciati (utile per la diagnosi): si legge solo tenendo il puntatore sulla scritta
+  const who = dlg.code >= 0 && W ? `, ${n > 2 ? `riunione a ${n}` : 'coppia ' + dlg.code}, io ${dlgName(dlg.me)}, ${lnkCovers() ? 'in rete' : fis.loud || !fisMutoOk() ? 'fischio' : 'segnali muti'}` : dlg.voiceOnly ? ', solo voce' : '';
+  c.innerHTML = `<span>${esc(dlg.gather ? `Siamo in ${n}, aspetto gli altri…`
+    : dlg.calling ? 'Cerco altri Kairos: tocca «Avvia un dialogo» anche lì'
+    : dlg.pairing ? 'Mi aggancio all\'altro Kairos…'
+    : dlg.asking ? 'Di che cosa parliamo?'
+    : `Battuta ${dlg.turns}${t}`)}</span>${ic('close')}`;
+  c.title = 'Ferma il dialogo' + who; c.setAttribute('aria-label', c.textContent + '. Tocca per fermare');
   c.style.borderColor = dlg.on && W ? DLG_COLORS[dlg.me][1] : '';
   document.body.classList.toggle('dialog', dlg.on);
-  const b = $('btnDialog'); if (b) b.textContent = dlg.on || dlg.calling || dlg.pairing ? '⏹ Ferma il dialogo' : '🤖💬🤖 Avvia un dialogo o una riunione tra Kairos';
+  const b = $('btnDialog'); if (b) b.textContent = dlg.on || dlg.calling || dlg.pairing ? 'Ferma il dialogo' : 'Avvia un dialogo';
 }
 function dlgListen() {
   if (!SR) return;
@@ -205,7 +207,7 @@ async function dlgSay(emo, text, hand) {
 
 // 1) chiamata: saluta (sveglia chi ascolta a voce), poi fischia il codice di gruppo finché qualcuno risponde
 async function dlgCall() {
-  if (!SR) { toast('Per il dialogo tra Kairos serve il riconoscimento vocale (Chrome o Safari).'); return; }
+  if (!SR) { toast('Serve il riconoscimento vocale: prova con Chrome o Safari.'); return; }
   if (dlg.on) return;
   if (busy || talking) interrupt({ quiet: true });
   if (listening) abortListening();
@@ -549,7 +551,7 @@ async function dlgTurn(heard, why, from = dlg.spk) {
   if (listening) abortListening();
   const my = ++turnId, alive = () => my === turnId && dlg.on;
   const W = dlgWhistle(), cutIn = why === 'taglio', n = dlgCount(), prevEnd = dlg.endAt;
-  if (heard) { dlg.misses = 0; youSaid.textContent = '🤖 “' + heard + '”'; }
+  if (heard) { dlg.misses = 0; youSaid.textContent = 'L\'altro: “' + heard + '”'; }
   // solo il fondatore cambia tema (il nuovo tema arriva agli altri con il fischio): niente cambi incrociati
   if (dlgTopicDue(why)) {
     dlg.topic = (Math.max(0, dlg.topic === DLG_FREE ? 0 : dlg.topic) + 1 + Math.floor(Math.random() * (DLG_TOPICS.length - 1))) % DLG_TOPICS.length;
@@ -835,7 +837,7 @@ function dlgRoute(text, opts) {
     input.value = '';
     if (opts.typed) {   // suggerimento scritto: subito se c'è silenzio, altrimenti alla mia prossima battuta
       if (!dlg.mode && !busy && !talking) dlgTurn(text, 'umano');
-      else { dlg.hint = text; toast('Suggerimento ricevuto: lo userò alla prossima battuta.'); }
+      else { dlg.hint = text; toast('Ricevuto.'); }
       return true;
     }
     if (!dlgWhistle()) { dlgTurn(text, ''); return true; }
@@ -843,14 +845,14 @@ function dlgRoute(text, opts) {
     if (dlg.viaNet) return true;   // le parole esatte arrivano in rete: la trascrizione non serve
     // con i fischi: il riconoscimento si chiude a ogni pausa, quindi raccoglie i pezzi fino alla fine annunciata
     dlg.pend = (dlg.pend ? dlg.pend + ' ' : '') + text;
-    youSaid.textContent = '🤖 “' + dlg.pend + '”';
+    youSaid.textContent = 'L\'altro: “' + dlg.pend + '”';
     if (dlg.mode !== 'taglia') { clearTimeout(dlg.pendT); dlg.pendT = setTimeout(dlgFlush, dlgFlushIn()); }
     dlgListen();
     return true;
   }
   if (dlg.pairing) { if (DLG_STOP_RX.test(n)) dlgEnd('annulla'); return true; }
   if (DLG_HEAR.test(n)) {
-    youSaid.textContent = '🤖 “' + text + '”';
+    youSaid.textContent = 'L\'altro: “' + text + '”';
     if (dlg.calling) { if (!dlg.gather) dlgStart(true); return true; }   // risposta a voce alla mia chiamata
     dlgPair(n); return true;
   }
@@ -1073,7 +1075,7 @@ function fisHeard(kind, m) {
     if (from === dlg.me) dlg.me = (dlg.me + 1 + Math.floor(Math.random() * 7)) % 8;
     dlgAdd(from);
     fis.loud = false; if (loud) fisLoud('la chiamata è arrivata col fischio udibile');   // rispondo nella banda che sento
-    youSaid.textContent = loud ? '🤖 🎵 (fischio di chiamata)' : '🤖 🔇 (chiamata muta)';
+    youSaid.textContent = 'Mi chiama un altro Kairos';
     dlgStart(false);
     return;
   }
