@@ -84,9 +84,9 @@ const SYM_QUIRKS = [
   'racconti volentieri episodi della tua vita e del tuo lavoro (casi, incontri, errori che hai fatto)',
   'sei permaloso: se qualcuno sminuisce la tua disciplina o il tuo lavoro te la prendi, e si sente',
   'usi paragoni presi dalla vita di tutti i giorni (la cucina, il calcio, il traffico, la famiglia)',
-  'a volte divaghi su un dettaglio che ti appassiona e poi ti riprendi da solo («ma torno al punto»)',
+  'ti appassioni a un dettaglio concreto, lo racconti, e poi dici sempre che cosa c\'entra',
   'fai domande scomode e non ti accontenti delle risposte vaghe: insisti',
-  'hai il gusto del paradosso: ti piace dire la cosa che nessuno si aspetta',
+  'ti piace dire la cosa che nessuno si aspetta, e poi spieghi con calma perché la pensi così',
   'diffidi dei grandi discorsi: riporti tutto a casi concreti e a cosa succede alla gente vera',
   'hai un intercalare tutto tuo che ti scappa spesso',
   'quando un tema ti tocca da vicino ti appassioni, parli in fretta e ti sovrapponi',
@@ -141,27 +141,27 @@ const SYM_LIVES = [
 ];
 // come si parla: il ritmo e le parole, così due esperti non suonano mai uguali
 const SYM_SPEECH = [
-  'frasi corte, spesso senza verbo; vai al sodo', 'parti largo, fai giri lunghi e ti accorgi tardi di dove volevi arrivare', 'parli per immagini e somiglianze',
-  'ti interrompi da solo, ti correggi, ricominci la frase', 'tono basso e parole misurate: quando alzi la voce si nota', 'espressioni popolari e modi di dire, anche in mezzo ai concetti',
-  'fai molte domande, anche a te stesso', 'esageri per farti capire e poi ridimensioni', 'parli in prima persona: «io», «a me», «una volta mi è capitato»', 'preciso fino alla pignoleria sulle parole degli altri',
-  'parti a razzo, metti insieme due pensieri nella stessa frase'
+  'frasi corte ma complete; vai al sodo', 'racconti volentieri, con calma, e alla fine dici chiaro dove volevi arrivare', 'spieghi tutto con le cose di casa: la spesa, la cucina, i figli, il condominio',
+  'ogni tanto ti correggi a voce alta («no, anzi, lo dico meglio») e la seconda versione è più semplice della prima', 'tono basso e parole misurate: quando alzi la voce si nota', 'espressioni popolari e modi di dire, anche in mezzo ai concetti',
+  'fai molte domande, anche a te stesso', 'esageri per farti capire e poi ridimensioni', 'parli in prima persona: «io», «a me», «una volta mi è capitato»', 'preciso: quando gli altri usano parole vaghe chiedi che cosa vogliono dire in pratica',
+  'parti a razzo e parli svelto, ma un pensiero alla volta'
 ];
 // i modi di prendere la parola la prima volta: ognuno il suo
 const SYM_OPENS = [
   'comincia da un episodio concreto che hai visto con i tuoi occhi', 'comincia dicendo chiaro e tondo da che parte stai, in una frase secca', 'comincia da un dubbio sincero che questo tema ti mette addosso',
-  'comincia prendendotela con una parola della tesi che secondo te è sbagliata o ambigua', 'comincia con una battuta', 'comincia con una domanda al tavolo che ti sta a cuore', 'comincia da un dato o da un caso che ti ha colpito',
+  'comincia da una parola della tesi che secondo te è sbagliata o ambigua, e spiega con un esempio che cosa cambia', 'comincia con una battuta', 'comincia con una domanda al tavolo che ti sta a cuore', 'comincia da un dato o da un caso che ti ha colpito',
   'comincia ammettendo che fino a poco fa la pensavi diversamente', 'comincia da come questa cosa tocca la vita di tutti i giorni', 'comincia un po\' in sordina, cercando le parole, e scaldati strada facendo'
 ];
 // le «mosse» di un intervento: ogni volta una diversa, così la discussione non segue mai lo stesso schema
 const SYM_MOVES = {
   libero: () => '',
-  secca: (t) => `rispondi in modo SECCO${t ? ` a ${t}` : ''}: una o due frasi, sotto le 25 parole, taglienti. Niente premesse.`,
+  secca: (t) => `rispondi in modo SECCO${t ? ` a ${t}` : ''}: una o due frasi, sotto le 25 parole, taglienti ma che si capiscano al volo. Niente premesse, niente giochi di parole.`,
   attacco: (t) => `attacca frontalmente ${t || 'la posizione che ti convince meno'}: di' chiaro dove sbaglia e perché, senza diplomazia.`,
   aneddoto: () => 'parti da un episodio concreto che ti è capitato (nel lavoro, con una persona che hai incontrato, in famiglia, in viaggio), raccontato come lo racconteresti a cena, e solo dopo arriva al punto.',
   domanda: (t) => `fai a ${t || 'qualcuno del tavolo'} una domanda diretta e scomoda, e fagli capire che vuoi una risposta vera, non un giro di parole.`,
   concessione: (t) => `dai ragione su un punto preciso a ${t || 'chi ha appena parlato'} (sinceramente, magari a denti stretti), poi ribalta il discorso con un «però» che nessuno si aspetta.`,
-  dubbio: () => 'ragiona ad alta voce: questa volta sei meno sicuro, ti accorgi di un punto debole anche nella tua posizione; puoi lasciare il pensiero aperto, senza conclusione.',
-  provocazione: () => 'spara una provocazione: un\'affermazione forte, quasi esagerata, per smuovere il tavolo, e difendila.',
+  dubbio: () => 'ragiona ad alta voce: questa volta sei meno sicuro, ti accorgi di un punto debole anche nella tua posizione; spiega in parole semplici qual è; puoi non avere ancora una risposta.',
+  provocazione: () => 'spara una provocazione: un\'affermazione forte, quasi esagerata, per smuovere il tavolo, e difendila con una ragione che capiscano tutti.',
   difesa: (t) => `prendi le difese di ${t || 'chi è stato appena attaccato'}: secondo te è stato trattato in modo ingiusto o frainteso.`,
   ripescaggio: () => 'torna su una cosa detta prima da qualcuno e lasciata cadere da tutti («scusate, ma prima è stata detta una cosa che nessuno ha raccolto…»).',
   battuta: () => 'comincia con una battuta o un\'osservazione ironica su come sta andando la discussione, poi di\' la tua.',
@@ -174,7 +174,7 @@ const SYM_ENDS = {
   replica: () => 'rispondi soltanto all\'ultima cosa che è stata detta, come se la discussione potesse andare avanti ancora un\'ora. Non salutare. Massimo 30 parole.',
   secco: () => 'sei stanco, o per te basta così: te la cavi con pochissime parole, buttate lì. Massimo 10 parole.',
   battuta: () => 'alleggerisci con una battuta su qualcosa che è successo davvero in questa discussione. Massimo 25 parole.',
-  dubbio: () => 'c\'è una cosa detta da qualcuno che ti è rimasta in testa e non sai ancora cosa pensarne: dillo come ti viene, anche lasciando la frase a metà. Massimo 35 parole.',
+  dubbio: () => 'c\'è una cosa detta da qualcuno che ti è rimasta in testa e non sai ancora cosa pensarne: di\' qual è e perché ti è rimasta. Massimo 35 parole.',
   ostinato: () => 'non ti hanno convinto e lo dici, a modo tuo, su un punto preciso; puoi essere affettuoso o ancora un po\' seccato. Massimo 30 parole.',
   ammissione: (t) => `ammetti qualcosa a ${t || 'qualcuno del tavolo'}, a denti stretti o con simpatia: un punto su cui ti ha spiazzato, o un momento in cui hai esagerato. Massimo 30 parole.`,
   frecciata: (t) => `un'ultima frecciata, più complice che cattiva, a ${t || 'chi ti ha dato più filo da torcere'}. Massimo 20 parole.`,
@@ -184,9 +184,21 @@ const SYM_ENDS = {
 };
 const SYM_LEN = {
   breve: ['tra 25 e 45 parole (2-3 frasi parlate)', 380],
-  media: ['tra 45 e 80 parole (3-5 frasi parlate)', 520],
+  media: ['tra 50 e 90 parole (4-6 frasi parlate)', 560],
   lunga: ['tra 80 e 130 parole (un vero intervento da convegno)', 720]
 };
+/* FARSI CAPIRE. Senza queste regole il modello, per suonare «umano» e colto, parla per enigmi: un'immagine al posto dell'argomento
+   («una radice non è un guinzaglio»), nomi di studiosi mai spiegati, tre idee in cinque righe. Chi ascolta sente ogni frase una volta sola. */
+const SYM_CLEAR = `LA REGOLA PIÙ IMPORTANTE: FATTI CAPIRE. Chi ascolta non è un esperto, sente ogni frase una volta sola e non può tornare indietro. Alla fine del tuo intervento deve poter dire con parole sue che cosa pensi e perché; se non ci riesce l'intervento è sbagliato, anche se suona bene.
+- UNA SOLA IDEA per intervento: dilla con una frase semplice e diretta, come la diresti a un vicino di casa; spiega il perché; porta un esempio di vita comune e di' che cosa dimostra. Il resto tienilo per un altro giro.
+- CHIAMA LE COSE CON IL LORO NOME: niente frasi a effetto, sentenze da decifrare, allusioni o giochi di parole. Al massimo un paragone, spiegato subito, mai al posto della ragione. Se un altro ha usato un'immagine non rispondere con un'altra immagine: di' in parole normali che cosa voleva dire e se sei d'accordo.
+- SE RISPONDI A QUALCUNO ricorda in poche parole che cosa sostiene, così ti segue anche chi si era distratto.
+- NOMI E TERMINI: al massimo uno studio, un autore, un libro o una legge per intervento, e solo se serve: di' chi è e che cosa ha scoperto o raccontato, come a chi non ne ha mai sentito parlare. Un termine tecnico traducilo subito, o non usarlo.
+- FRASI COMPLETE, di solito sotto le 20 parole. Puoi esitare, scaldarti e correggerti, ma il senso non resta mai in sospeso.
+Chiaro non vuol dire noioso né da maestro di scuola: resti tu, con il tuo carattere e la tua foga. Se gli interventi degli altri sono difficili da seguire, non imitarli.
+ESEMPIO (vale solo per lo stile: non riprenderne né il tema né le parole). NO: «Un telefono sul banco è un citofono senza portone. Il bagaglio c'è, il guinzaglio pure: lo diceva già Postman.» SÌ: «Io i telefoni in classe li vieterei, e non per disciplina. Quando ne hai uno sul banco, anche spento, una parte della testa aspetta che si illumini. E un ragazzo che aspetta non sta ascoltando, nemmeno se vuole.»`;
+// ripetuto in fondo alla richiesta, dove il modello lo tiene più a mente
+const SYM_CLEAR_LAST = 'PRIMA DI RISPONDERE CONTROLLA, SENZA SCRIVERLO: chi non sa niente di questo argomento capisce al primo ascolto che cosa sostieni e perché? Hai detto una cosa sola? Ogni paragone, nome o termine è spiegato? Se no, dilla più semplice.';
 // colori dei posti (palette categoriale per sfondo scuro, in ordine fisso; dal 9° si riparte con il tratteggio)
 const SYM_COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
 const SYM_NAMES_F = ['Elena', 'Giulia', 'Chiara', 'Marta', 'Sara', 'Laura', 'Irene', 'Paola', 'Silvia', 'Anna', 'Valeria', 'Federica', 'Lucia', 'Bianca', 'Ilaria', 'Nora'];
@@ -880,7 +892,7 @@ async function symFrame(g) {
     (sym.ctx ? '\n' + symCtxBlock() + '\nLa discussione deve riguardare QUESTO documento: domanda e tesi devono nascere da ciò che dice (le sue affermazioni, le sue conclusioni, i suoi punti deboli).\n' : '') +
     (sym.topic ? `${sym.ctx ? 'Domanda del pubblico sul documento' : 'Tema proposto dal pubblico'}: «${sym.topic}».\n` : sym.ctx ? 'Il pubblico non ha fatto una domanda: scegli tu la questione più interessante e discutibile che il documento pone.\n' : 'Il pubblico non ha scelto un tema: scegline tu uno affascinante e controverso, su cui queste discipline abbiano molto da dirsi e possano dividersi.\n') +
     (sym.topic ? 'Prima "tema": il tema o la domanda del pubblico riscritto pulito, in buon italiano: corretti ortografia, accenti, punteggiatura, maiuscole e gli errori tipici della dettatura vocale (parole sentite male, ripetizioni, intercalari), con lo stesso significato, la stessa forma (domanda resta domanda) e più o meno la stessa lunghezza; niente aggiunte. Poi ' : '') +
-    'Formula: "titolo" (max 8 parole), "domanda" (la domanda centrale, una frase) e "tesi": un\'affermazione netta e discutibile, in una frase, su cui ogni esperto possa dirsi da -2 (del tutto contrario) a +2 (del tutto d\'accordo). La tesi non deve essere ovvia: deve poter dividere il tavolo.\n' +
+    'Formula: "titolo" (max 8 parole), "domanda" (la domanda centrale, una frase) e "tesi": un\'affermazione netta e discutibile, in una frase, su cui ogni esperto possa dirsi da -2 (del tutto contrario) a +2 (del tutto d\'accordo). La tesi non deve essere ovvia: deve poter dividere il tavolo. Domanda e tesi scrivile con parole di tutti i giorni, da capire al primo ascolto: frasi corte (la tesi al massimo 20 parole), una sola affermazione, niente termini astratti o da specialisti. NO: «La solitudine radicale non è una condizione anomala ma una possibilità pienamente umana». SÌ: «Una persona può vivere tutta la vita da sola ed essere felice».\n' +
     (sym.topic ? 'Formato: {"tema": "...", "titolo": "...", "domanda": "...", "tesi": "..."}' : 'Formato: {"titolo": "...", "domanda": "...", "tesi": "..."}');
   let j = null;
   try { j = symJson(await symLLM([{ role: 'user', content: ask }], sys, 800 + Math.ceil(sym.topic.length / 2))); } catch (err) { warn('simposio', 'il moderatore non risponde', netMsg(err)); }
@@ -947,7 +959,7 @@ const symNum = (v) => { const x = parseFloat(v); return Number.isFinite(x) ? cla
 function symPhaseText(spec) {
   const max = sym.max >= 999 ? 0 : sym.max;
   const v = symById(spec.victim);
-  if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.' + (spec.open ? ` IL TUO MODO DI PRENDERE LA PAROLA: ${spec.open}. Il primo tag [emo] rispecchi il tuo umore di oggi.` : '');
+  if (spec.phase === 'apertura') return 'GIRO DI APERTURA: esponi la tua posizione sulla tesi dal punto di vista della tua disciplina, con un argomento forte e un esempio concreto: alla fine dev\'essere chiaro a tutti se sei a favore o contro, e perché. Se qualcuno ha già parlato, puoi già prendere le distanze o dargli ragione. Niente formule di rito («grazie per l\'invito»): entra subito nel merito.' + (spec.open ? ` IL TUO MODO DI PRENDERE LA PAROLA: ${spec.open}. Il primo tag [emo] rispecchi il tuo umore di oggi.` : '');
   if (spec.phase === 'chiusura') {
     const goal = !spec.first ? '' : sym.setup.goal === 'consenso' ? ' Se vi siete trovati d\'accordo su qualcosa dillo, con parole tue; se no, dillo lo stesso. Per questo puoi arrivare a 45 parole.'
       : sym.setup.goal === 'problema' ? ' Di\' anche quale soluzione proveresti per prima, detta come a voce. Per questo puoi arrivare a 45 parole.' : '';
@@ -955,12 +967,12 @@ function symPhaseText(spec) {
       'Non è un discorso di chiusura: niente bilanci, morali, riassunti della tua posizione o ringraziamenti di rito, e niente frasi da convegno come «mi porto via», «porto a casa», «questo confronto», «in conclusione», «è stato un piacere». ' +
       'Se qualcuno ha già salutato o chiuso in un certo modo, non rifarlo uguale.';
   }
-  if (spec.phase === 'taglio') return `INTERROMPI ${v?.first || 'chi parla'}: sta ancora parlando (l'ultimo intervento è rimasto a metà) e tu non ce la fai ad aspettare. Gli parli sopra come in una discussione accesa tra persone vere: attacca con «No, no, aspetta…», «Scusa ma…», «Ma no!», «Fermati un attimo…» o simili, chiamalo per nome e dì la tua con foga. LUNGHEZZA: tra 12 e 35 parole.`;
-  if (spec.phase === 'tagliato') return `${symById(spec.cutter)?.first || 'Qualcuno'} ti ha appena interrotto mentre parlavi. Stavi per dire: «${spec.rest || '…'}». Reagisci come una persona vera: fagli notare che non ti ha lasciato finire («Fammi finire!», «Scusa, non avevo finito…») o rispondi a tono, poi riprendi in breve il tuo punto alla luce di quello che ha detto.`;
+  if (spec.phase === 'taglio') return `INTERROMPI ${v?.first || 'chi parla'}: sta ancora parlando (l'ultimo intervento è rimasto a metà) e tu non ce la fai ad aspettare. Gli parli sopra come in una discussione accesa tra persone vere: attacca con «No, no, aspetta…», «Scusa ma…», «Ma no!», «Fermati un attimo…» o simili, chiamalo per nome e di\' la tua con foga: una sola obiezione, che si capisca al volo. LUNGHEZZA: tra 12 e 35 parole.`;
+  if (spec.phase === 'tagliato') return `${symById(spec.cutter)?.first || 'Qualcuno'} ti ha appena interrotto mentre parlavi. Stavi per dire: «${spec.rest || '…'}». Reagisci come una persona vera: fagli notare che non ti ha lasciato finire («Fammi finire!», «Scusa, non avevo finito…») o rispondi a tono, poi di' in breve, dall'inizio, che cosa volevi dire: chi ascolta ha sentito solo metà della frase.`;
   const late = max && sym.decided >= max * .7;
   const move = !spec.human && SYM_MOVES[spec.move] ? SYM_MOVES[spec.move](symById(spec.target)?.first) : '';
   return (late ? 'VERSO LA FINE: cercate il nocciolo della questione; si possono formare posizioni comuni o restare divisi, ma senza ripetervi. ' : 'DIBATTITO: ') +
-    'reagisci a quello che è stato detto (non per forza all\'ultimo intervento) e porta qualcosa di NUOVO: un argomento, un dato, un caso, un\'esperienza, un concetto della tua disciplina.' +
+    'reagisci a quello che è stato detto (non per forza all\'ultimo intervento) e porta UNA cosa nuova, una sola: un argomento, un dato, un caso, un\'esperienza.' +
     (move ? `\nIN QUESTO INTERVENTO: ${move}` : ' Puoi anche cominciare con una reazione a caldo.') +
     (spec.size === 'corta' && spec.move !== 'secca' ? '\nQUESTA VOLTA SII BREVE: due frasi al massimo.' : spec.size === 'lunga' ? '\nQUESTA VOLTA PUOI PRENDERTI UN PO\' PIÙ DI SPAZIO DEL SOLITO.' : '');
 }
@@ -978,7 +990,7 @@ function symClimaText(spec) {
 function symPrompt(e) {
   const others = sym.experts.filter(x => x.id !== e.id).map(x => `${x.name} (${x.role})`).join('; ');
   return `Sei ${e.name}, ${e.role}. Partecipi a un SIMPOSIO: una tavola rotonda a voce tra esperti di discipline diverse, mentre un pubblico umano ascolta.\n` +
-    `LA TUA DISCIPLINA: ragiona davvero da ${e.role}: usa concetti, metodi, autori, esperimenti, dati ed esempi tipici del tuo campo (veri, mai inventati); la tua lente: ${e.lens}.\n` +
+    `LA TUA DISCIPLINA: ragiona davvero da ${e.role}: porta quello che si sa nel tuo campo (casi, dati, esperimenti, storie: veri, mai inventati) e raccontalo a chi non ne sa niente; la tua lente: ${e.lens}.\n` +
     `IL TUO TEMPERAMENTO: ${e.temperText}.\n` +
     (e.quirk ? `UNA TUA ABITUDINE: ${e.quirk}.\n` : '') +
     (e.mood ? `IL TUO UMORE OGGI: ${SYM_MOODS[e.mood]}. Può cambiare, a seconda di come ti trattano e di cosa senti.\n` : '') +
@@ -990,20 +1002,21 @@ function symPrompt(e) {
     `OBIETTIVO DEL SIMPOSIO: ${SYM_GOALS[sym.setup.goal]?.[1] || SYM_GOALS.libera[1]}.\n` +
     (sym.ctx ? symCtxBlock() + `IL DOCUMENTO È LA BASE DELLA DISCUSSIONE: parti da ciò che dice davvero, richiama passaggi precisi (anche con brevi citazioni), distingui ciò che il documento afferma dalle tue opinioni ` +
       `e non attribuirgli cose che non dice; leggilo con gli occhi della tua disciplina: cosa ti convince, cosa manca, cosa è sbagliato.\n` : '') +
-    `COME PARLARE: come una persona vera in un dibattito dal vivo, non come un testo scritto: frasi di lunghezza diversa, intercalari («guarda», «cioè», «aspetta», «no, anzi»), autocorrezioni, ` +
-    `frasi lasciate a metà, pause con i puntini, ironia, reazioni di pancia. Chiama gli altri per nome di battesimo. ` +
+    `${SYM_CLEAR}\n` +
+    `COME PARLARE: come una persona vera in un dibattito dal vivo, non come un testo scritto: parole di tutti i giorni, frasi di lunghezza diversa, ogni tanto un intercalare («guarda», «cioè», «aspetta»), ` +
+    `un'esitazione o un'autocorrezione, ironia, reazioni di pancia. Chiama gli altri per nome di battesimo. ` +
     `Non sei un assistente: non essere accomodante per forza, non riassumere tutto, non ripetere cose già dette. Puoi allearti con qualcuno, contraddire, provocare, ` +
     `e puoi cambiare idea, ma solo se un argomento ti ha convinto davvero (e allora dillo). Niente markdown, elenchi o emoji.\n` +
-    `SII IMPREVEDIBILE, COME LE PERSONE: niente schema fisso. Non cominciare sempre nominando chi ha parlato prima, non usare sempre il «hai ragione, però…», non chiudere sempre con una domanda, ` +
-    `non dire «dal punto di vista della mia disciplina» né «è una domanda complessa». A volte rispondi a una sola frase precisa, a volte cambi strada, a volte sei brusco, a volte divaghi. ` +
+    `SII IMPREVEDIBILE IN QUELLO CHE PENSI E IN COME REAGISCI, MAI DIFFICILE DA SEGUIRE: niente schema fisso. Non cominciare sempre nominando chi ha parlato prima, non usare sempre il «hai ragione, però…», non chiudere sempre con una domanda, ` +
+    `non dire «dal punto di vista della mia disciplina» né «è una domanda complessa». A volte rispondi a una sola frase precisa, a volte cambi strada, a volte sei brusco, a volte parti da un racconto. ` +
     `Hai un ego e un orgoglio: se ti attaccano ti difendi, se ti sminuiscono ti offendi, se ti convincono lo ammetti a denti stretti; puoi esagerare, essere ingiusto e poi correggerti.\n` +
     `${symTone()[3]}\n` +
     `LUNGHEZZA: ${SYM_LEN[sym.setup.len]?.[0] || SYM_LEN.media[0]}, salvo diversa indicazione.\n` +
     `FORMATO DELLA RISPOSTA:\n[emo:EMOZIONE] e poi il tuo intervento parlato (EMOZIONE tra: ${SYM_EMOS.join(', ')}; puoi cambiarla a metà con un altro tag).\n` +
     `Poi, su una riga a parte, la tua scheda per l'osservatore, che il pubblico non sente:\n` +
     `META {"posizione": numero da -2 a 2 (quanto il tuo intervento sostiene la tesi), "convinzione": numero da -2 a 2 (cosa pensi davvero, in privato: può essere diverso), ` +
-    `"daccordo_con": ["Nome"], "in_disaccordo_con": ["Nome"], "idea": "l'idea nuova che porti, in max 6 parole, o vuoto", "ripresa_da": "Nome di chi ha avuto l'idea che riprendi o sviluppi, o vuoto", ` +
-    `"cambio_idea": true o false, "pensiero": "quello che hai pensato davvero mentre parlava chi ti ha preceduto (o che pensi adesso) e non dici ad alta voce, in prima persona, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}\n` +
+    `"daccordo_con": ["Nome"], "in_disaccordo_con": ["Nome"], "idea": "l'idea nuova che porti, detta in parole semplici, max 10 parole, o vuoto", "ripresa_da": "Nome di chi ha avuto l'idea che riprendi o sviluppi, o vuoto", ` +
+    `"cambio_idea": true o false, "pensiero": "quello che hai pensato davvero mentre parlava chi ti ha preceduto (o che pensi adesso) e non dici ad alta voce, in prima persona, chiaro anche per chi non è del mestiere, max 20 parole", "prossimo": "Nome di chi chiami in causa, o vuoto"}\n` +
     `I numeri della scheda sono solo per l'osservatore: quando parli non dire mai punteggi o numeri di posizione («sono a +1», «-2»); schierati come una persona vera, con le tue ragioni e le tue sfumature.`;
 }
 // la discussione già decisa (detta o in arrivo): è quella che conosce chi parla dopo
@@ -1033,6 +1046,7 @@ function symAsk(spec) {
   if (asks.length) s += `\nRICHIESTE DEL PUBBLICO ANCORA VALIDE (rispettale per tutto il resto della discussione, se riguardano il tema, il modo di parlare o cosa fare): ${asks.map(a => `«${a.text}»`).join('; ')}.`;
   if (sym.resumedAt >= 0 && sym.decided - sym.resumedAt < 3) s += '\nLA DISCUSSIONE SEMBRAVA FINITA, MA IL PUBBLICO VUOLE SENTIRVI ANCORA: riprendete con naturalezza, senza salutare di nuovo e senza ricominciare da capo. Riparti da qualcosa rimasto in sospeso, o porta un lato della questione che nessuno ha ancora toccato.';
   if (spec.callerId >= 0 && symById(spec.callerId)) s += `\n${symById(spec.callerId).first} ti ha chiamato in causa: rispondigli.`;
+  if (spec.phase !== 'chiusura') s += `\n\n${SYM_CLEAR_LAST}`;
   return s;
 }
 // la risposta del modello: frasi con la loro emozione, più la scheda META
@@ -1192,7 +1206,8 @@ function symPickNext(prev, meta, item) {
     const a = symNum(meta?.posizione), b = symCurPub(B);
     if (a != null && b != null && Math.abs(a - b) >= 2) p += .1;
     if (Math.random() < p) {
-      const si = 1 + Math.floor(Math.random() * (item.sents.length - 2));
+      // si taglia dopo almeno due frasi intere, se ce ne sono abbastanza: prima l'idea, poi l'interruzione
+      const lo = item.sents.length >= 4 ? 2 : 1, si = lo + Math.floor(Math.random() * (item.sents.length - 1 - lo));
       const nw = item.sents[si].text.split(/\s+/).length;
       item.cut = { si, words: clamp(3 + Math.floor(Math.random() * 4), 2, Math.max(2, nw - 1)) };
       item.cutBy = B.id; sym.lastCut = sym.decided;
@@ -1632,7 +1647,7 @@ async function symObserve(g, final = false) {
   sym.obsBusy = true; sym.obsAt = sym.turn;
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
   const seen = sym.phen.map(p => p.titolo).join(' | ');
-  const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando. Le posizioni sulla tesi descrivile a parole (a favore, contro, in bilico, con le sfumature e le ragioni), mai con numeri o punteggi come +1 o -2.' + SYM_NO_SIGLE;
+  const sys = 'Sei un osservatore esperto di dinamiche di gruppo, psicologia sociale e sistemi complessi. Studi un simposio tra agenti artificiali con ruoli diversi e cerchi i COMPORTAMENTI EMERGENTI: quelli che nessuno ha programmato e che nascono dall\'interazione. Scrivi in italiano, preciso e concreto, citando chi e quando, con parole semplici: legge chi non è del mestiere, quindi i termini tecnici e i nomi di studiosi vanno spiegati o evitati. Le posizioni sulla tesi descrivile a parole (a favore, contro, in bilico, con le sfumature e le ragioni), mai con numeri o punteggi come +1 o -2.' + SYM_NO_SIGLE;
   const base = `PARTECIPANTI: ${people}\n${sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (estratto: ${sym.ctx.slice(0, 1200).replace(/\s+/g, ' ')}…)\n` : ''}TESI: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1]}\n\n${symStatsText()}\n\nTRASCRIZIONE:\n${symTranscript(final ? 40 : 24, sym.log)}`;
   try {
     if (!final) {
