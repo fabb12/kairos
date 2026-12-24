@@ -1497,6 +1497,8 @@ async function symBackchannel(b, overlapping) {
 }
 
 /* i pensieri nascosti: cosa pensava ognuno, senza dirlo, mentre parlava l'altro */
+// a volte il modello non ne ha e scrive «—» o «Non disponibile.»: non è un pensiero
+const symThoughtOk = (t) => /\p{L}{2}/u.test(t || '') && !/^\W*(?:non disponibile|nessun[oa]?(?: pensiero)?|vuoto|n\W?[ad])\W*$/i.test(t);
 function symThoughts() {
   return sym.log.filter(l => l.kind === 'exp' && l.thought).map(l => ({ id: l.id, turn: l.turn, text: l.thought, on: l.thoughtOn ?? -1, at: l.thoughtAt }));
 }
@@ -1509,7 +1511,7 @@ function symAbsorb(e, entry) {
   const prevPub = e.pub.length ? e.pub[e.pub.length - 1].v : null;
   if (pub != null) e.pub.push({ t, v: pub });
   if (priv != null) e.priv.push({ t, v: priv });
-  if (m.pensiero) {
+  if (symThoughtOk(String(m.pensiero || ''))) {
     e.thought = symTurnFix(String(m.pensiero)).slice(0, 160); entry.thought = e.thought;
     // il pensiero è nato mentre parlava chi l'ha preceduto (l'ultimo esperto prima di questo intervento)
     const i = sym.log.indexOf(entry), prev = [...sym.log.slice(0, i < 0 ? sym.log.length : i)].reverse().find(l => l.kind === 'exp' && l.id !== e.id);

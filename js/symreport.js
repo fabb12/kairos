@@ -6,8 +6,9 @@
    Alla fine del simposio (o quando tocchi «⬇️ PDF») Kairos prepara un documento da leggere con calma:
    1) SINTESI: una richiesta al modello, di solito uno PIÙ CAPACE di quello che fa parlare gli esperti
       (Impostazioni del simposio → «Modello per il rapporto»), legge tutto il verbale e i numeri
-      dell'Osservatorio e scrive: di cosa si è discusso, i punti salienti (evidenziando quelli NUOVI e
-      INTERESSANTI), le idee nate dal confronto, chi ha portato cosa (tutto breve: solo ciò che conta)
+      dell'Osservatorio e scrive il RACCONTO di che cosa è successo, in prosa, per chi non c'era (SYM_STORY_RULES).
+      Poi, in breve: di cosa si è discusso, i punti salienti (evidenziando quelli NUOVI e INTERESSANTI), le idee nate
+      dal confronto, chi ha portato cosa
       e soprattutto il VALORE AGGIUNTO del simposio (cosa si sa alla fine che all'inizio non si sapeva).
       Se il modello più capace non risponde si riprova con quello del simposio; se nemmeno quello, il PDF
       esce lo stesso con i soli numeri, il rapporto dell'osservatore e il verbale.
@@ -115,14 +116,32 @@ function symRepTranscript(max = 90000) {
   return t;
 }
 
+/* ---------- il racconto: che cosa è successo, spiegato a chi non c'era ----------
+   È la parte principale del resoconto (campo «riassunto», un paragrafo per voce): prosa distesa, non un appello di nomi e
+   citazioni. Si allunga con la discussione, ma si legge comunque in due o tre minuti. */
+function symStoryWords() {
+  const n = sym.turn;
+  return n < 8 ? '130-200 parole in 2-3 paragrafi' : n < 16 ? '220-320 parole in 3-4 paragrafi' : n < 30 ? '320-450 parole in 4-5 paragrafi' : '400-550 parole in 5-6 paragrafi';
+}
+const SYM_STORY_RULES = 'Racconta come faresti a voce con un amico curioso che non c\'era: in ordine, al passato, con frasi complete e legate tra loro (perché, così, eppure, a quel punto), in modo che si capisca che una cosa succede PERCHÉ ne è successa un\'altra. ' +
+  'Segui i 3-5 protagonisti che hanno davvero mosso la discussione e lascia fuori gli altri: non è l\'appello dei presenti. ' +
+  'Ogni argomento va SPIEGATO, non nominato: che cosa sosteneva quella persona, con quale ragione o esempio, e che effetto ha avuto sugli altri. ' +
+  'La prima volta che nomini qualcuno di\' chi è («Marta Riva, la biologa»), poi basta il nome. ' +
+  'Autori, esperimenti, libri e leggi solo se servono a capire, e spiegati in mezza frase a chi non li conosce. ' +
+  'Usa parole comuni. Niente frasi telegrafiche, etichette, elenchi, titoletti o numeri d\'intervento (scrivi «all\'inizio», «a metà», «verso la fine»). ' +
+  'ESEMPIO DA NON SEGUIRE: «Marta cita gli alberi. Luca richiama Darwin. La svolta: Sara parla di funghi.» ' +
+  'ESEMPIO GIUSTO: «Marta Riva, la biologa, era convinta che in un bosco ogni albero pensasse per sé, e per un po\' nessuno l\'ha contraddetta. Poi Sara Conti, l\'ecologa, ha raccontato che le radici si scambiano zuccheri attraverso i funghi, e a quel punto Marta ha dovuto ammettere che la sua idea reggeva solo a metà.» ';
+// i paragrafi del racconto: elenco (come lo chiediamo ora) o testo unico (resoconti già in archivio)
+const symStory = (j) => (Array.isArray(j?.riassunto) ? j.riassunto : String(j?.riassunto || '').split(/\n+/)).map(x => String(x ?? '').trim()).filter(Boolean);
+
 /* ---------- la sintesi scritta dal modello ---------- */
 async function symRepAsk(g) {
   const st = symRepStats();
   const people = sym.experts.map(e => `${e.name} (${e.role}, temperamento ${e.temper})`).join('; ');
-  const sys = 'Sei un analista e redattore esperto: scrivi il rapporto finale di un simposio tra esperti di discipline diverse, per una persona che non l\'ha seguito e vuole capire in un minuto com\'è andata. SII BREVE: tieni solo le cose davvero importanti, scarta il resto, non ripetere lo stesso concetto in voci diverse, frasi corte. ' +
+  const sys = 'Sei un analista e redattore esperto: scrivi il rapporto finale di un simposio tra esperti di discipline diverse, per una persona che non l\'ha seguito e vuole capire che cosa è successo. Il cuore del rapporto è il RACCONTO (la voce "riassunto"): disteso, chiaro, si deve capire da solo. Tutte le altre voci sono di contorno e BREVI: solo le cose davvero importanti, senza ripetere lo stesso concetto in voci diverse. ' +
     'Sei preciso, concreto, mai generico: ogni affermazione si appoggia a ciò che è stato detto davvero (chi, quando). Scrivi in italiano. Rispondi SOLO con un oggetto JSON valido, senza altro testo e senza blocchi di codice. ' +
     'Le posizioni dei partecipanti descrivile sempre a parole, come farebbe una persona (a favore, contro, in bilico, convinto, dubbioso, con le sue ragioni): mai numeri o punteggi come +1, -2 o «posizione 0».' + SYM_NO_SIGLE +
-    (sym.on ? ' ATTENZIONE: il simposio è ANCORA IN CORSO. Questo è un riassunto intermedio di quanto detto finora: non inventare una conclusione; in "esito" scrivi a che punto è la discussione e dove sta andando, e in "valore_aggiunto" giudica il confronto fin qui.' : '');
+    (sym.on ? ' ATTENZIONE: il simposio è ANCORA IN CORSO. Questo è un riassunto intermedio di quanto detto finora: non inventare una conclusione; il racconto si ferma al punto in cui siete; in "esito" scrivi a che punto è la discussione e dove sta andando, e in "valore_aggiunto" giudica il confronto fin qui.' : '');
   const mkAsk = (maxChars) => `TITOLO: ${sym.title}\nDOMANDA: ${sym.question || '–'}\nTESI IN ESAME: «${sym.thesis}»\nOBIETTIVO: ${SYM_GOALS[sym.setup.goal]?.[1] || ''}\nPARTECIPANTI: ${people}\n` +
     (sym.ctx ? `DOCUMENTO DISCUSSO: «${sym.ctxName}» (inizio: ${sym.ctx.slice(0, 3000).replace(/\s+/g, ' ')}…)\n` : '') +
     `\nNUMERI DELL'OSSERVATORIO:\n${symStatsText()}\nConsenso iniziale ${symPct(st.consenso0)}, finale ${symPct(st.consenso)}; polarizzazione iniziale ${symPct(st.polar0)}, finale ${symPct(st.polar)}. Idee nuove ${st.ideas}, idee riprese da altri ${st.riprese}, cambi d'idea ${st.cambi}, interruzioni ${st.tagli}.\n` +
@@ -131,9 +150,9 @@ async function symRepAsk(g) {
     `\nVERBALE COMPLETO:\n${symRepTranscript(maxChars)}\n\n` +
     `SCHIERAMENTI ADESSO: ${symCampsText(true) || '–'}\n` +
     'Scrivi il rapporto come JSON con ESATTAMENTE queste chiavi:\n' +
-    '{"sintesi": "3-4 frasi, massimo 70 parole: di cosa si è discusso e dove si è arrivati",\n' +
+    '{"sintesi": "3-4 frasi scorrevoli, massimo 80 parole: qual era la domanda in parole semplici, su che cosa si sono scontrati e com\'è finita",\n' +
     ' "esito": "una frase netta sull\'esito, massimo 20 parole",\n' +
-    ' "riassunto": "com\'è andata la discussione, massimo 150 parole in 2 paragrafi separati da \\n\\n: chi ha sostenuto cosa, la svolta che ha contato di più, come si è chiusa",\n' +
+    ' "riassunto": ["primo paragrafo del racconto", "secondo paragrafo", "…"],\n' +
     ' "pensieri_nascosti": "1-2 frasi: la cosa più rivelatrice che qualcuno pensava senza dirla",\n' +
     ' "temi": [{"titolo": "max 6 parole", "sintesi": "1-2 frasi", "posizioni": [{"chi": "Nome", "tesi": "max 12 parole"}]}],\n' +
     ' "punti": [{"testo": "il punto, 1 frase", "tipo": "nuovo|interessante|controverso|condiviso", "chi": ["Nome"], "turno": 12, "perche": "perché conta, max 12 parole"}],\n' +
@@ -141,8 +160,9 @@ async function symRepAsk(g) {
     ' "contributi": [{"chi": "Nome", "apporto": "cosa ha portato di specifico, max 15 parole", "citazione": "una sua frase breve e significativa"}],\n' +
     ' "valore_aggiunto": {"giudizio": "1-2 frasi oneste: cosa ha prodotto il confronto che un esperto da solo non avrebbe prodotto", "prima": "cosa si pensava all\'inizio, 1 frase", "dopo": "cosa si pensa alla fine, 1 frase", "voto": 7, "motivazione_voto": "max 15 parole"},\n' +
     ' "domande_aperte": ["la domanda più importante rimasta aperta"]}\n' +
-    'Regole: "punti" da 3 a 5, solo i più importanti e in ordine di importanza; marca "nuovo" SOLO ciò che è emerso durante la discussione e non era ovvio all\'inizio, "interessante" ciò che sorprende o illumina; "temi" al massimo 3, con le sole posizioni che contano; "idee_nuove" al massimo 2, nate davvero dal confronto (anche 0); "domande_aperte" al massimo 2; un elemento di "contributi" per ogni partecipante; "voto" da 1 a 10 sul valore del confronto. ' +
-    'Usa i nomi propri dei partecipanti. Niente markdown dentro i testi, niente emoji.';
+    `COME SCRIVERE IL RACCONTO ("riassunto"), la parte più importante: ${symStoryWords()}, un elemento dell'elenco per paragrafo. In ordine: la domanda in parole semplici e come la pensavano all'inizio; chi ha messo in crisi quell'idea e come gli hanno risposto; il momento in cui qualcosa è cambiato, e perché; come si sono lasciati e che cosa resta in sospeso. ` + SYM_STORY_RULES + 'Metti una o due battute dette davvero, quelle che hanno contato.\n' +
+    'Regole per le altre voci: "punti" da 3 a 5, solo i più importanti e in ordine di importanza; marca "nuovo" SOLO ciò che è emerso durante la discussione e non era ovvio all\'inizio, "interessante" ciò che sorprende o illumina; "temi" al massimo 3, con le sole posizioni che contano; "idee_nuove" al massimo 2, nate davvero dal confronto (anche 0); "domande_aperte" al massimo 2; un elemento di "contributi" per ogni partecipante; "voto" da 1 a 10 sul valore del confronto. ' +
+    'Usa i nomi propri dei partecipanti. Dentro i testi le citazioni vanno tra « », mai tra virgolette doppie; niente markdown, niente emoji.';
   const pick = symRepModel();
   dbg('simposio', 'rapporto: modello scelto', { modello: pick.label, perché: pick.why || '' });
   /* più tentativi, dal più ricco al più leggero: una risposta lunga può interrompersi a metà (rete del telefono che cambia,
@@ -184,10 +204,10 @@ async function symRepAsk(g) {
 async function symRepLite(g) {
   const people = sym.experts.map(e => `${e.name} (${e.role})`).join('; ');
   const sys = 'Riassumi in italiano una discussione tra esperti per una persona che non l\'ha seguita. Testo semplice, niente markdown, niente elenchi, niente emoji. ' +
-    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi.' + SYM_NO_SIGLE;
+    'Le posizioni descrivile a parole (a favore, contro, in bilico, con le ragioni), mai con numeri o punteggi. ' + SYM_STORY_RULES + SYM_NO_SIGLE;
   const ask = `TITOLO: ${sym.title}\nTESI IN ESAME: «${sym.thesis}»\nPARTECIPANTI: ${people}\nCOME SI SCHIERANO: ${symCampsText(true) || '–'}\n` +
     (sym.summary ? `NOTA DELL'OSSERVATORE: ${sym.summary}\n` : '') + `\nVERBALE:\n${symRepTranscript(24000)}\n\n` +
-    'Rispondi esattamente in questo formato:\nRIASSUNTO: 4-5 frasi, massimo 90 parole, solo le cose importanti: di cosa si è parlato, chi ha sostenuto cosa, dove si è arrivati.\nESITO: una frase netta.';
+    'Rispondi esattamente in questo formato:\nRIASSUNTO: un racconto di 6-8 frasi, massimo 170 parole: qual era la domanda, su che cosa si sono scontrati e perché, che cosa ha fatto cambiare le cose, dove si è arrivati.\nESITO: una frase netta.';
   for (let i = 0; i < 2; i++) {
     const ctrl = new AbortController(); sym.ctrl.add(ctrl);
     try {
@@ -524,12 +544,12 @@ function symRepBuild(j) {
 
   // --- il riassunto della discussione: il racconto, dall'apertura alla chiusura ---
   {
-    const paras = (t) => String(t || '').split(/\n\s*\n|\n/).map(x => x.trim()).filter(Boolean);
+    const paras = (t) => String(t || '').split(/\n+/).map(x => x.trim()).filter(Boolean), told = symStory(j);
     const temi = (Array.isArray(j?.temi) ? j.temi : []).filter(t => t?.sintesi).map(t => `${t.titolo ? `**${t.titolo}.** ` : ''}${t.sintesi}`);
-    const story = paras(j?.riassunto).length ? paras(j.riassunto) : j?.lite ? paras(j.sintesi) : temi.length ? temi : paras(j?.sintesi);
-    D.h1('Riassunto della discussione', story.length ? 'Com\'è andata, dall\'apertura alla chiusura.' : 'Il filo della discussione, intervento per intervento.');
+    const story = told.length ? told : j?.lite ? paras(j.sintesi) : temi.length ? temi : paras(j?.sintesi);
+    D.h1('Che cosa è successo', story.length ? 'Il racconto della discussione, dall\'apertura alla chiusura.' : 'Il filo della discussione, intervento per intervento.');
     if (story.length) {
-      story.forEach(t => D.para(t, { size: 10.4, after: 8 }));
+      story.forEach(t => D.para(t, { size: 11, lh: 1.5, after: 9 }));
       if (j?.lite && j.esito) D.para(`**Esito.** ${j.esito}`, { size: 10.4, after: 8 });
     } else {
       // senza il modello: la nota dell'osservatore e il filo, con la prima frase di ogni intervento
@@ -818,7 +838,8 @@ function symRecapCtx() {
 }
 // i pensieri nascosti, per esperto: { nome: [{ text, when }] } (dal simposio in corso o dall'archivio)
 function symThoughtGroups(c) {
-  const list = c.arch ? (c.thoughts || []) : symThoughts().map(t => ({ who: symById(t.id)?.first || '?', color: symById(t.id)?.color, text: t.text, when: symThoughtWhen(t) }));
+  const list = (c.arch ? (c.thoughts || []) : symThoughts()).filter(t => symThoughtOk(t.text))
+    .map(t => c.arch ? t : { who: symById(t.id)?.first || '?', color: symById(t.id)?.color, text: t.text, when: symThoughtWhen(t) });
   const g = new Map();
   list.forEach(t => { if (!g.has(t.who)) g.set(t.who, { who: t.who, color: t.color, items: [] }); g.get(t.who).items.push(t); });
   return [...g.values()];
@@ -827,24 +848,26 @@ function symThoughtGroups(c) {
 const symSpread = (a, n) => a.length <= n ? a : Array.from({ length: n }, (_, i) => a[Math.round(i * (a.length - 1) / (n - 1))]);
 const symRecapTxt = (t) => String(t ?? '').replace(/\s+/g, ' ').trim();
 const symRecapVote = (v) => String(Math.round(+v * 10) / 10).replace('.', ',');
-// il testo da leggere: breve, nell'ordine in cui una persona lo racconterebbe
+// il testo da leggere (un paragrafo per riga): il racconto di che cosa è successo; senza racconto, la sintesi con i punti principali
 function symRecapSpeech(c = symRecapCtx()) {
   const j = c.j, st = c.st, out = [c.arch ? `Il simposio «${c.title || 'senza titolo'}» del ${symArchDate(c.t, true)}: ${c.turn} interventi.`
     : c.live ? `Riassunto del simposio «${c.title || 'senza titolo'}» fin qui, dopo ${c.turn} interventi.` : `Il simposio «${c.title || 'senza titolo'}» è concluso, dopo ${c.turn} interventi.`];
-  if (j?.sintesi) out.push(symRecapTxt(j.sintesi));
+  const story = symStory(j);
+  if (story.length) out.push(...story.map(symRecapTxt));
+  else if (j?.sintesi) out.push(symRecapTxt(j.sintesi));
   if (!j && c.summary) out.push(symRecapTxt(c.summary));
-  if (j?.esito) out.push('Esito: ' + symRecapTxt(j.esito));
+  if (j?.esito && !story.length) out.push('Com\'è finita: ' + symRecapTxt(j.esito));   // il racconto dice già com'è finita
   const ord = { nuovo: 0, interessante: 1 };
   const best = (Array.isArray(j?.punti) ? j.punti : []).filter(p => p?.testo && p.tipo in ord).sort((a, b) => ord[a.tipo] - ord[b.tipo])[0];
-  if (best) out.push((best.tipo === 'nuovo') ? 'La novità più importante: ' + symRecapTxt(best.testo) : 'Il punto più interessante: ' + symRecapTxt(best.testo));
+  if (best && !story.length) out.push((best.tipo === 'nuovo') ? 'La novità più importante: ' + symRecapTxt(best.testo) : 'Il punto più interessante: ' + symRecapTxt(best.testo));
   if (!j) {   // senza la sintesi del modello: i numeri dell'Osservatorio e il rapporto dell'osservatore
     out.push(`Il consenso finale è del ${symPct(st.consenso)}, la polarizzazione del ${symPct(st.polar)}; ${st.ideas} idee nuove e ${st.cambi} cambi d'idea.`);
     if (c.report) out.push(symRecapTxt(mdPlain(c.report.split('\n').filter(l => l.trim() && !/^#/.test(l.trim())).slice(0, 3).join(' '))));
   }
   const dom = (Array.isArray(j?.domande_aperte) ? j.domande_aperte : []).filter(Boolean);
-  if (dom.length) out.push('Resta aperta una domanda: ' + symRecapTxt(dom[0]));
+  if (dom.length && !story.length) out.push('Resta aperta una domanda: ' + symRecapTxt(dom[0]));
   out.push(c.live ? 'Il simposio continua.' : c.pdf ? 'Trovi tutto nel rapporto PDF, salvato nell\'archivio dei simposi.' : 'Trovi tutto qui nel resoconto.');
-  return out.filter(Boolean).join(' ').replace(/\s+([.,;:])/g, '$1');
+  return out.filter(Boolean).join('\n').replace(/[^\S\n]+([.,;:])/g, '$1');
 }
 function symRecapHtml(c = symRecapCtx()) {
   const j = c.j, st = c.st, E = symEsc, arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [];
@@ -853,9 +876,12 @@ function symRecapHtml(c = symRecapCtx()) {
   const punti = arr(j?.punti).filter(p => p.testo).sort((a, b) => (ord[a.tipo] ?? 4) - (ord[b.tipo] ?? 4)).slice(0, 5);
   const tiles = [['Consenso', symPct(st.consenso)], ['Polarizzazione', symPct(st.polar)], ['Idee nuove', st.ideas], ['Cambi d\'idea', st.cambi], ['Interruzioni', st.tagli], ['Minuti', st.mins ?? '–']];
   const va = j?.valore_aggiunto;
-  // in vista solo l'essenziale (riassunto, esito, punti, idee, domande); il resto sta in «Altri dettagli»
+  // in vista ciò che si legge di seguito (in breve, il racconto); le voci schematiche stanno in «Altri dettagli»
+  const story = symStory(j);
   const more =
-    (j?.riassunto ? `<h4>📖 Com\'è andata</h4>${String(j.riassunto).split(/\n\s*\n|\n/).filter(x => x.trim()).map(x => `<p>${E(x.trim())}</p>`).join('')}` : '') +
+    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · ${E(symTurnLbl(p.turno))}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
+    (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).slice(0, 2).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
+    (arr(j?.domande_aperte).length ? `<h4>❓ Domande aperte</h4><ul>${arr(j.domande_aperte).slice(0, 2).map(d => `<li>${E(d)}</li>`).join('')}</ul>` : '') +
     (arr(j?.temi).length ? `<h4>🗂️ Di cosa si è parlato</h4>${arr(j.temi).filter(t => t.titolo || t.sintesi).map(t => `<div class="sym-rc-tema"><b>${E(t.titolo || '')}</b>${t.sintesi ? `<p>${E(t.sintesi)}</p>` : ''}` +
       `${arr(t.posizioni).filter(p => p.tesi).map(p => `<p class="sym-rc-pos"><i>${E(symFind(p.chi)?.first || p.chi || '')}</i> ${E(p.tesi)}</p>`).join('')}</div>`).join('')}` : '') +
     (() => {   // cosa pensava ognuno, senza dirlo, mentre parlava l'altro
@@ -872,16 +898,14 @@ function symRecapHtml(c = symRecapCtx()) {
   return `<h3>📋 ${c.live ? 'Riassunto fin qui' : 'Resoconto'} <small>${E(c.title || 'Simposio')}${c.arch ? ` · ${E(symArchDate(c.t))}` : ''} · ${c.turn} interventi${st.mins ? ` · ${st.mins} min` : ''}${c.live ? ' · il simposio è in corso' : ''}</small></h3>` +
     (!c.arch && !c.busy && symRep.blob && symGhOn() && (sym.on || sym.setup.gh === false || symGh.err) ? `<p class="sym-rc-stale">${symGh.err ? `GitHub: ${E(symGh.err)}. ` : ''}<button type="button" class="sym-btn" data-act="ghsave">☁️ Salva su GitHub</button></p>` : '') +
     (c.stale && !c.busy ? `<p class="sym-rc-stale">Nel frattempo ci sono stati altri interventi. <button type="button" class="sym-btn" data-act="refresh">🔄 Aggiorna il riassunto</button></p>` : '') +
-    `<h4 class="sym-rc-h">📝 Riassunto della discussione</h4>` +
+    `<h4 class="sym-rc-h">📝 In breve</h4>` +
     (j?.sintesi ? `<p class="sym-rc-lead">${E(j.sintesi)}</p>` : c.busy ? '<p class="sym-muted">Sto scrivendo il riassunto…</p>'
       : c.summary ? `<p class="sym-rc-lead">${E(c.summary)}</p><p class="sym-muted"><small>Dall'ultima lettura dell'osservatore.</small></p>` : '') +
     (j?.esito ? `<p class="sym-rc-out"><b>Esito.</b> ${E(j.esito)}</p>` : '') +
     (!c.busy && (!j || j.lite) ? `<div class="sym-rc-fail"><p>${j ? 'Questo è un riassunto breve: la sintesi completa (punti nuovi, valore aggiunto…) non è riuscita' : 'Non sono riuscito a scrivere il riassunto'}${c.err ? `: ${E(c.err)}` : ''}.</p>${!c.arch && sym.turn >= 2 ? `<button type="button" class="sym-btn" data-act="refresh">🔄 Riprova ${j ? 'la sintesi completa' : 'il riassunto'}</button>` : ''}</div>` : '') +
-    (punti.length ? `<h4>Punti salienti</h4>${punti.map(p => `<div class="sym-rc-pt k-${E(p.tipo || 'interessante')}"><span class="sym-rc-badge">${E((SYM_REP_KIND[p.tipo] || SYM_REP_KIND.interessante)[0])}</span><p><b>${E(p.testo)}</b>${p.perche ? `<br><small>${E(p.perche)}</small>` : ''}${who(p.chi) ? `<br><i>${E(who(p.chi))}${p.turno ? ` · ${E(symTurnLbl(p.turno))}` : ''}</i>` : ''}</p></div>`).join('')}` : '') +
-    (arr(j?.idee_nuove).length ? `<h4>💡 Idee nate dal confronto</h4>${arr(j.idee_nuove).filter(i => i.idea).slice(0, 2).map(i => `<p class="sym-rc-idea"><b>${E(i.idea)}</b>${i.origine ? `<br><small>${E(i.origine)}</small>` : ''}</p>`).join('')}` : '') +
+    (story.length ? `<h4>📖 Che cosa è successo</h4><div class="sym-rc-told">${story.map(x => `<p>${E(x)}</p>`).join('')}</div>` : '') +
     (!j && c.report ? `<h4>Rapporto dell'osservatore</h4>${symMd(c.report)}` : '') +
-    (arr(j?.domande_aperte).length ? `<h4>❓ Domande aperte</h4><ul>${arr(j.domande_aperte).slice(0, 2).map(d => `<li>${E(d)}</li>`).join('')}</ul>` : '') +
-    (more ? `<details class="sym-rc-story"${j ? '' : ' open'}><summary>Altri dettagli</summary>${more}</details>` : '');
+    (more ? `<details class="sym-rc-story"${story.length ? '' : ' open'}><summary>Altri dettagli</summary>${more}</details>` : '');
 }
 function symRecapRender() {
   const box = symEl('symRecap'); if (!box) return;
@@ -914,7 +938,9 @@ async function symRecapSpeak() {
   if (sym.on && !sym.paused) { sym.paused = true; symRecap.paused = true; symButtons(); try { symHushAll(); } catch {} symStatus('⏸ In pausa mentre ascolti il riassunto'); }
   symRecapRender();
   const lab = symLabData();
-  try { await speakSegments([{ emo: 'sereno', i: .6, text: lab ? symLabSpeech(lab) : symRecapSpeech() }], { raw: true, bubble: false }); } catch {}
+  // un pezzo per paragrafo: la voce respira, e quella del telefono non accetta testi troppo lunghi
+  const parts = lab ? [symLabSpeech(lab)] : symRecapSpeech().split('\n');
+  try { await speakSegments(parts.map(text => ({ emo: 'sereno', i: .6, text })), { raw: true, bubble: false }); } catch {}
   if (!symRecap.speaking) return;
   symRecap.speaking = false; symRecapResume(); symRecapRender();
 }
@@ -1217,9 +1243,10 @@ function symGhMd(j = symRep.j) {
   const st = symRepStats(), arr = (v) => Array.isArray(v) ? v.filter(Boolean) : [], d = new Date(sym.t1 || Date.now());
   const L = [`# Simposio: ${sym.title || 'senza titolo'}`, '', `*${d.toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })} · ${sym.turn} interventi${st.mins ? ` · ${st.mins} ${st.mins === 1 ? 'minuto' : 'minuti'}` : ''}${symRep.partial ? ' · riassunto intermedio, simposio in corso' : ''}*`, '',
     `**Al tavolo:** ${sym.experts.map(e => `${e.name} (${e.role}${symProvTag(e)})`).join(', ')}`, '', `**Tesi in esame:** «${sym.thesis}»`, '', `📄 Rapporto completo: [${symGhBase()}.pdf](${symGhBase()}.pdf)`, ''];
-  L.push('## Riassunto della discussione', '', j?.sintesi || sym.summary || '_Sintesi non disponibile._', '');
-  if (j?.riassunto) L.push(String(j.riassunto).trim(), '');
+  L.push('## In breve', '', j?.sintesi || sym.summary || '_Sintesi non disponibile._', '');
   if (j?.esito) L.push(`**Esito.** ${j.esito}`, '');
+  const story = symStory(j);
+  if (story.length) L.push('## Che cosa è successo', '', story.join('\n\n'), '');
   L.push('## Come si schierano', '', symCampsText(true) || '–', '');
   {
     const gs = symThoughtGroups({ arch: false });

@@ -317,6 +317,8 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-recap-body h4{margin:16px 0 8px;font-size:15px}
 .sym-recap-body p{margin:0 0 8px}
 .sym-rc-lead{font-size:15.5px}
+.sym-rc-lead,.sym-rc-out,.sym-rc-told{max-width:80ch;box-sizing:border-box}
+.sym-rc-told p{font-size:15.5px;line-height:1.62;margin:0 0 12px}
 .sym-rc-out{padding:8px 12px;border-left:3px solid var(--glow);background:rgba(255,255,255,.04);border-radius:0 10px 10px 0}
 .sym-rc-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:6px;margin:10px 0}
 .sym-rc-tiles div{border:1px solid var(--line);border-radius:12px;padding:6px 9px;background:rgba(255,255,255,.03)}
@@ -333,7 +335,7 @@ html:has(body.sym-open),body.sym-open{overflow:hidden}
 .sym-rc-pd div{border:1px solid var(--line);border-radius:12px;padding:8px 10px}
 .sym-rc-pd small{color:var(--muted)}
 .sym-recap-bar{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end;padding:10px 14px;border-top:1px solid var(--line);background:rgba(0,0,0,.18)}
-@media (min-width:1000px){.sym-recap-in{max-width:1100px}}
+@media (min-width:1000px){.sym-recap-in{max-width:1100px}.sym-rc-lead,.sym-rc-out,.sym-rc-told p{font-size:17px}.sym-rc-told{font-size:17px}}
 @media (max-width:520px){.sym-rc-pd{grid-template-columns:1fr}.sym-recap-body{padding:14px 13px 6px}}
 .sym-recap-bar #symRecapBack,.sym-recap-bar #symRecapArch{margin-right:auto}
 
