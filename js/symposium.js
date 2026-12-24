@@ -941,7 +941,7 @@ async function symFrame(g) {
   symEl('symMeetTitle').textContent = sym.title; symEl('symMeetTitle').title = 'Tesi: «' + sym.thesis + '»';
   const mod = { kind: 'mod', text: `${sym.topic ? `Dal pubblico: «${sym.topic}». ` : ''}${sym.ctx ? `Discutiamo il documento «${sym.ctxName || 'testo'}». ` : ''}${sym.question ? sym.question + ' ' : ''}Tesi in esame: «${sym.thesis}».`, uid: ++sym.uid };
   sym.log.push(mod); sym.script.push(mod);
-  symRenderLog();
+  symRenderLog(); symFrase('Tesi in esame', `«${sym.thesis}»`);   // finché non parla il primo
 }
 
 /* ---------- il modello ---------- */
@@ -2097,8 +2097,24 @@ function symPop(id, text) {
     p.textContent = text; p.classList.remove('go'); void p.offsetWidth; p.classList.add('go');
   });
 }
+// la frase sotto i volti, nella riunione: intera, con il nome di chi parla, nel carattere più grande che ci sta
+function symFrase(who, text, color) {
+  const c = symEl('symFrase'); if (!c) return;
+  c.hidden = !text; if (!text) return;
+  c.style.setProperty('--c', color || 'var(--muted)');
+  c.querySelector('small').textContent = who; c.querySelector('p').textContent = text; c.scrollTop = 0;
+  symFraseFit();
+}
+function symFraseFit() {
+  const c = symEl('symFrase'), p = c?.querySelector('p'); if (!c || c.hidden || !c.clientHeight) return;
+  let k = innerWidth >= 1000 ? 38 : 29;
+  c.classList.remove('lunga');
+  do p.style.fontSize = k + 'px'; while (c.scrollHeight > c.clientHeight + 1 && --k >= 16);
+  c.classList.toggle('lunga', k < 16);   // lunghissima su uno schermo piccolo: prende un po' di posto ai volti
+}
 // la barra grande con la frase che si sta dicendo
 function symNow(e, text) {
+  symFrase(e ? `${e.name}, ${e.role}` : '', e ? text : '', e?.color);
   const n = symEl('symNow'); if (!n) return;
   if (!e) {
     n.classList.add('idle'); n.style.removeProperty('--c'); n.querySelector('small').textContent = n.querySelector('p').textContent = '';
@@ -2111,7 +2127,7 @@ function symNow(e, text) {
 
 /* ---------- disegno: la riunione a griglia ----------
    un riquadro per esperto, come in una videochiamata: 2 = schermo diviso in due, 4 = in quattro, e così via.
-   Nessun testo: il riquadro di chi parla si illumina e il volto parla; chi parlerà dopo alza la mano.
+   Il riquadro di chi parla si illumina e il volto parla; sotto c'è la frase che sta dicendo (symFrase). Chi parlerà dopo alza la mano.
    È la vista di partenza a ogni apertura. Doppio tocco: testo, commenti, Osservatorio e il resto. */
 const symMeetView = () => (sym.view || 'meet') === 'meet';
 function symSetView(v, focusId) {
@@ -2154,7 +2170,7 @@ const SYM_GRID = [[1, 1], [1, 1], [2, 1], [2, 2], [2, 2], [3, 2], [3, 2], [3, 3]
 function symGalleryLayout() {
   const g = symEl('symGallery'), n = sym.experts.length; if (!g || !n || !g.clientWidth) return;
   const pad = parseFloat(getComputedStyle(g).paddingLeft) || 0, gap = parseFloat(getComputedStyle(g).columnGap) || 0;
-  const W = g.clientWidth - pad * 2, H = g.clientHeight - pad * 2;
+  const W = g.clientWidth - 1 - pad * 2, H = g.clientHeight - 1 - pad * 2;   // clientWidth arrotonda: mezzo pixel in più manderebbe a capo un riquadro
   let [cols, rows] = SYM_GRID[Math.min(n, 10)];
   if (H > W * 1.15) [cols, rows] = [rows, cols];
   if (H < 100) [cols, rows] = [n, 1];   // «Creare insieme» sul telefono: una fila di volti, il resto è per il testo
@@ -2538,7 +2554,8 @@ function symInit() {
   symEl('symExport').addEventListener('click', symExport);
   symEl('symPriv').addEventListener('change', (e) => { sym.showPriv = e.target.checked; symRenderLog(); symRenderObs(); });
   symEl('symViewBtn').addEventListener('click', () => { const lab = sym.lab && symMeetView(); symSetView(symMeetView() ? 'detail' : 'meet'); if (lab) symTab('obs'); });   // in laboratorio si apre sull'albero delle idee
-  symOnDoubleTap(symEl('symMeet'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
+  symEl('symFrase').addEventListener('click', () => { symTab('live'); symSetView('detail', sym.speakingId); });   // un tocco sulla frase: tutta la discussione
+  symOnDoubleTap(symEl('symGallery'), (ev) => { const t = ev.target.closest('.sym-pt'); symSetView('detail', t ? +t.dataset.id : -1); });
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden) { symFaceStart(); if (sym.on || sym.ending) { symWakeLock(); symBgOn(); dbg('simposio', 'di nuovo in primo piano: tornano le voci'); } }
     else if (sym.on) { symHushAll(); dbg('simposio', 'in secondo piano: continua in silenzio', { mantenimento: !!symBg.osc, app: !!window.KairosBg }); }
@@ -2547,7 +2564,7 @@ function symInit() {
   addEventListener('kairos-resume', () => { if (!document.hidden && (sym.on || sym.ending)) { symFaceStart(); symWakeLock(); symBgOn(); dbg('simposio', 'app riaperta: il simposio è andato avanti'); } });
   symOnDoubleTap(symEl('symLive').querySelector('.sym-stage'), () => symSetView('meet'));
   symOnDoubleTap(symEl('symNow'), () => symSetView('meet'));
-  if ('ResizeObserver' in window) new ResizeObserver(() => { if (sym.open && symMeetView()) symGalleryLayout(); }).observe(symEl('symGallery'));
+  if ('ResizeObserver' in window) new ResizeObserver(() => { if (sym.open && symMeetView()) { symGalleryLayout(); symFraseFit(); } }).observe(symEl('symGallery'));
   symEl('symLive').dataset.view = symMeetView() ? 'meet' : 'detail';
   symEl('symStageBtn').addEventListener('click', () => { sym.setup.stage = symStageMode() === 'compact' ? 'round' : 'compact'; symSave(); symRenderTable(); });
   symEl('symThesis').addEventListener('click', () => symEl('symThesis').classList.toggle('open'));
